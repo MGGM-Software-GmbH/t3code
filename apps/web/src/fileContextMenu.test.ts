@@ -1,4 +1,5 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { useDbScriptDialog } from "./components/mggm/dbScriptDialogStore";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { resolveFileContextMenuAbsolutePath, useFileContextMenu } from "./fileContextMenu";
@@ -27,6 +28,15 @@ vi.mock(import("./state/session"), async (original) => ({
   useEnvironmentScope: () => true,
 }));
 vi.mock("./editorMenuIcons", () => ({ useEditorMenuIcons: () => new Map() }));
+vi.mock("./state/entities", () => ({
+  useProjects: () => [
+    {
+      environmentId: EnvironmentId.make("environment-local"),
+      id: ProjectId.make("ops-project"),
+      workspaceRoot: "/workspace/OPS",
+    },
+  ],
+}));
 vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => state.openInEditor }));
 vi.mock(import("./remoteOpen"), async (original) => ({
   ...(await original()),
@@ -42,6 +52,33 @@ const BASE_TARGET = {
 };
 
 describe("resolveFileContextMenuAbsolutePath", () => {
+  it("bietet nur gespeicherten Updates die Hotfix-Ableitung und niemals eine Update-Ausführung an", async () => {
+    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+    const target = {
+      ...BASE_TARGET,
+      workspaceRoot: "/workspace/OPS",
+      filePath: "database/Updates/update0001_example.sql",
+    };
+    expect(menu.buildItems(target).map((item) => item.id)).toContain("mggm-hotfix");
+    expect(menu.buildItems(target).map((item) => item.id)).not.toContain("mggm-execution-status");
+    await menu.activate("mggm-hotfix", target);
+    expect(useDbScriptDialog.getState().target).toMatchObject({
+      projectId: "ops-project",
+      kind: "hotfix",
+      sourcePath: target.filePath,
+    });
+    useDbScriptDialog.getState().close();
+  });
+  it("zeigt für Hotfixdateien nur den gesperrten Ausführungsstatus", () => {
+    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+    const target = {
+      ...BASE_TARGET,
+      workspaceRoot: "/workspace/OPS",
+      filePath: "database/hotfixes/hotfix0001_example.sql",
+    };
+    expect(menu.buildItems(target).map((item) => item.id)).toContain("mggm-execution-status");
+    expect(menu.buildItems(target).map((item) => item.id)).not.toContain("mggm-hotfix");
+  });
   it("strips the repository prefix when the repo root is nested in the workspace", () => {
     expect(
       resolveFileContextMenuAbsolutePath({

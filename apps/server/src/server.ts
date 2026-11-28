@@ -55,6 +55,7 @@ import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
 import * as PdSecrets from "./environment/PdSecrets.ts";
 import * as ClaudeSvnUpdate from "./environment/ClaudeSvnUpdate.ts";
 import * as FogBugz from "./fogbugz/FogBugzService.ts";
+import * as MggmDbScripts from "./mggmDbScripts/MggmDbScriptService.ts";
 import * as FogBugzCaseGit from "./fogbugz/FogBugzCaseGit.ts";
 import * as FogBugzAutomation from "./fogbugz/FogBugzAutomation.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
@@ -896,6 +897,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
     ),
   ),
   Layer.provideMerge(FogBugz.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+  Layer.provideMerge(MggmDbScripts.layer.pipe(Layer.provide(ProcessRunner.layer))),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(CodexResetForecast.layer),
   Layer.provideMerge(CodexWeeklyWindowStarter.layer),

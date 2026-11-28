@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./state/mggmDbScripts": {
+      "types": "./src/state/mggmDbScripts.ts",
+      "default": "./src/state/mggmDbScripts.ts"
+    },
     "./pull-request-diff-fold": {
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"

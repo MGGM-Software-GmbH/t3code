@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { openDbScriptDialog } from "./mggm/dbScriptDialogStore";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
@@ -1374,6 +1375,36 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  if (
+    currentProject &&
+    ["OPS", "OMS", "KLIMM", "PU"].includes(
+      currentProject.workspaceRoot.split(/[\\/]/).at(-1)?.toUpperCase() ?? "",
+    )
+  ) {
+    for (const kind of ["update", "hotfix", "execute"] as const) {
+      actionItems.push({
+        kind: "action",
+        value: `action:mggm-db-${kind}`,
+        title:
+          kind === "update"
+            ? gt("Update-Script erstellen")
+            : kind === "hotfix"
+              ? gt("Hotfix erstellen")
+              : gt("Hotfix-Ausführungsstatus"),
+        searchTerms: ["SQL", "MGGM", "Datenbank", "Update", "Hotfix"],
+        icon: <FileSearchIcon className={ITEM_ICON_CLASS} />,
+        run: async () =>
+          openDbScriptDialog({
+            environmentId: currentProject.environmentId,
+            projectId: currentProject.id,
+            ...(activeThread && activeThread.projectId === currentProject.id
+              ? { threadId: activeThread.id }
+              : {}),
+            kind,
+          }),
+      });
+    }
+  }
 
   if (projects.length > 0) {
     const activeProjectTitle =

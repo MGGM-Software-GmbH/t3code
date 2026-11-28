@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { FogBugzService } from "./fogbugz/FogBugzService.ts";
+import * as MggmDbScripts from "./mggmDbScripts/MggmDbScriptService.ts";
 import { FogBugzCaseGit } from "./fogbugz/FogBugzCaseGit.ts";
 import { FogBugzError } from "@t3tools/contracts";
 import * as FogBugzThreads from "./fogbugz/FogBugzThreads.ts";
@@ -1593,6 +1594,7 @@ export const layerWsRpc = (
       const providerAuth = yield* ProviderAuthService.ProviderAuthService;
       const pdSecrets = yield* PdSecrets.PdSecrets;
       const fogbugz = yield* FogBugzService;
+      const mggmDbScripts = yield* MggmDbScripts.MggmDbScriptService;
       const fogbugzCaseGit = yield* FogBugzCaseGit;
       const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
       const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
@@ -2807,6 +2809,10 @@ export const layerWsRpc = (
         [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),
         [WS_METHODS.pdSecretsStatus]: () => pdSecrets.status(),
         [WS_METHODS.fogbugzStatus]: () => fogbugz.status(),
+        [WS_METHODS.mggmDbContext]: (input) => mggmDbScripts.context(input),
+        [WS_METHODS.mggmDbReadSource]: (input) => mggmDbScripts.readSource(input),
+        [WS_METHODS.mggmDbPreview]: (input) => mggmDbScripts.preview(input, currentSessionId),
+        [WS_METHODS.mggmDbCreate]: (input) => mggmDbScripts.create(input, currentSessionId),
         [WS_METHODS.fogbugzEnsureCaseGit]: (input) => fogbugzCaseGit.ensure(input.threadId),
         [WS_METHODS.fogbugzManageCaseGit]: (input) => fogbugzCaseGit.manage(input),
         [WS_METHODS.fogbugzMutateCaseFiles]: (input) => fogbugzCaseGit.mutateFiles(input),

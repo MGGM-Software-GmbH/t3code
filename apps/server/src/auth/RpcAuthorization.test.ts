@@ -64,6 +64,10 @@ describe("RPC authorization scopes", () => {
   });
 
   it("guards FogBugz credentials separately from case reads and thread mutations", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.mggmDbContext)).toBe(AuthOrchestrationReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.mggmDbReadSource)).toBe(AuthFilesystemReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.mggmDbPreview)).toBe(AuthFilesystemWriteScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.mggmDbCreate)).toBe(AuthFilesystemWriteScope);
     expect(requiredScopeForRpcMethod(WS_METHODS.fogbugzManageCaseGit)).toBe(
       AuthSourceControlWriteScope,
     );

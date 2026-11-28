@@ -12,6 +12,10 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 // Trace queries and dashboards depend on these labels, including deviations from method prefixes.
 const RPC_AGGREGATES = {
+  [WS_METHODS.mggmDbContext]: "server",
+  [WS_METHODS.mggmDbReadSource]: "server",
+  [WS_METHODS.mggmDbPreview]: "server",
+  [WS_METHODS.mggmDbCreate]: "server",
   [WS_METHODS.fogbugzStatus]: "server",
   [WS_METHODS.fogbugzEnsureCaseGit]: "server",
   [WS_METHODS.fogbugzManageCaseGit]: "server",

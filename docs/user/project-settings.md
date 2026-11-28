@@ -1,5 +1,7 @@
 # Settings and project overrides
 
+Für native Update- und Hotfix-Dateien in MGGM-Projekten siehe [MGGM SQL-Scripts](./mggm-sql-scripts.md).
+
 ## FogBugz
 
 In **Settings > MGGM**, select an environment and connect your existing MGGM FogBugz account using its base URL, email and password. The environment stores the API token in its server-side secret store. Use **Test connection**, **Save changes**, or **Disconnect** to manage it.

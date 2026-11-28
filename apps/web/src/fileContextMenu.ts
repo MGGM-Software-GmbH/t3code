@@ -7,6 +7,8 @@ import {
   type EnvironmentId,
   type ContextMenuSource,
 } from "@t3tools/contracts";
+import { useProjects } from "./state/entities";
+import { openDbScriptDialog } from "./components/mggm/dbScriptDialogStore";
 
 import { contextMenuSourceOf } from "./contextMenuSource";
 import { resolveDiffPathForWorkspace } from "./diffFileActions";
@@ -37,6 +39,9 @@ import { msg, useMessages } from "gt-react";
 import type { MessageResolver } from "./i18n/messages";
 
 export type FileContextMenuAction =
+  | "mggm-update"
+  | "mggm-hotfix"
+  | "mggm-execution-status"
   | "reveal-in-folder"
   | "open"
   /** Submenu parent; never the activated id. */
@@ -116,6 +121,24 @@ function buildFileContextMenuItems(input: {
 }
 
 export function useFileContextMenu(environmentId: EnvironmentId | null) {
+  const projects = useProjects();
+  function dbTarget(target: FileContextMenuTarget) {
+    const absolute = resolveFileContextMenuAbsolutePath(target)?.replaceAll("\\", "/");
+    if (!absolute || !/\.sql$/i.test(absolute)) return null;
+    for (const project of projects) {
+      if (project.environmentId !== environmentId) continue;
+      if (
+        !["OPS", "OMS", "KLIMM", "PU"].includes(
+          project.workspaceRoot.split(/[\\/]/).at(-1)?.toUpperCase() ?? "",
+        )
+      )
+        continue;
+      const root = project.workspaceRoot.replaceAll("\\", "/").replace(/\/$/, "");
+      if (absolute.startsWith(`${root}/`))
+        return { project, relativePath: absolute.slice(root.length + 1) };
+    }
+    return null;
+  }
   const openInEditor = useOpenEditorWithFeedback("caller");
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const resolve = useMessages();
@@ -161,6 +184,21 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   ): Promise<void> => {
     const absolutePath = resolveFileContextMenuAbsolutePath(target);
     if (absolutePath === null || environmentId === null) return;
+    if (
+      action === "mggm-update" ||
+      action === "mggm-hotfix" ||
+      action === "mggm-execution-status"
+    ) {
+      const selected = dbTarget(target);
+      if (!selected) return;
+      openDbScriptDialog({
+        environmentId,
+        projectId: selected.project.id,
+        sourcePath: selected.relativePath,
+        kind: action === "mggm-update" ? "update" : action === "mggm-hotfix" ? "hotfix" : "execute",
+      });
+      return;
+    }
 
     const reveal = action === "reveal-in-folder";
     const editor =
@@ -204,18 +242,38 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     });
   };
 
+  const buildItems = (target: FileContextMenuTarget) => {
+    const items = [
+      ...buildFileContextMenuItems({
+        hasAbsolutePath: resolveFileContextMenuAbsolutePath(target) !== null,
+        capabilities,
+        editorIcons,
+        resolve,
+      }),
+    ];
+    const selected = dbTarget(target);
+    if (selected) {
+      items.push({ id: "mggm-update", label: resolve(msg("Update-Script aus SQL erstellen")) });
+      if (/^database\/updates\/update\d+_.*\.sql$/i.test(selected.relativePath)) {
+        items.push({ id: "mggm-hotfix", label: resolve(msg("Hotfix aus Update erstellen")) });
+      }
+      if (/^database\/hotfixes\/hotfix\d+_.*\.sql$/i.test(selected.relativePath)) {
+        items.push({
+          id: "mggm-execution-status",
+          label: resolve(msg("Hotfix-Ausführungsstatus (gesperrt)")),
+        });
+      }
+    }
+    return items;
+  };
+
   const show = async (
     target: FileContextMenuTarget,
     position?: { x: number; y: number },
     source?: ContextMenuSource,
   ): Promise<void> => {
     const api = readLocalApi();
-    const items = buildFileContextMenuItems({
-      hasAbsolutePath: resolveFileContextMenuAbsolutePath(target) !== null,
-      capabilities,
-      editorIcons,
-      resolve,
-    });
+    const items = buildItems(target);
     if (items.length === 0 || api === undefined) return;
     const clicked = await api.contextMenu.show(items, position, source);
     if (clicked === null) return;
@@ -223,13 +281,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   };
 
   return {
-    buildItems: (target: FileContextMenuTarget) =>
-      buildFileContextMenuItems({
-        hasAbsolutePath: resolveFileContextMenuAbsolutePath(target) !== null,
-        capabilities,
-        editorIcons,
-        resolve,
-      }),
+    buildItems,
     capabilities,
     activate,
     show,

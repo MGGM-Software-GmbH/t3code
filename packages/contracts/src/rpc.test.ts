@@ -5,8 +5,35 @@ import * as Schema from "effect/Schema";
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
+import { MggmDbPreviewInput } from "./mggmDbScripts.ts";
 
 describe("WebSocket RPC contracts", () => {
+  it("stellt nur MGGM-Dateioperationen bereit und akzeptiert keine Ausführungsart", () => {
+    expect(
+      [...WsRpcGroup.requests.keys()].filter((tag) => tag.startsWith("mggm.db-scripts.")),
+    ).toEqual([
+      WS_METHODS.mggmDbContext,
+      WS_METHODS.mggmDbReadSource,
+      WS_METHODS.mggmDbPreview,
+      WS_METHODS.mggmDbCreate,
+    ]);
+    const decode = Schema.decodeUnknownExit(MggmDbPreviewInput);
+    const input = {
+      projectId: "project",
+      kind: "update",
+      sourcePath: "",
+      sql: "select 1;",
+      scriptName: "test_example",
+      description: "Test",
+      author: "Test",
+      caseNumber: "",
+    };
+    expect(Exit.isSuccess(decode(input))).toBe(true);
+    expect(Exit.isSuccess(decode({ ...input, kind: "hotfix" }))).toBe(true);
+    for (const kind of ["execute", "run", "execute-update", "execute-hotfix"]) {
+      expect(Exit.isSuccess(decode({ ...input, kind }))).toBe(false);
+    }
+  });
   it("only accepts asset and upload URLs on their own server routes", () => {
     const decodeAsset = Schema.decodeUnknownExit(AssetCreateUrlResult);
     const decodeUpload = Schema.decodeUnknownExit(AttachmentCreateUploadUrlResult);

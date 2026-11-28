@@ -1,4 +1,14 @@
 import {
+  MggmDbProjectInput,
+  MggmDbContext,
+  MggmDbPreviewInput,
+  MggmDbPreview,
+  MggmDbCreateInput,
+  MggmDbReadInput,
+  MggmDbSource,
+  MggmDbScriptError,
+} from "./mggmDbScripts.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -560,6 +570,10 @@ export const WS_METHODS = {
   providerAuthStart: "provider.auth.start",
   pdSecretsStatus: "pd-secrets.status",
   fogbugzStatus: "fogbugz.status",
+  mggmDbContext: "mggm.db-scripts.context",
+  mggmDbReadSource: "mggm.db-scripts.read-source",
+  mggmDbPreview: "mggm.db-scripts.preview",
+  mggmDbCreate: "mggm.db-scripts.create",
   fogbugzConnect: "fogbugz.connect",
   fogbugzDisconnect: "fogbugz.disconnect",
   fogbugzTest: "fogbugz.test",
@@ -2581,6 +2595,26 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 ) {}
 
 export const WsRpcGroup = RpcGroup.make(
+  Rpc.make(WS_METHODS.mggmDbContext, {
+    payload: MggmDbProjectInput,
+    success: MggmDbContext,
+    error: MggmDbScriptError,
+  }),
+  Rpc.make(WS_METHODS.mggmDbReadSource, {
+    payload: MggmDbReadInput,
+    success: MggmDbSource,
+    error: MggmDbScriptError,
+  }),
+  Rpc.make(WS_METHODS.mggmDbPreview, {
+    payload: MggmDbPreviewInput,
+    success: MggmDbPreview,
+    error: MggmDbScriptError,
+  }),
+  Rpc.make(WS_METHODS.mggmDbCreate, {
+    payload: MggmDbCreateInput,
+    success: MggmDbPreview,
+    error: MggmDbScriptError,
+  }),
   WsIssuesListRpc,
   WsIssuesDetailRpc,
   WsIssuesCommentsRpc,
