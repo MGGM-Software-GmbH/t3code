@@ -14,6 +14,10 @@ Unter **Einstellungen > MGGM > SQL-Scripts > SQL-Script-Autor** kannst du deinen
 
 **Vorschau aktualisieren** aktualisiert das betreffende SVN-Verzeichnis und zeigt die nächste Nummer sowie den erzeugten Inhalt. Dafür sind Datei- und Versionsverwaltungsschreibrechte sowie ein funktionierender SVN-Zugang erforderlich.
 
+Die SVN-Anmeldung verwendet die vorhandenen Password-Depot-Zuordnungen `SVN_USERNAME` und `SVN_PASSWORD` aus der persönlichen MGGM-Konfiguration. Der pd-secrets-Cache muss angemeldet sein. Bei fehlender Anmeldung im T3-Terminal `pd-secrets login` ausführen und die Vorschau erneut anfordern. Es werden keine SVN-Passwörter im Dialog abgefragt oder im SVN-Authentifizierungscache gespeichert. Das Passwort wird ausschließlich über einen privaten Prozesskanal an SVN übergeben.
+
+Anmeldefehler, gesperrte Arbeitskopien, Zertifikatsfehler, Zeitüberschreitungen und Konflikte werden getrennt gemeldet. Die Aktualisierung wird nicht übersprungen. Das optionale Quelldateifeld ist keine Zielvorgabe; Zielnummer und Dateiname erscheinen erst in der erfolgreichen Vorschau.
+
 Erst **Datei erstellen** schreibt die bestätigte Datei mit UTF-8-BOM und CRLF. Bestehende Dateien werden nicht überschrieben. Bei geändertem Nummernstand oder geänderter Quelle ist eine neue Vorschau erforderlich. Eine lokale Vorschau reserviert keine Nummer für andere Entwickler.
 
 Updates werden durch diese Integration niemals ausgeführt.

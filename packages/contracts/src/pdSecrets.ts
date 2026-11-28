@@ -32,6 +32,9 @@ export const PdSecretsLoginResult = Schema.Union([
 export type PdSecretsLoginResult = typeof PdSecretsLoginResult.Type;
 
 const FAILURE_MESSAGES = {
+  svn_credentials_failed:
+    "Could not read SVN credentials from pd-secrets. Check SVN_USERNAME and SVN_PASSWORD mappings.",
+  svn_cache_disconnected: "Sign in to pd-secrets before accessing the SVN repository.",
   not_installed: "pd-secrets is not installed on this environment.",
   check_failed: "Could not check pd-secrets on this environment.",
   busy: "Another pd-secrets sign-in is already in progress on this environment.",

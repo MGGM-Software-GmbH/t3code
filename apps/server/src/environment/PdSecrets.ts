@@ -28,6 +28,10 @@ export class PdSecrets extends Context.Service<
   PdSecrets,
   {
     readonly status: () => Effect.Effect<PdSecretsStatus, PdSecretsError>;
+    readonly svnCredentials: () => Effect.Effect<
+      Redacted.Redacted<{ readonly username: string; readonly password: string }>,
+      PdSecretsError
+    >;
     readonly login: (
       input: PdSecretsLoginInput,
       ownerSessionId: string,
@@ -66,7 +70,6 @@ const decodeBrowserCredentials = Schema.decodeEffect(
     password: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(8192)),
   }),
 );
-
 // pd-secrets expandiert Direktreferenzen nicht; ausschließlich Einträge derselben Datei auflösen.
 const expandMapping = (
   mappings: Record<string, string | undefined>,
@@ -144,6 +147,70 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => new PdSecretsError({ reason: "check_failed" })),
     );
   });
+
+  const svnCredentials = Effect.fn("PdSecrets.svnCredentials")(() =>
+    Effect.gen(function* () {
+      const executable = yield* command();
+      if (executable === null) return yield* new PdSecretsError({ reason: "not_installed" });
+      const snapshot = yield* readStatus(executable);
+      if (snapshot.state !== "connected")
+        return yield* new PdSecretsError({ reason: "svn_cache_disconnected" });
+      const mappings = yield* fileSystem.readFileString(path.join(home, ".claude", ".env")).pipe(
+        Effect.flatMap((text) =>
+          Effect.try({
+            try: () => NodeUtil.parseEnv(text),
+            catch: () => new PdSecretsError({ reason: "svn_credentials_failed" }),
+          }),
+        ),
+      );
+      const references = yield* Effect.try({
+        try: () => [
+          expandMapping(mappings, "SVN_USERNAME"),
+          expandMapping(mappings, "SVN_PASSWORD"),
+        ],
+        catch: () => new PdSecretsError({ reason: "svn_credentials_failed" }),
+      });
+      const usernameReference = references[0]!;
+      const passwordReference = references[1]!;
+      if (
+        !/^pd:\/\/.+\/username$/.test(usernameReference) ||
+        !/^pd:\/\/.+\/password$/.test(passwordReference) ||
+        usernameReference.slice(0, -9) !== passwordReference.slice(0, -9)
+      ) {
+        return yield* new PdSecretsError({ reason: "svn_credentials_failed" });
+      }
+      const values: string[] = [];
+      // Nur der private Prozesskanal darf Zugangsdaten liefern; keine Shell, Datei oder Fehlerausgabe.
+      for (const reference of references) {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(
+            executable,
+            ["read", reference!, "--env-file", path.join(home, ".claude", ".env")],
+            { cwd: home, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" },
+          ),
+        );
+        const output = yield* collectUint8StreamText({ stream: handle.stdout, maxBytes: 32768 });
+        const exitCode = yield* handle.exitCode;
+        const value = output.text.replace(/\r?\n$/, "");
+        if (
+          exitCode !== 0 ||
+          output.truncated ||
+          output.invalidUtf8 ||
+          !value ||
+          /[\r\n\0]/.test(value)
+        )
+          return yield* new PdSecretsError({ reason: "svn_credentials_failed" });
+        values.push(value);
+      }
+      return Redacted.make({ username: values[0]!, password: values[1]! });
+    }).pipe(
+      Effect.scoped,
+      Effect.timeout("10 seconds"),
+      Effect.mapError((cause) =>
+        isPdSecretsError(cause) ? cause : new PdSecretsError({ reason: "svn_credentials_failed" }),
+      ),
+    ),
+  );
 
   const browserCredentials = Effect.fn("PdSecrets.browserCredentials")(function* (
     credential: string,
@@ -462,6 +529,7 @@ const make = Effect.gen(function* () {
 
   return PdSecrets.of({
     status,
+    svnCredentials,
     login,
     respond,
     cancel,

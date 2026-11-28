@@ -196,6 +196,58 @@ const makeHarness = Effect.fn("makeHarness")(function* (installed = true) {
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PdSecrets", (it) => {
+  it.effect(
+    "liest SVN-Zuordnungen aus pd-secrets über private Kanäle und liefert redigierte Werte",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        harness.setCode(0);
+        yield* harness.configureMappings(
+          "PD_PERSONAL_FOLDER=Synthetic\nSVN_USERNAME=pd://Personal/${PD_PERSONAL_FOLDER}/SVN/username\nSVN_PASSWORD=pd://Personal/${PD_PERSONAL_FOLDER}/SVN/password\n",
+        );
+        const value = yield* harness.service.svnCredentials();
+        expect(Redacted.value(value)).toEqual({
+          username: "synthetic-user",
+          password: "synthetic-password",
+        });
+        expect(JSON.stringify(value)).not.toContain("synthetic-password");
+        expect(harness.checks).toContainEqual(
+          expect.objectContaining({
+            args: [
+              "read",
+              "pd://Personal/Synthetic/SVN/password",
+              "--env-file",
+              `${harness.home}/.claude/.env`,
+            ],
+          }),
+        );
+        harness.credentialOutput("invalid\nvalue\n");
+        expect((yield* harness.service.svnCredentials().pipe(Effect.flip)).reason).toBe(
+          "svn_credentials_failed",
+        );
+      }).pipe(Effect.scoped),
+  );
+  it.effect(
+    "verweigert SVN-Zugriff bei fehlender Anmeldung, fehlenden oder fremden Zuordnungen",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        expect((yield* harness.service.svnCredentials().pipe(Effect.flip)).reason).toBe(
+          "svn_cache_disconnected",
+        );
+        harness.setCode(0);
+        for (const mappings of [
+          "",
+          "SVN_USERNAME=pd://A/username\nSVN_PASSWORD=pd://B/password\n",
+          "SVN_USERNAME=plain\nSVN_PASSWORD=plain\n",
+        ]) {
+          yield* harness.configureMappings(mappings);
+          expect((yield* harness.service.svnCredentials().pipe(Effect.flip)).reason).toBe(
+            "svn_credentials_failed",
+          );
+        }
+      }).pipe(Effect.scoped),
+  );
   it.effect("blocks credential reads by default and after the grant is revoked", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();

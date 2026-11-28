@@ -13519,5 +13519,8 @@
   "569c04609eccd39b": "SQL-Scripts",
   "ac055d83f2789ebc": "Erstellt ausschließlich SQL-Dateien. Updates und Hotfixes werden nicht ausgeführt.",
   "a2c5429839428470": "Persönlicher Autor für neue SQL-Scripts. Ohne Vorgabe wird der konfigurierte FogBugz-Benutzername vorgeschlagen. Im Dialog bearbeitbar.",
-  "b1141b65e60c37ee": "SQL-Script-Autor"
+  "b1141b65e60c37ee": "SQL-Script-Autor",
+  "8168616c1dc652a9": "Relativer Pfad zur gespeicherten Update-Datei",
+  "9e0ca10b319ef549": "Optional: relativer Pfad zu einer SQL-Datei",
+  "11dd550e8c3b661c": "Zielnummer und Zieldateiname erscheinen nach erfolgreicher SVN-Aktualisierung in der Vorschau."
 }

@@ -897,7 +897,14 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
     ),
   ),
   Layer.provideMerge(FogBugz.layer.pipe(Layer.provide(ServerSecretStore.layer))),
-  Layer.provideMerge(MggmDbScripts.layer.pipe(Layer.provide(ProcessRunner.layer))),
+  Layer.provideMerge(
+    MggmDbScripts.layer.pipe(
+      Layer.provide(ProcessRunner.layer),
+      Layer.provide(
+        PdSecrets.layer.pipe(Layer.provide(layerServerSettings), Layer.provide(layerPtyAdapter)),
+      ),
+    ),
+  ),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(CodexResetForecast.layer),
   Layer.provideMerge(CodexWeeklyWindowStarter.layer),

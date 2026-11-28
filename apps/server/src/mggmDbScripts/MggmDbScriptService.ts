@@ -18,8 +18,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ProcessRunner from "../processRunner.ts";
+import * as PdSecrets from "../environment/PdSecrets.ts";
 import { nextNumber, renderScript, updateBody, type ScriptProfile } from "./scriptFormat.ts";
 
 type ProjectInput = typeof MggmDbProjectInput.Type;
@@ -58,6 +60,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const sql = yield* SqlClient.SqlClient;
   const runner = yield* ProcessRunner.ProcessRunner;
+  const pdSecrets = yield* PdSecrets.PdSecrets;
   const lock = yield* Semaphore.make(1);
   const previews = new Map<
     string,
@@ -195,26 +198,81 @@ const make = Effect.gen(function* () {
   }, Effect.mapError(mapFailure));
 
   const updateSvn = Effect.fn("MggmDbScriptService.updateSvn")(function* (target: string) {
+    const credentials = Redacted.value(
+      yield* pdSecrets
+        .svnCredentials()
+        .pipe(
+          Effect.mapError((cause) =>
+            failure(
+              cause.reason === "svn_cache_disconnected"
+                ? "SVN_LOGIN_REQUIRED"
+                : "SVN_CREDENTIALS_UNAVAILABLE",
+              cause.reason === "svn_cache_disconnected"
+                ? "SVN-Zugang benötigt eine pd-secrets-Anmeldung. Im T3-Terminal pd-secrets login ausführen und die Vorschau erneut anfordern."
+                : "SVN-Zugangsdaten sind über pd-secrets nicht verfügbar. Installation, Cache und die Zuordnungen SVN_USERNAME/SVN_PASSWORD prüfen.",
+            ),
+          ),
+        ),
+    );
     const result = yield* runner
       .run({
         command: "svn",
-        args: ["update", "--non-interactive", "--", target],
+        args: [
+          "update",
+          "--non-interactive",
+          "--no-auth-cache",
+          "--username",
+          credentials.username,
+          "--password-from-stdin",
+          "--",
+          target,
+        ],
+        stdin: credentials.password + "\n",
         cwd: target,
         timeout: "30 seconds",
         maxOutputBytes: 64_000,
       })
       .pipe(
-        Effect.mapError(() =>
+        Effect.mapError((cause) =>
           failure(
-            "SVN_UPDATE_FAILED",
-            "SVN-Aktualisierung konnte nicht ausgeführt werden. Zugang und Arbeitskopie prüfen.",
+            cause._tag === "ProcessTimeoutError" ? "SVN_TIMEOUT" : "SVN_START_FAILED",
+            cause._tag === "ProcessTimeoutError"
+              ? "Zeitüberschreitung bei SVN. Serververbindung prüfen und eine neue Vorschau anfordern."
+              : "SVN konnte nicht gestartet oder seine Ausgabe nicht sicher gelesen werden. SVN-Installation und Arbeitskopie prüfen.",
           ),
         ),
       );
-    if (result.code !== 0 || result.timedOut || /[CD]\s+[CD]/m.test(result.stdout)) {
+    if (result.timedOut)
+      return yield* failure(
+        "SVN_TIMEOUT",
+        "Zeitüberschreitung bei SVN. Es wurde keine Scriptdatei erstellt.",
+      );
+    if (result.code !== 0) {
+      // Nur bekannte Fehlercodes auswerten; SVN-Ausgaben können sensible Verbindungsangaben enthalten.
+      const codes = Array.from(result.stderr.match(/\bE\d{6}\b/g) ?? []);
+      if (codes.some((code) => ["E215004", "E170001"].includes(code)))
+        return yield* failure(
+          "SVN_AUTH_FAILED",
+          "SVN-Anmeldung fehlgeschlagen. SVN-Zugang in Password Depot prüfen, den pd-secrets-Cache erneuern und die Vorschau erneut anfordern.",
+        );
+      if (codes.includes("E155004"))
+        return yield* failure(
+          "SVN_WORKING_COPY_LOCKED",
+          "Die SVN-Arbeitskopie ist gesperrt. Laufende SVN-Vorgänge und den Arbeitskopiestatus prüfen; keine automatische Bereinigung.",
+        );
+      if (codes.some((code) => ["E155007", "E155036"].includes(code)))
+        return yield* failure(
+          "SVN_WORKING_COPY_INVALID",
+          "Das Scriptverzeichnis ist keine unterstützte SVN-Arbeitskopie. Zuordnung und SVN-Clientversion prüfen.",
+        );
+      if (codes.includes("E230001"))
+        return yield* failure(
+          "SVN_CERTIFICATE_FAILED",
+          "Das Zertifikat des SVN-Servers konnte nicht geprüft werden. Zertifikatsvertrauen prüfen; die Prüfung wird nicht umgangen.",
+        );
       return yield* failure(
         "SVN_UPDATE_FAILED",
-        "SVN-Aktualisierung fehlgeschlagen oder Konflikt erkannt. Keine Fortsetzung ohne aktuellen Stand.",
+        "SVN-Aktualisierung fehlgeschlagen. Serververbindung und Arbeitskopie prüfen. Keine Fortsetzung ohne aktuellen Stand.",
       );
     }
     const status = yield* runner.run({
@@ -224,9 +282,22 @@ const make = Effect.gen(function* () {
       timeout: "15 seconds",
       maxOutputBytes: 128_000,
     });
-    if (status.code !== 0 || /item="conflicted"|tree-conflicted="true"/.test(status.stdout)) {
+    if (
+      result.stdoutTruncated ||
+      result.stderrTruncated ||
+      result.stdoutInvalidUtf8 ||
+      result.stderrInvalidUtf8 ||
+      status.code !== 0 ||
+      status.stdoutTruncated ||
+      status.stdoutInvalidUtf8
+    )
       return yield* failure(
-        "SVN_UPDATE_FAILED",
+        "SVN_STATUS_FAILED",
+        "Der SVN-Status konnte nicht sicher geprüft werden. Keine Nummernvergabe ohne geprüften Stand.",
+      );
+    if (/item="conflicted"|tree-conflicted="true"/.test(status.stdout)) {
+      return yield* failure(
+        "SVN_CONFLICT",
         "SVN-Konflikt im Scriptverzeichnis. Konflikt vor der Nummernvergabe auflösen.",
       );
     }

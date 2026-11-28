@@ -8,7 +8,7 @@ import type {
   MggmDbPreview,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useClientSettings } from "../../hooks/useSettings";
 import { suggestDbScriptMetadata } from "./scriptSuggestions";
 import { mggmDbScripts } from "../../state/mggmDbScripts";
@@ -55,6 +55,12 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
   const canWrite = useAtomValue(mggmDbScripts.preview.permissionAtom(target.environmentId));
   const [context, setContext] = useState<typeof MggmDbContext.Type | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  // Nach einem fehlgeschlagenen Request den Hinweis auch in gescrollten Dialogen sichtbar machen.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Synchronisiert die DOM-Scrollposition mit dem aktuellen Requestfehler.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
   const [busy, setBusy] = useState(true);
   const [sql, setSql] = useState(target.sql ?? "");
   const [sourcePath, setSourcePath] = useState(target.sourcePath ?? "");
@@ -182,7 +188,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
         <DialogPanel>
           {busy && <p role="status">{gt("Projekt oder Script wird geprüft…")}</p>}
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p ref={errorRef} role="alert" className="text-sm text-destructive">
               {error}
             </p>
           )}
@@ -212,7 +218,11 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                   value={sourcePath}
                   disabled={busy || created}
                   onChange={(event) => edit(() => setSourcePath(event.target.value))}
-                  placeholder="database/Updates/update0001_beispiel.sql"
+                  placeholder={
+                    target.kind === "hotfix"
+                      ? gt("Relativer Pfad zur gespeicherten Update-Datei")
+                      : gt("Optional: relativer Pfad zu einer SQL-Datei")
+                  }
                 />
               </label>
               <Button
@@ -222,6 +232,11 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
               >
                 {gt("Quelldatei anzeigen")}
               </Button>
+              <p className="text-xs text-muted-foreground">
+                {gt(
+                  "Zielnummer und Zieldateiname erscheinen nach erfolgreicher SVN-Aktualisierung in der Vorschau.",
+                )}
+              </p>
               {target.kind === "update" && (
                 <label className="block space-y-1 text-sm">
                   <span>{gt("SQL-Inhalt")}</span>

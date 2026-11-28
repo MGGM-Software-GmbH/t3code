@@ -8,9 +8,17 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import * as Redacted from "effect/Redacted";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProcessRunner from "../processRunner.ts";
 import * as DbScripts from "./MggmDbScriptService.ts";
+import * as PdSecrets from "../environment/PdSecrets.ts";
+import { PdSecretsError } from "@t3tools/contracts";
+
+const credentials = Layer.mock(PdSecrets.PdSecrets, {
+  svnCredentials: () =>
+    Effect.succeed(Redacted.make({ username: "synthetic-user", password: "synthetic-password" })),
+});
 
 const runner = Layer.succeed(
   ProcessRunner.ProcessRunner,
@@ -19,6 +27,12 @@ const runner = Layer.succeed(
       Effect.sync(() => {
         expect(input.command).toBe("svn");
         expect(["update", "status"]).toContain(input.args[0]);
+        if (input.args[0] === "update") {
+          expect(input.args).toContain("--password-from-stdin");
+          expect(input.args).toContain("--no-auth-cache");
+          expect(input.args).not.toContain("synthetic-password");
+          expect(input.stdin).toBe("synthetic-password\n");
+        }
         return {
           stdout: "",
           stderr: "",
@@ -35,6 +49,7 @@ const runner = Layer.succeed(
 const testLayer = DbScripts.layer.pipe(
   Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
   Layer.provide(runner),
+  Layer.provide(credentials),
   Layer.provideMerge(NodeServices.layer),
 );
 const setup = Effect.fn("setupDbScriptProject")(function* (profile = "OPS") {
@@ -62,6 +77,109 @@ const setup = Effect.fn("setupDbScriptProject")(function* (profile = "OPS") {
 });
 
 it.layer(testLayer)("MGGM Scriptdateien", (it) => {
+  it.effect("verlangt die pd-secrets-Anmeldung ohne SVN oder Dateierstellung zu starten", () =>
+    Effect.gen(function* () {
+      const { input, fs, root, path } = yield* setup();
+      const service = yield* DbScripts.MggmDbScriptService.pipe(
+        Effect.provide(
+          Layer.fresh(
+            DbScripts.layer.pipe(
+              Layer.provide(runner),
+              Layer.provide(
+                Layer.mock(PdSecrets.PdSecrets, {
+                  svnCredentials: () =>
+                    Effect.fail(new PdSecretsError({ reason: "svn_cache_disconnected" })),
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      const error = yield* service.preview(input, "owner").pipe(Effect.flip);
+      expect(error.code).toBe("SVN_LOGIN_REQUIRED");
+      expect(error.message).toContain("pd-secrets login");
+      expect(yield* fs.readDirectory(path.join(root, "database", "Updates"))).toEqual([]);
+    }),
+  );
+  it.effect("unterscheidet SVN-Fehler und gibt keine Prozessausgabe mit Zugangsdaten zurück", () =>
+    Effect.gen(function* () {
+      for (const [stderr, expected] of [
+        ["E215004 synthetic-password", "SVN_AUTH_FAILED"],
+        ["E155004", "SVN_WORKING_COPY_LOCKED"],
+        ["E155007", "SVN_WORKING_COPY_INVALID"],
+        ["E230001", "SVN_CERTIFICATE_FAILED"],
+        ["E170013", "SVN_UPDATE_FAILED"],
+      ]) {
+        const { input } = yield* setup();
+        const service = yield* DbScripts.MggmDbScriptService.pipe(
+          Effect.provide(
+            Layer.fresh(
+              DbScripts.layer.pipe(
+                Layer.provide(credentials),
+                Layer.provide(
+                  Layer.mock(ProcessRunner.ProcessRunner, {
+                    run: () =>
+                      Effect.succeed({
+                        stdout: "",
+                        stderr: stderr!,
+                        code: 1 as ChildProcessSpawner.ExitCode,
+                        timedOut: false,
+                        stdoutTruncated: false,
+                        stderrTruncated: false,
+                        stdoutInvalidUtf8: false,
+                        stderrInvalidUtf8: false,
+                      }),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+        const error = yield* service.preview(input, "owner").pipe(Effect.flip);
+        expect(error.code).toBe(expected);
+        expect(JSON.stringify(error)).not.toContain("synthetic-password");
+      }
+    }),
+  );
+  it.effect("sperrt bei Zeitüberschreitung, unvollständiger Ausgabe und SVN-Konflikten", () =>
+    Effect.gen(function* () {
+      for (const [mode, expected] of [
+        ["timeout", "SVN_TIMEOUT"],
+        ["truncated", "SVN_STATUS_FAILED"],
+        ["conflict", "SVN_CONFLICT"],
+      ]) {
+        const { input } = yield* setup();
+        const service = yield* DbScripts.MggmDbScriptService.pipe(
+          Effect.provide(
+            Layer.fresh(
+              DbScripts.layer.pipe(
+                Layer.provide(credentials),
+                Layer.provide(
+                  Layer.mock(ProcessRunner.ProcessRunner, {
+                    run: (request) =>
+                      Effect.succeed({
+                        stdout:
+                          request.args[0] === "status" && mode === "conflict"
+                            ? '<status><wc-status item="conflicted"/></status>'
+                            : "",
+                        stderr: "",
+                        code: 0 as ChildProcessSpawner.ExitCode,
+                        timedOut: mode === "timeout",
+                        stdoutTruncated: mode === "truncated",
+                        stderrTruncated: false,
+                        stdoutInvalidUtf8: false,
+                        stderrInvalidUtf8: false,
+                      }),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect((yield* service.preview(input, "owner").pipe(Effect.flip)).code).toBe(expected);
+      }
+    }),
+  );
   it.effect("erstellt Vorschau ohne Datei und schreibt danach genau einmal", () =>
     Effect.gen(function* () {
       const { service, input, fs, path, root } = yield* setup();
@@ -288,7 +406,11 @@ it.live("prüft die Erstellung gegen ein echtes isoliertes SVN-Testrepository", 
       expect((yield* actualRunner.run(invocation)).code).toBe(0);
     }
     const service = yield* DbScripts.MggmDbScriptService.pipe(
-      Effect.provide(DbScripts.layer.pipe(Layer.provide(ProcessRunner.layer))),
+      Effect.provide(
+        Layer.fresh(
+          DbScripts.layer.pipe(Layer.provide(ProcessRunner.layer), Layer.provide(credentials)),
+        ),
+      ),
     );
     const preview = yield* service.preview(input, "owner");
     const result = yield* service.create(
