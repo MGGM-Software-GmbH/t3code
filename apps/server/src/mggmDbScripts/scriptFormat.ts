@@ -12,15 +12,91 @@ function scriptError(code: string, message: string): never {
   throw new MggmDbScriptError({ code, message });
 }
 
+// Verschachtelte Blockkommentare sind in beiden Projektdialekten zulässig, auch im Dateikopf.
+function blockCommentEnd(sql: string, start: number): number {
+  let depth = 1;
+  let position = start + 2;
+  while (position < sql.length) {
+    if (sql.startsWith("/*", position)) {
+      depth++;
+      position += 2;
+    } else if (sql.startsWith("*/", position)) {
+      depth--;
+      position += 2;
+      if (depth === 0) return position;
+    } else position++;
+  }
+  scriptError("SQL_TOKEN_UNTERMINATED", "SQL-Kommentar oder Literal ist nicht abgeschlossen.");
+}
+
+function quotedTokenEnd(
+  sql: string,
+  start: number,
+  delimiter: string,
+  backslashEscapes = false,
+): number {
+  let position = start + 1;
+  while (position < sql.length) {
+    if (backslashEscapes && sql[position] === "\\") position += 2;
+    else if (sql[position] === delimiter) {
+      if (sql[position + 1] === delimiter) position += 2;
+      else return position + 1;
+    } else position++;
+  }
+  scriptError("SQL_TOKEN_UNTERMINATED", "SQL-Kommentar oder Literal ist nicht abgeschlossen.");
+}
+
 // Kommentare und Literale maskieren, damit SQL-Inhalte keine Registrierungs- oder Transaktionsprüfung vortäuschen.
-function sqlMask(sql: string): string {
-  return sql.replace(
-    /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|\[(?:\]\]|[^\]])*\]|(\$(?:[a-zA-Z_][a-zA-Z_0-9]*)?\$)[\s\S]*?\1/g,
-    (value) =>
-      /^"[a-zA-Z_][a-zA-Z_0-9]*"$|^\[[a-zA-Z_][a-zA-Z_0-9]*\]$/.test(value)
-        ? ` ${value.slice(1, -1)} `
-        : value.replace(/[^\n]/g, " "),
-  );
+// Die UTF-16-Positionen bleiben für das unveränderte Ausschneiden des Update-Footers erhalten.
+function sqlMask(sql: string, profile: ScriptProfile): string {
+  const postgres = profile === "OPS" || profile === "KLIMM";
+  const masked = sql.split("");
+  function maskRange(start: number, end: number) {
+    for (let position = start; position < end; position++) {
+      if (sql[position] !== "\n" && sql[position] !== "\r") masked[position] = " ";
+    }
+  }
+  let position = 0;
+  while (position < sql.length) {
+    const start = position;
+    if (sql.startsWith("--", position)) {
+      while (position < sql.length && sql[position] !== "\n" && sql[position] !== "\r") position++;
+      maskRange(start, position);
+    } else if (sql.startsWith("/*", position)) {
+      position = blockCommentEnd(sql, position);
+      maskRange(start, position);
+    } else if (sql[position] === "'") {
+      const escaped =
+        postgres &&
+        /[eE]/.test(sql[position - 1] ?? "") &&
+        !/[\p{L}\p{N}_$]/u.test(sql[position - 2] ?? "");
+      position = quotedTokenEnd(sql, position, "'", escaped);
+      maskRange(start, position);
+    } else if (sql[position] === '"' || (!postgres && sql[position] === "[")) {
+      position = quotedTokenEnd(sql, position, sql[position] === "[" ? "]" : '"');
+      if (/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(sql.slice(start + 1, position - 1))) {
+        masked[start] = " ";
+        masked[position - 1] = " ";
+      } else maskRange(start, position);
+    } else if (
+      postgres &&
+      sql[position] === "$" &&
+      !/[\p{L}\p{N}_$]/u.test(sql[position - 1] ?? "")
+    ) {
+      const delimiter = /^\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$/u.exec(sql.slice(position))?.[0];
+      if (delimiter) {
+        const end = sql.indexOf(delimiter, position + delimiter.length);
+        if (end < 0)
+          scriptError(
+            "SQL_TOKEN_UNTERMINATED",
+            "SQL-Kommentar oder Literal ist nicht abgeschlossen.",
+          );
+        position = end + delimiter.length;
+        maskRange(start, position);
+      } else position++;
+    } else position++;
+  }
+  return masked.join("");
 }
 
 export function nextNumber(names: readonly string[], kind: "update" | "hotfix") {
@@ -57,7 +133,12 @@ function validateMetadata(metadata: Metadata) {
     );
   }
   for (const value of [metadata.description, metadata.author]) {
-    if (!value.trim() || /[\r\n\x00-\x1f]|\*\//.test(value)) {
+    if (value.includes("/*") || value.includes("*/"))
+      scriptError(
+        "INVALID_METADATA",
+        "Autor und Beschreibung dürfen keine SQL-Kommentarmarker enthalten.",
+      );
+    if (!value.trim() || /[\r\n\x00-\x1f]/.test(value)) {
       scriptError(
         "INVALID_METADATA",
         "Autor und Beschreibung sind erforderlich und müssen einzeilig sein.",
@@ -70,7 +151,7 @@ function validateMetadata(metadata: Metadata) {
 }
 
 export function validateBody(body: string, profile: ScriptProfile) {
-  const mask = sqlMask(body);
+  const mask = sqlMask(body, profile);
   if (!mask.trim()) scriptError("EMPTY_SQL", "SQL-Inhalt fehlt oder enthält nur Kommentare.");
   if (
     /\b(?:insert\s+into|update|delete\s+from)\s+global\s*\.\s*t_db(?:updates|hotfixes)\b/i.test(
@@ -105,7 +186,7 @@ export function updateBody(content: string, filename: string, profile: ScriptPro
     scriptError("INVALID_UPDATE_SOURCE", "Die Quelle muss eine gespeicherte Update-Datei sein.");
   const text = content.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   const registrations = [
-    ...sqlMask(text).matchAll(/\binsert\s+into\s+global\s*\.\s*t_dbupdates\b/gi),
+    ...sqlMask(text, profile).matchAll(/\binsert\s+into\s+global\s*\.\s*t_dbupdates\b/gi),
   ];
   if (registrations.length !== 1)
     scriptError("INVALID_UPDATE_SOURCE", "Genau ein Update-Registrierungsfooter ist erforderlich.");
@@ -136,8 +217,11 @@ export function updateBody(content: string, filename: string, profile: ScriptPro
     }
     body = body.slice(0, declaration.index);
   }
-  const header = /^\s*\/\*[\s\S]*?\*\//.exec(body);
-  if (header && /\*\s*Dateiname:/i.test(header[0])) body = body.slice(header[0].length);
+  const headerStart = body.search(/\S/);
+  if (headerStart >= 0 && body.startsWith("/*", headerStart)) {
+    const headerEnd = blockCommentEnd(body, headerStart);
+    if (/\*\s*Dateiname:/i.test(body.slice(headerStart, headerEnd))) body = body.slice(headerEnd);
+  }
   validateBody(body, profile);
   return body.trim();
 }
@@ -162,7 +246,10 @@ export function renderScript(input: {
   const filename = `${kind}${label}_${metadata.scriptName}.sql`;
   const postgres = input.profile === "OPS" || input.profile === "KLIMM";
   let body = input.body.trim().replace(/\r\n/g, "\n");
-  if (postgres && !/^\s*set\s+constraints\s+all\s+immediate\s*;/i.test(sqlMask(body))) {
+  if (
+    postgres &&
+    !/^\s*set\s+constraints\s+all\s+immediate\s*;/i.test(sqlMask(body, input.profile))
+  ) {
     body = `-- Vorherige Updates im selben Transaktionsblock können verzögerte Constraint-Trigger hinterlassen.\nset constraints all immediate;\n\n${body}`;
   }
   const description = metadata.description.replaceAll("'", "''");

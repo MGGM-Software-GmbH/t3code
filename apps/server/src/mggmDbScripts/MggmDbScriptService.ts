@@ -450,6 +450,28 @@ const make = Effect.gen(function* () {
     Effect.mapError(mapFailure),
   );
 
+  const validatePreviewFiles = Effect.fn("MggmDbScriptService.validatePreviewFiles")(function* (
+    project: DbContext,
+    item: { directory: string; input: PreviewInput; sourceHash: string | null },
+  ) {
+    const currentDirectory = yield* fs.realPath(
+      path.join(
+        project.root,
+        item.input.kind === "update" ? project.updateDirectory : project.hotfixDirectory,
+      ),
+    );
+    if (currentDirectory !== item.directory)
+      return yield* failure("PREVIEW_STALE", "Das Zielverzeichnis wurde geändert.");
+    if (item.input.sourcePath) {
+      const file = yield* resolveFile(project.root, item.input.sourcePath);
+      if (digest(yield* readSql(file)) !== item.sourceHash)
+        return yield* failure(
+          "SOURCE_CHANGED",
+          "Die SQL-Quelldatei wurde seit der Vorschau geändert.",
+        );
+    }
+  });
+
   const create = Effect.fn("MggmDbScriptService.create")(
     function* (input: typeof MggmDbCreateInput.Type, owner: string) {
       const project = yield* context(input);
@@ -482,22 +504,7 @@ const make = Effect.gen(function* () {
           "Vorschau fehlt, ist abgelaufen oder gehört zu einem anderen Kontext. Bitte aktualisieren.",
         );
       }
-      const currentDirectory = yield* fs.realPath(
-        path.join(
-          project.root,
-          item.input.kind === "update" ? project.updateDirectory : project.hotfixDirectory,
-        ),
-      );
-      if (currentDirectory !== item.directory)
-        return yield* failure("PREVIEW_STALE", "Das Zielverzeichnis wurde geändert.");
-      if (item.input.sourcePath) {
-        const file = yield* resolveFile(project.root, item.input.sourcePath);
-        if (digest(yield* readSql(file)) !== item.sourceHash)
-          return yield* failure(
-            "SOURCE_CHANGED",
-            "Die SQL-Quelldatei wurde seit der Vorschau geändert.",
-          );
-      }
+      yield* validatePreviewFiles(project, item);
       yield* updateSvn(item.directory);
       const names = yield* scriptNames(item.directory);
       const next = yield* Effect.try({
@@ -509,6 +516,8 @@ const make = Effect.gen(function* () {
           "PREVIEW_STALE",
           "Die nächste Scriptnummer hat sich geändert. Vorschau aktualisieren.",
         );
+      // SVN und die Bestandsprüfung können die Quelle ändern; unmittelbar vor dem Schreiben erneut prüfen.
+      yield* validatePreviewFiles(project, item);
       yield* fs
         .writeFileString(path.join(project.root, item.result.relativePath), item.result.content, {
           flag: "wx",

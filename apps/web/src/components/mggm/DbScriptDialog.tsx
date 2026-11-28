@@ -175,10 +175,9 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
       }
     } catch {
       setError(gt("Die Anfrage konnte nicht abgeschlossen werden."));
-    } finally {
-      setBusy(false);
-      setOperation(null);
     }
+    setBusy(false);
+    setOperation(null);
   }
   function edit(change: () => void) {
     change();

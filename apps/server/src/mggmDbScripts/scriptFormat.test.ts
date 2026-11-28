@@ -66,11 +66,44 @@ describe("MGGM SQL-Scriptformat", () => {
     ).not.toThrow();
   });
   it.each([
-    "INSERT INTO global.t_dbupdates(version,kommentar) values(1,'x');",
-    'INSERT INTO "global"."t_dbupdates"(version,kommentar) values(1,\'x\');',
-    "INSERT INTO [global].[t_dbupdates](version,kommentar) values(1,'x');",
-  ])("erkennt Registrierungen auch bei quotierten Bezeichnern", (body) => {
-    expect(() => validateBody(body, "OPS")).toThrow("Versionsregistrierung");
+    "/* outer /* inner */ rollback; */ select 1;",
+    String.raw`select E'can\'t; rollback;';`,
+    "select 'can''t; rollback;';",
+    "select $text$rollback; /* literal */$text$;",
+    'select "rollback;";',
+  ])("erhält gültige PostgreSQL-Kommentare und Literale: %s", (body) => {
+    expect(renderScript({ ...input, body }).content).toContain(body);
+  });
+  it.each([
+    "/* outer /* inner */ rollback; */ select 1; rollback;",
+    String.raw`select E'can\'t; rollback;'; rollback;`,
+    String.raw`select '\'; rollback;`,
+    "select $text$rollback;$text$; rollback;",
+  ])("erkennt echte Transaktionsbefehle hinter Kommentaren und Literalen: %s", (body) => {
+    expect(() => renderScript({ ...input, body })).toThrow("Transaktionsgrenzen");
+  });
+  it("behandelt Backslashes und eckige Bezeichner im MSSQL-Dialekt", () => {
+    expect(() =>
+      validateBody(
+        String.raw`select '\'; INSERT INTO global.t_dbupdates(version,kommentar) values(1,'x');`,
+        "OMS",
+      ),
+    ).toThrow("Versionsregistrierung");
+    expect(() => validateBody("select [rollback;]]name];", "OMS")).not.toThrow();
+    expect(() => validateBody("select [offen", "OMS")).toThrow("nicht abgeschlossen");
+  });
+  it.each(["/* offen", "select 'offen", 'select "offen', "select $text$offen"])(
+    "weist nicht abgeschlossene SQL-Tokens zurück: %s",
+    (body) => {
+      expect(() => renderScript({ ...input, body })).toThrow("nicht abgeschlossen");
+    },
+  );
+  it.each([
+    ["OPS", "INSERT INTO global.t_dbupdates(version,kommentar) values(1,'x');"],
+    ["OPS", 'INSERT INTO "global"."t_dbupdates"(version,kommentar) values(1,\'x\');'],
+    ["OMS", "INSERT INTO [global].[t_dbupdates](version,kommentar) values(1,'x');"],
+  ] as const)("erkennt Registrierungen auch bei quotierten Bezeichnern: %s", (profile, body) => {
+    expect(() => validateBody(body, profile)).toThrow("Versionsregistrierung");
   });
   it("weist Dateinamen- und Headerinjektion zurück", () => {
     expect(() =>
@@ -78,8 +111,16 @@ describe("MGGM SQL-Scriptformat", () => {
     ).toThrow("snake_case");
     expect(() =>
       renderScript({ ...input, metadata: { ...metadata, description: "*/ select 1;" } }),
-    ).toThrow("einzeilig");
+    ).toThrow("Kommentarmarker");
   });
+  it.each(["author", "description"] as const)(
+    "weist öffnende Kommentarmarker in %s zurück",
+    (field) => {
+      expect(() =>
+        renderScript({ ...input, metadata: { ...metadata, [field]: "Review /*" } }),
+      ).toThrow("Kommentarmarker");
+    },
+  );
   it("konvertiert nur den terminalen Update-Footer und erhält den SQL-Inhalt", () => {
     const update = renderScript(input);
     const body = updateBody(update.content, update.filename, "OPS");
@@ -89,6 +130,19 @@ describe("MGGM SQL-Scriptformat", () => {
     expect(hotfix.content).not.toContain("global.t_dbupdates");
     expect(hotfix.content.match(/set constraints all immediate;/g)).toHaveLength(1);
     expect(() => updateBody(update.content, "update9999_other.sql", "OPS")).toThrow("Dateinummer");
+  });
+  it("erhält Unicode- und Literalpositionen bei der Hotfix-Ableitung mit verschachteltem Kopf", () => {
+    const body = String.raw`-- Änderung 🙂
+select E'can\'t; insert into global.t_dbupdates;';`;
+    const update = renderScript({ ...input, body });
+    const nested = update.content.replace("* Firma:", "* Hinweis: /* verschachtelt */\r\n* Firma:");
+    const extracted = updateBody(nested, update.filename, "OPS");
+    expect(extracted).toContain("-- Änderung 🙂");
+    expect(extracted).toContain(body.replaceAll("\n", "\r\n").split("\r\n")[1]!);
+    expect(extracted).not.toContain("* Firma:");
+    expect(renderScript({ ...input, kind: "hotfix", body: extracted }).content).toContain(
+      "global.t_dbhotfixes",
+    );
   });
   it("verwendet das MSSQL-Hotfixschema und die bestehende Sequenz", () => {
     const update = renderScript({ ...input, profile: "OMS" });

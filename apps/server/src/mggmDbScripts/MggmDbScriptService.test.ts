@@ -337,6 +337,48 @@ it.layer(testLayer)("MGGM Scriptdateien", (it) => {
       ).toBe("SOURCE_CHANGED");
     }),
   );
+  it.effect("verwirft während des erneuten SVN-Abgleichs geänderte Quellen vor dem Schreiben", () =>
+    Effect.gen(function* () {
+      const { input, fs, path, root } = yield* setup();
+      const sourcePath = "database/Updates/source.sql";
+      const source = path.join(root, sourcePath);
+      yield* fs.writeFileString(source, "select 1;");
+      let updates = 0;
+      const controlledRunner = ProcessRunner.ProcessRunner.of({
+        run: (request) =>
+          Effect.gen(function* () {
+            if (request.args[0] === "update" && ++updates === 2)
+              yield* fs.writeFileString(source, "select 2;").pipe(Effect.orDie);
+            return {
+              stdout: "",
+              stderr: "",
+              code: 0 as ChildProcessSpawner.ExitCode,
+              timedOut: false,
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            };
+          }),
+      });
+      const service = yield* DbScripts.MggmDbScriptService.pipe(
+        Effect.provide(
+          Layer.fresh(
+            DbScripts.layer.pipe(
+              Layer.provide(credentials),
+              Layer.provide(Layer.succeed(ProcessRunner.ProcessRunner, controlledRunner)),
+            ),
+          ),
+        ),
+      );
+      const preview = yield* service.preview({ ...input, sourcePath }, "owner");
+      const result = yield* service
+        .create({ projectId: input.projectId, previewId: preview.id, hash: preview.hash }, "owner")
+        .pipe(Effect.flip);
+      expect(result.code).toBe("SOURCE_CHANGED");
+      expect(yield* fs.exists(path.join(root, preview.relativePath))).toBe(false);
+    }),
+  );
   it.effect("weist Traversal und absolute Quellen zurück", () =>
     Effect.gen(function* () {
       const { service, input } = yield* setup();
