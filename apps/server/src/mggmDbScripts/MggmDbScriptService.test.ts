@@ -407,11 +407,24 @@ it.layer(testLayer)("MGGM Scriptdateien", (it) => {
         { projectId: input.projectId, previewId: update.id, hash: update.hash },
         "owner",
       );
+      for (const name of ["hotfix2522_first.sql", "hotfix2522_second.sql", "hotfix2527_last.sql"]) {
+        yield* fs.writeFileString(path.join(root, "database/hotfixes", name), "select 1;");
+      }
       const hotfix = yield* service.preview(
         { ...input, kind: "hotfix", sourcePath: update.relativePath },
         "owner",
       );
       expect(hotfix.content).toContain("hotfix_nummer, database_version");
+      expect(hotfix.number).toBe(2528);
+      expect(hotfix).toHaveProperty("duplicateNumbers", [2522]);
+      const saved = yield* service.create(
+        { projectId: input.projectId, previewId: hotfix.id, hash: hotfix.hash },
+        "owner",
+      );
+      expect(saved.relativePath).toContain("hotfix2528_");
+      expect(
+        yield* fs.readFileString(path.join(root, "database/hotfixes/hotfix2522_first.sql")),
+      ).toBe("select 1;");
       expect(
         new TextDecoder("utf-8", { ignoreBOM: true }).decode(
           yield* fs.readFile(path.join(root, update.relativePath)),
@@ -432,11 +445,14 @@ it.layer(testLayer)("MGGM Scriptdateien", (it) => {
 
 it.live("prüft die Erstellung gegen ein echtes isoliertes SVN-Testrepository", () =>
   Effect.gen(function* () {
-    const { input, path, root } = yield* setup();
+    const { input, path, root, fs } = yield* setup();
     const actualRunner = yield* ProcessRunner.ProcessRunner.pipe(
       Effect.provide(ProcessRunner.layer),
     );
     const repository = path.join(path.dirname(root), "repository");
+    const archive = path.join(root, "database/Updates/Archiv/example.sql");
+    yield* fs.makeDirectory(path.dirname(archive), { recursive: true });
+    yield* fs.writeFileString(archive, "select 1;");
     for (const invocation of [
       { command: "svnadmin", args: ["create", repository] },
       {
@@ -447,6 +463,23 @@ it.live("prüft die Erstellung gegen ein echtes isoliertes SVN-Testrepository", 
     ]) {
       expect((yield* actualRunner.run(invocation)).code).toBe(0);
     }
+    const peer = path.join(path.dirname(root), "peer");
+    expect(
+      (yield* actualRunner.run({
+        command: "svn",
+        args: ["checkout", `file://${repository}`, peer],
+      })).code,
+    ).toBe(0);
+    const incoming = path.join(peer, "database/Updates/update0041_existing.sql");
+    yield* fs.writeFileString(incoming, "select 1;");
+    yield* fs.writeFileString(path.join(peer, "database/Updates/Archiv/example.sql"), "select 2;");
+    expect((yield* actualRunner.run({ command: "svn", args: ["add", incoming] })).code).toBe(0);
+    expect(
+      (yield* actualRunner.run({
+        command: "svn",
+        args: ["commit", peer, "-m", "Nur lokales SVN-Testrepository"],
+      })).code,
+    ).toBe(0);
     const service = yield* DbScripts.MggmDbScriptService.pipe(
       Effect.provide(
         Layer.fresh(
@@ -455,10 +488,13 @@ it.live("prüft die Erstellung gegen ein echtes isoliertes SVN-Testrepository", 
       ),
     );
     const preview = yield* service.preview(input, "owner");
+    expect(preview.number).toBe(42);
+    expect(yield* fs.readFileString(archive)).toBe("select 1;");
     const result = yield* service.create(
       { projectId: input.projectId, previewId: preview.id, hash: preview.hash },
       "owner",
     );
-    expect(result.relativePath).toContain("update0001_test_example.sql");
+    expect(result.relativePath).toContain("update0042_test_example.sql");
+    expect(yield* fs.readFileString(archive)).toBe("select 1;");
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );

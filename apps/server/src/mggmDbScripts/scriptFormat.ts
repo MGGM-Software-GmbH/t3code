@@ -26,24 +26,27 @@ function sqlMask(sql: string): string {
 export function nextNumber(names: readonly string[], kind: "update" | "hotfix") {
   const pattern = new RegExp(`^${kind}(\\d+)_.*\\.sql$`, "i");
   const numbers = new Set<number>();
+  const duplicateNumbers = new Set<number>();
   let maximum = 0;
   let width = 4;
   for (const name of names) {
     const match = pattern.exec(name);
     if (!match) continue;
     const number = Number(match[1]);
-    if (!Number.isSafeInteger(number) || numbers.has(number)) {
-      scriptError(
-        "DUPLICATE_SCRIPT_NUMBER",
-        "Ungültige oder doppelte Scriptnummer im Zielverzeichnis.",
-      );
-    }
+    if (!Number.isSafeInteger(number))
+      scriptError("INVALID_SCRIPT_NUMBER", "Ungültige Scriptnummer im Zielverzeichnis.");
+    // Bestehende Nummerndubletten melden, aber neue Nummern oberhalb des gesamten Bestands vergeben.
+    if (numbers.has(number)) duplicateNumbers.add(number);
     numbers.add(number);
     maximum = Math.max(maximum, number);
     width = Math.max(width, match[1]!.length);
   }
   if (!Number.isSafeInteger(maximum + 1)) scriptError("INVALID_NUMBER", "Scriptnummer zu groß.");
-  return { number: maximum + 1, label: String(maximum + 1).padStart(width, "0") };
+  return {
+    number: maximum + 1,
+    label: String(maximum + 1).padStart(width, "0"),
+    duplicateNumbers: [...duplicateNumbers].sort((left, right) => left - right),
+  };
 }
 
 function validateMetadata(metadata: Metadata) {

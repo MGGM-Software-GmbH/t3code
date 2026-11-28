@@ -10,6 +10,8 @@ export type DbScriptDialogTarget = {
   sql?: string;
   scriptName?: string;
   description?: string;
+  author?: string;
+  caseNumber?: string;
 };
 
 export const useDbScriptDialog = create<{

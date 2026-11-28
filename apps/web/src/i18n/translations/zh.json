@@ -13530,9 +13530,11 @@
   "96e5adc0a0cb4a29": "Scriptstatus",
   "74a14ad9a556b7fc": "Datei erstellt.",
   "71a128217f39374f": "Vorschau wird erstellt. SVN-Abgleich und Nummernprüfung laufen…",
-  "2f3dc0ef2145f89b": "Datei wird gespeichert…",
   "d5e2d6eaa4e758e8": "Update-Datei wird geladen…",
   "d1942e3442c183c7": "Projekt wird geladen…",
   "12c6de3f1f728355": "Vor dem Erstellen ist eine gültige Vorschau erforderlich.",
-  "c2c150e2c97c8ae3": "Vorschau wird erstellt…"
+  "c2c150e2c97c8ae3": "Vorschau wird erstellt…",
+  "36ec43c60d334654": "Betroffene bestehende Nummerndubletten: {numbers}",
+  "97f90c9b3a7499bd": "Doppelte Nummern im Bestand: {count}. Neue Nummer: {number}.",
+  "0aefe5987895c7f9": "SVN wird erneut abgeglichen und geprüft. Anschließend wird die Datei gespeichert…"
 }

@@ -18,13 +18,15 @@ Die SVN-Anmeldung verwendet die vorhandenen Password-Depot-Zuordnungen `SVN_USER
 
 Anmeldefehler, gesperrte Arbeitskopien, Zertifikatsfehler, Zeitüberschreitungen und Konflikte werden getrennt gemeldet. Die Aktualisierung wird nicht übersprungen. Zielnummer und Dateiname erscheinen erst in der erfolgreichen Vorschau. Bei SQL-Text und Codeblöcken ist keine Quelldateiangabe nötig. Während der Prüfung bleibt der Bearbeitungsstatus sichtbar; nach einer fehlgeschlagenen Aktualisierung ist eine neue gültige Vorschau erforderlich.
 
-Erst **Datei erstellen** schreibt die bestätigte Datei mit UTF-8-BOM und CRLF. Bestehende Dateien werden nicht überschrieben. Bei geändertem Nummernstand oder geänderter Quelle ist eine neue Vorschau erforderlich. Eine lokale Vorschau reserviert keine Nummer für andere Entwickler.
+Erst **Datei erstellen** schreibt die bestätigte Datei mit UTF-8-BOM und CRLF. Vor dem Schreiben wird der aktive Scriptbestand erneut mit SVN abgeglichen; Archiv-Unterverzeichnisse bleiben außerhalb dieses Abgleichs. Bestehende Dateien werden nicht überschrieben. Bei geändertem Nummernstand oder geänderter Quelle ist eine neue Vorschau erforderlich. Eine lokale Vorschau reserviert keine Nummer für andere Entwickler.
+
+Bereits mehrfach vergebene Nummern werden in der Vorschau als Hinweis gemeldet. Die neue Nummer ist die höchste vorhandene Nummer plus eins. Vorhandene Dateien bleiben unverändert; ungültige Nummern und zwischenzeitlich belegte neue Nummern verhindern die Erstellung weiterhin.
 
 Updates werden durch diese Integration niemals ausgeführt.
 
 ## Hotfix erstellen
 
-Wähle eine gespeicherte Datei des Update-Verzeichnisses und **Hotfix aus Update erstellen**, oder öffne **Hotfix erstellen** und gib den Quellpfad an. Der Dialog verwendet den eigenen Hotfix-Nummernkreis und das zum Projekt passende Registrierungsformat. Die Update-Quelldatei bleibt unverändert.
+Wähle eine gespeicherte Datei des Update-Verzeichnisses und **Hotfix aus Update erstellen**, oder verwende nach einer Update-Erstellung **Hotfix daraus erstellen**. Die gewählte Update-Datei wird automatisch geladen und als Quelle angezeigt; eine erneute Pfadeingabe oder ein zusätzlicher Ladeklick entfällt. Beim direkten Übergang aus der Update-Erstellung werden auch Scriptname, Kurzbeschreibung, Autor und Fallnummer übernommen. Nur beim unabhängigen Einstieg **Hotfix erstellen** ohne gewählte Datei wird eine Quelldateiangabe benötigt. Der Dialog verwendet den eigenen Hotfix-Nummernkreis und das zum Projekt passende Registrierungsformat. Die Update-Quelldatei bleibt unverändert.
 
 Für KLIMM ist das SQL-Hotfixformat noch nicht belegt. Deshalb bleibt dort die Hotfix-Erstellung mit einem konkreten Hinweis gesperrt; Update-Scripts können erstellt werden. Es werden keine Datenbankstrukturen angelegt oder Ersatzvorlagen angenommen.
 

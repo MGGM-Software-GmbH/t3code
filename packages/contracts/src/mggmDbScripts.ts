@@ -35,6 +35,7 @@ export const MggmDbPreview = Schema.Struct({
   relativePath: Schema.String,
   content: Text,
   hash: Schema.String,
+  duplicateNumbers: Schema.Array(Schema.Number),
 });
 export const MggmDbCreateInput = Schema.Struct({
   ...MggmDbProjectInput.fields,

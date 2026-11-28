@@ -197,7 +197,7 @@ const make = Effect.gen(function* () {
     return { content: content.replace(/^\uFEFF/, "") };
   }, Effect.mapError(mapFailure));
 
-  const updateSvn = Effect.fn("MggmDbScriptService.updateSvn")(function* (target: string) {
+  const runSvnUpdate = Effect.fn("MggmDbScriptService.svnUpdate")(function* (target: string) {
     const credentials = Redacted.value(
       yield* pdSecrets
         .svnCredentials()
@@ -214,11 +214,13 @@ const make = Effect.gen(function* () {
           ),
         ),
     );
-    const result = yield* runner
+    return yield* runner
       .run({
         command: "svn",
         args: [
           "update",
+          "--depth",
+          "immediates",
           "--non-interactive",
           "--no-auth-cache",
           "--username",
@@ -242,6 +244,30 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
+  });
+  const readSvnStatus = Effect.fn("MggmDbScriptService.svnStatus")(function* (target: string) {
+    return yield* runner
+      .run({
+        command: "svn",
+        args: ["status", "--xml", "--depth", "immediates", "--", target],
+        cwd: target,
+        timeout: "30 seconds",
+        maxOutputBytes: 128_000,
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          failure(
+            cause._tag === "ProcessTimeoutError" ? "SVN_STATUS_TIMEOUT" : "SVN_STATUS_FAILED",
+            cause._tag === "ProcessTimeoutError"
+              ? "Die SVN-Statusprüfung hat das Zeitlimit erreicht. Eine neue Vorschau anfordern; ohne geprüften Status wird keine Datei erstellt."
+              : "Der SVN-Status konnte nicht gelesen werden. SVN-Zugang und Arbeitskopie prüfen.",
+          ),
+        ),
+      );
+  });
+  const updateSvn = Effect.fn("MggmDbScriptService.updateSvn")(function* (target: string) {
+    // Nur direkte Scriptdateien gehören zum Nummernkreis, nicht historische Archiv-Unterverzeichnisse.
+    const result = yield* runSvnUpdate(target);
     if (result.timedOut)
       return yield* failure(
         "SVN_TIMEOUT",
@@ -275,25 +301,8 @@ const make = Effect.gen(function* () {
         "SVN-Aktualisierung fehlgeschlagen. Serververbindung und Arbeitskopie prüfen. Keine Fortsetzung ohne aktuellen Stand.",
       );
     }
-    // Nummeriert werden direkte Scriptdateien; Unterverzeichnisse nur auf eigene Konflikte prüfen.
-    const status = yield* runner
-      .run({
-        command: "svn",
-        args: ["status", "--xml", "--depth", "immediates", "--", target],
-        cwd: target,
-        timeout: "30 seconds",
-        maxOutputBytes: 128_000,
-      })
-      .pipe(
-        Effect.mapError((cause) =>
-          failure(
-            cause._tag === "ProcessTimeoutError" ? "SVN_STATUS_TIMEOUT" : "SVN_STATUS_FAILED",
-            cause._tag === "ProcessTimeoutError"
-              ? "Die SVN-Statusprüfung hat das Zeitlimit erreicht. Eine neue Vorschau anfordern; ohne geprüften Status wird keine Datei erstellt."
-              : "Der SVN-Status konnte nicht gelesen werden. SVN-Zugang und Arbeitskopie prüfen.",
-          ),
-        ),
-      );
+    // Unmittelbare Unterverzeichnisse werden auf eigene Konflikte geprüft, nicht deren Archivinhalt.
+    const status = yield* readSvnStatus(target);
     if (
       result.stdoutTruncated ||
       result.stderrTruncated ||
@@ -411,6 +420,7 @@ const make = Effect.gen(function* () {
         relativePath: `${path.relative(project.root, target).replaceAll(path.sep, "/")}/${rendered.filename}`,
         content: rendered.content,
         hash: digest(rendered.content),
+        duplicateNumbers: actual.duplicateNumbers,
       };
       for (const [id, item] of previews) {
         if (

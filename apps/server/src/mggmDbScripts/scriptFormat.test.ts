@@ -21,10 +21,22 @@ describe("MGGM SQL-Scriptformat", () => {
     expect(nextNumber(["update9999_test.sql", "update10000_test.sql"], "update")).toEqual({
       number: 10001,
       label: "10001",
+      duplicateNumbers: [],
     });
     expect(nextNumber(["hotfix00009_test.sql"], "hotfix").label).toBe("00010");
-    expect(() => nextNumber(["update01_first.sql", "update0001_second.sql"], "update")).toThrow(
-      "doppelte",
+    expect(nextNumber(["update01_first.sql", "update0001_second.sql"], "update")).toEqual({
+      number: 2,
+      label: "0002",
+      duplicateNumbers: [1],
+    });
+    expect(
+      nextNumber(
+        ["hotfix2522_first.sql", "hotfix2522_second.sql", "hotfix2527_last.sql"],
+        "hotfix",
+      ),
+    ).toEqual({ number: 2528, label: "2528", duplicateNumbers: [2522] });
+    expect(() => nextNumber(["hotfix999999999999999999_invalid.sql"], "hotfix")).toThrow(
+      "Ungültige Scriptnummer",
     );
   });
   it("erzeugt BOM, CRLF, Metadaten und quotierte Beschreibung", () => {

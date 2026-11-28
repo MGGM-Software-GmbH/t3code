@@ -72,14 +72,14 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
   });
   const [scriptName, setScriptName] = useState(target.scriptName ?? suggestions.scriptName);
   const [description, setDescription] = useState(target.description ?? suggestions.description);
-  const [caseNumber, setCaseNumber] = useState("");
+  const [caseNumber, setCaseNumber] = useState(target.caseNumber ?? "");
   const configuredAuthor = useClientSettings((settings) => settings.mggmSqlScriptAuthor);
   const fogbugzStatus = useEnvironmentQuery(
     configuredAuthor.trim()
       ? null
       : fogbugzEnvironment.status({ environmentId: target.environmentId, input: {} }),
   );
-  const [authorOverride, setAuthor] = useState<string | null>(null);
+  const [authorOverride, setAuthor] = useState<string | null>(target.author ?? null);
   const author =
     authorOverride ?? (configuredAuthor.trim() || fogbugzStatus.data?.connection?.username || "");
   const [preview, setPreview] = useState<typeof MggmDbPreview.Type | null>(null);
@@ -92,7 +92,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
     contextCommand({ environmentId: target.environmentId, input }),
   );
   const loadSelectedSource = useEffectEvent(() =>
-    target.kind === "update" && target.sourcePath
+    target.sourcePath
       ? readCommand({
           environmentId: target.environmentId,
           input: { ...input, relativePath: target.sourcePath },
@@ -108,7 +108,9 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
       if (!active) return;
       if (result._tag === "Success") {
         setContext(result.value);
-        setCaseNumber(result.value.caseId === null ? "" : String(result.value.caseId));
+        setCaseNumber(
+          target.caseNumber ?? (result.value.caseId === null ? "" : String(result.value.caseId)),
+        );
         const source = await loadSelectedSource();
         if (!active) return;
         if (source?._tag === "Success") setSql(source.value.content);
@@ -119,7 +121,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [target.caseNumber]);
 
   async function request(action: "load" | "preview" | "create") {
     if (busy) return;
@@ -226,7 +228,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
               {target.kind === "hotfix" && context?.hotfixCreationReason && (
                 <p role="alert">{context.hotfixCreationReason}</p>
               )}
-              {target.kind === "hotfix" && (
+              {target.kind === "hotfix" && !target.sourcePath && (
                 <>
                   <label className="block space-y-1 text-sm">
                     <span>{gt("Update-Datei (relativ zum Projekt)")}</span>
@@ -246,7 +248,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                   </Button>
                 </>
               )}
-              {target.kind === "update" && sourcePath && (
+              {sourcePath && (target.kind === "update" || target.sourcePath) && (
                 <p className="break-all text-sm text-muted-foreground">
                   {gt("Quelle")}: {sourcePath}
                 </p>
@@ -319,6 +321,13 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
               {preview && (
                 <section aria-label={gt("SQL-Vorschau")} className="space-y-2 text-sm">
                   <p className="break-all">{preview.relativePath}</p>
+                  {preview.duplicateNumbers.length > 0 && (
+                    <p>
+                      {gt("Betroffene bestehende Nummerndubletten: {numbers}", {
+                        numbers: preview.duplicateNumbers.join(", "),
+                      })}
+                    </p>
+                  )}
                   <pre className="max-h-64 overflow-auto whitespace-pre rounded bg-muted p-3 text-xs">
                     {preview.content}
                   </pre>
@@ -351,6 +360,10 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                               ...target,
                               kind: "hotfix",
                               sourcePath: preview.relativePath,
+                              scriptName,
+                              description,
+                              author,
+                              caseNumber,
                             })
                           }
                         >
@@ -366,6 +379,14 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
         </DialogPanel>
         <DialogFooter>
           <div className="flex w-full flex-col gap-3">
+            {preview && preview.duplicateNumbers.length > 0 && (
+              <p role="status" className="text-sm">
+                {gt("Doppelte Nummern im Bestand: {count}. Neue Nummer: {number}.", {
+                  count: preview.duplicateNumbers.length,
+                  number: preview.number,
+                })}
+              </p>
+            )}
             {(busy || created) && (
               <div
                 role="status"
@@ -380,7 +401,9 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                     : operation === "preview"
                       ? gt("Vorschau wird erstellt. SVN-Abgleich und Nummernprüfung laufen…")
                       : operation === "create"
-                        ? gt("Datei wird gespeichert…")
+                        ? gt(
+                            "SVN wird erneut abgeglichen und geprüft. Anschließend wird die Datei gespeichert…",
+                          )
                         : operation === "load"
                           ? gt("Update-Datei wird geladen…")
                           : gt("Projekt wird geladen…")}
