@@ -323,9 +323,19 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                   <p className="break-all">{preview.relativePath}</p>
                   {preview.duplicateNumbers.length > 0 && (
                     <p>
-                      {gt("Betroffene bestehende Nummerndubletten: {numbers}", {
-                        numbers: preview.duplicateNumbers.join(", "),
-                      })}
+                      {target.kind === "hotfix"
+                        ? gt(
+                            "Achtung (informativ): Es bestehen in alten Hotfixes Nummerndubletten. Diese haben auf die aktuelle Erstellung keine Auswirkung: {numbers}",
+                            {
+                              numbers: preview.duplicateNumbers.join(", "),
+                            },
+                          )
+                        : gt(
+                            "Achtung (informativ): Es bestehen in alten Update-Scripts Nummerndubletten. Diese haben auf die aktuelle Erstellung keine Auswirkung: {numbers}",
+                            {
+                              numbers: preview.duplicateNumbers.join(", "),
+                            },
+                          )}
                     </p>
                   )}
                   <pre className="max-h-64 overflow-auto whitespace-pre rounded bg-muted p-3 text-xs">
@@ -381,10 +391,12 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
           <div className="flex w-full flex-col gap-3">
             {preview && preview.duplicateNumbers.length > 0 && (
               <p role="status" className="text-sm">
-                {gt("Doppelte Nummern im Bestand: {count}. Neue Nummer: {number}.", {
-                  count: preview.duplicateNumbers.length,
-                  number: preview.number,
-                })}
+                {gt(
+                  "Informativ: {count} Nummerndubletten im Altbestand. Die aktuelle Erstellung ist davon nicht betroffen.",
+                  {
+                    count: preview.duplicateNumbers.length,
+                  },
+                )}
               </p>
             )}
             {(busy || created) && (

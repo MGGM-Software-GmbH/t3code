@@ -13454,7 +13454,8 @@
   "d1942e3442c183c7": "Projekt wird geladen…",
   "12c6de3f1f728355": "Vor dem Erstellen ist eine gültige Vorschau erforderlich.",
   "c2c150e2c97c8ae3": "Vorschau wird erstellt…",
-  "36ec43c60d334654": "Betroffene bestehende Nummerndubletten: {numbers}",
-  "97f90c9b3a7499bd": "Doppelte Nummern im Bestand: {count}. Neue Nummer: {number}.",
-  "0aefe5987895c7f9": "SVN wird erneut abgeglichen und geprüft. Anschließend wird die Datei gespeichert…"
+  "0aefe5987895c7f9": "SVN wird erneut abgeglichen und geprüft. Anschließend wird die Datei gespeichert…",
+  "de3fd171ec5124d5": "Achtung (informativ): Es bestehen in alten Hotfixes Nummerndubletten. Diese haben auf die aktuelle Erstellung keine Auswirkung: {numbers}",
+  "87426f216507f2e3": "Achtung (informativ): Es bestehen in alten Update-Scripts Nummerndubletten. Diese haben auf die aktuelle Erstellung keine Auswirkung: {numbers}",
+  "2f8f60e5a5c94583": "Informativ: {count} Nummerndubletten im Altbestand. Die aktuelle Erstellung ist davon nicht betroffen."
 }
