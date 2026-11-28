@@ -43,6 +43,7 @@ const FIXTURES = "../src/orchestration-v2/testkit/fixtures";
 // Recorded fixtures the replay tests already pin, plus a hand-written UI showcase.
 // Use acpRegistry transcripts: vendor transcripts carry state in frames this agent drops.
 export const SCENARIOS = [
+  { id: "sql-scripts", name: "SQL-Scripts", file: "./dev-replay/sql_scripts_transcript.ndjson" },
   { id: "showcase", name: "Showcase", file: "./dev-replay/showcase_transcript.ndjson" },
   {
     id: "todo-list",

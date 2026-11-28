@@ -6,7 +6,13 @@ Für OPS, OMS, KLIMM und PU stehen im Thread-Detailbereich und in der Command-Pa
 
 Wähle **Update-Script erstellen**. Füge SQL ausdrücklich in das Formular ein oder gib eine UTF-8-SQL-Datei relativ zum zugeordneten Anwendungsprojekt an. Ein geladener Dateipfad bleibt die Quelle der Vorschau; eine Bearbeitung des SQL-Textes wechselt zur direkten Texteingabe.
 
-Trage Scriptname, Kurzbeschreibung und Autor ein. Ein verknüpfter FogBugz-Fall wird vorgeschlagen, kann aber geändert oder leer gelassen werden. Der Autor wird persönlich im Browser gespeichert. **Vorschau aktualisieren** aktualisiert das betreffende SVN-Verzeichnis und zeigt die nächste Nummer sowie den erzeugten Inhalt. Dafür sind Datei- und Versionsverwaltungsschreibrechte sowie ein funktionierender SVN-Zugang erforderlich.
+SQL-Codeblöcke in Antworten besitzen bei den unterstützten Projekten die Aktion **Update-Script erstellen**. Sie übernimmt ausschließlich den gewählten Block, nicht die gesamte Antwort. Während einer laufenden Antwort ist die Aktion nicht verfügbar. Copy/Paste und das Laden einer Projektdatei bleiben ebenfalls möglich.
+
+Scriptname und Kurzbeschreibung werden, soweit ableitbar, aus Dateiname, SQL-Objekt, führendem SQL-Kommentar oder Threadtitel vorgeschlagen. Alle Vorschläge sind bearbeitbar. Ohne geeigneten Bezug bleibt der Scriptname leer.
+
+Unter **Einstellungen > MGGM > SQL-Scripts > SQL-Script-Autor** kannst du deinen persönlichen Autor hinterlegen. Ohne Vorgabe wird der konfigurierte FogBugz-Benutzername vorgeschlagen. Der Autor bleibt im Dialog bearbeitbar; eine Änderung dort ändert nicht die persönliche Einstellung. Ein verknüpfter FogBugz-Fall wird vorgeschlagen, kann aber geändert oder leer gelassen werden.
+
+**Vorschau aktualisieren** aktualisiert das betreffende SVN-Verzeichnis und zeigt die nächste Nummer sowie den erzeugten Inhalt. Dafür sind Datei- und Versionsverwaltungsschreibrechte sowie ein funktionierender SVN-Zugang erforderlich.
 
 Erst **Datei erstellen** schreibt die bestätigte Datei mit UTF-8-BOM und CRLF. Bestehende Dateien werden nicht überschrieben. Bei geändertem Nummernstand oder geänderter Quelle ist eine neue Vorschau erforderlich. Eine lokale Vorschau reserviert keine Nummer für andere Entwickler.
 
@@ -18,8 +24,6 @@ Wähle eine gespeicherte Datei des Update-Verzeichnisses und **Hotfix aus Update
 
 Für KLIMM ist das SQL-Hotfixformat noch nicht belegt. Deshalb bleibt dort die Hotfix-Erstellung mit einem konkreten Hinweis gesperrt; Update-Scripts können erstellt werden. Es werden keine Datenbankstrukturen angelegt oder Ersatzvorlagen angenommen.
 
-## Hotfix-Ausführungsstatus
+## Keine Datenbankausführung
 
-Die Ausführung ist in diesem lokalen Integrationsstand gesperrt. Ohne `database/hotfix.bat` nennt die Oberfläche die fehlende Voraussetzung. Auch bei vorhandener Datei, derzeit in OPS, ist zunächst die gesonderte DelphiMCP-Batchbrücke erforderlich.
-
-Es existiert kein direkter SQL-Ausführungspfad. Die spätere Batchbrücke darf ausschließlich die vorhandene `hotfix.bat` mit einer geprüften Hotfix-Datei starten. Die Batchdatei bestimmt ihre Datenbankziele selbst, gegebenenfalls einschließlich Live-Systemen.
+Diese Erweiterung erstellt ausschließlich Dateien. Sie bietet keine Ausführungsaktion und keine DelphiMCP-Batchbrücke an. Das gilt für Updates und Hotfixes unabhängig davon, ob im Projekt eine Batchdatei existiert.

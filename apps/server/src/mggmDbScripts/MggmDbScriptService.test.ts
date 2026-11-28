@@ -225,22 +225,19 @@ it.layer(testLayer)("MGGM Scriptdateien", (it) => {
       expect(rejected.code).toBe("SCRIPT_TOO_LARGE");
     }),
   );
-  it.effect(
-    "unterscheidet fehlende Batchdatei und fehlende Windows-Brücke, startet aber niemals einen Batch",
-    () =>
-      Effect.gen(function* () {
-        const { service, input, fs, path, root } = yield* setup();
-        expect((yield* service.context(input)).executionReason).toContain(
-          "Keine database/hotfix.bat",
-        );
-        yield* fs.writeFileString(
-          path.join(root, "database/hotfix.bat"),
-          "This fixture is never executed.",
-        );
-        const context = yield* service.context(input);
-        expect(context.batchExists).toBe(true);
-        expect(context.executionReason).toContain("noch nicht verfügbar");
-      }),
+  it.effect("bietet unabhängig von Batchdateien ausschließlich Script-Erstellung an", () =>
+    Effect.gen(function* () {
+      const { service, input, fs, path, root } = yield* setup();
+      const before = yield* service.context(input);
+      yield* fs.writeFileString(
+        path.join(root, "database/hotfix.bat"),
+        "This fixture is never executed.",
+      );
+      const context = yield* service.context(input);
+      expect(context).toEqual(before);
+      expect(context).not.toHaveProperty("batchExists");
+      expect(context).not.toHaveProperty("executionReason");
+    }),
   );
   it.effect("erstellt einen Hotfix aus der gespeicherten Update-Datei ohne deren Änderung", () =>
     Effect.gen(function* () {

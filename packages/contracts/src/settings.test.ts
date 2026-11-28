@@ -33,6 +33,19 @@ const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const decodeStoredClientSettings = Schema.decodeUnknownSync(StoredClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 
+describe("MGGM SQL-Script-Autor", () => {
+  it("speichert eine persönliche Vorgabe ohne einen Namen zu erfinden", () => {
+    expect(decodeClientSettings({}).mggmSqlScriptAuthor).toBe("");
+    const patch = decodeClientSettingsPatch({ mggmSqlScriptAuthor: "Peter Sawatzki" });
+    expect(
+      decodeStoredClientSettings(encodeClientSettings(decodeClientSettings(patch)))
+        .mggmSqlScriptAuthor,
+    ).toBe("Peter Sawatzki");
+    expect(() => decodeClientSettingsPatch({ mggmSqlScriptAuthor: "x".repeat(121) })).toThrow();
+    expect(() => decodeClientSettingsPatch({ mggmSqlScriptAuthor: 12 })).toThrow();
+  });
+});
+
 describe("MGGM thread sidebar settings", () => {
   it("enables the layout for new and stored settings and preserves an explicit opt-out", () => {
     expect(decodeClientSettings({}).mggmThreadSidebarEnabled).toBe(true);

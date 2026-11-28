@@ -41,7 +41,6 @@ import type { MessageResolver } from "./i18n/messages";
 export type FileContextMenuAction =
   | "mggm-update"
   | "mggm-hotfix"
-  | "mggm-execution-status"
   | "reveal-in-folder"
   | "open"
   /** Submenu parent; never the activated id. */
@@ -184,18 +183,14 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   ): Promise<void> => {
     const absolutePath = resolveFileContextMenuAbsolutePath(target);
     if (absolutePath === null || environmentId === null) return;
-    if (
-      action === "mggm-update" ||
-      action === "mggm-hotfix" ||
-      action === "mggm-execution-status"
-    ) {
+    if (action === "mggm-update" || action === "mggm-hotfix") {
       const selected = dbTarget(target);
       if (!selected) return;
       openDbScriptDialog({
         environmentId,
         projectId: selected.project.id,
         sourcePath: selected.relativePath,
-        kind: action === "mggm-update" ? "update" : action === "mggm-hotfix" ? "hotfix" : "execute",
+        kind: action === "mggm-update" ? "update" : "hotfix",
       });
       return;
     }
@@ -256,12 +251,6 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
       items.push({ id: "mggm-update", label: resolve(msg("Update-Script aus SQL erstellen")) });
       if (/^database\/updates\/update\d+_.*\.sql$/i.test(selected.relativePath)) {
         items.push({ id: "mggm-hotfix", label: resolve(msg("Hotfix aus Update erstellen")) });
-      }
-      if (/^database\/hotfixes\/hotfix\d+_.*\.sql$/i.test(selected.relativePath)) {
-        items.push({
-          id: "mggm-execution-status",
-          label: resolve(msg("Hotfix-Ausführungsstatus (gesperrt)")),
-        });
       }
     }
     return items;

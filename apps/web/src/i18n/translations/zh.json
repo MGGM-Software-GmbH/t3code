@@ -13500,16 +13500,11 @@
   "0e4537e499b33191": "Outer ring: weekly allowance remaining. Inner segments: seven days elapsed. +N: banked resets.",
   "9dd4cf9c10216136": "Update-Script aus SQL erstellen",
   "c216e783f015f338": "Hotfix aus Update erstellen",
-  "a185c0a39af7650b": "Hotfix-Ausführungsstatus (gesperrt)",
   "fe6561ed6f942390": "Update-Script erstellen",
   "e568412b15dc0747": "Hotfix erstellen",
-  "df9d42784ae78286": "Hotfix-Ausführungsstatus",
   "a0732dde292e4dae": "Die Anfrage konnte nicht abgeschlossen werden.",
-  "341d40efac53a809": "Mit hotfix.bat ausführen",
-  "791b6b6f175f03af": "MGGM SQL-Scripts: Erstellen und Ausführen sind getrennte Aktionen. Updates werden niemals ausgeführt.",
   "2225bc7e91448a8e": "Projekt oder Script wird geprüft…",
   "e6943c435d7448e0": "Projekt",
-  "721590f677ac99ff": "Die vorhandene hotfix.bat legt sämtliche Ziele fest, gegebenenfalls auch Live-Systeme. In diesem lokalen Prüfstand wird kein echter Hotfix gestartet.",
   "bf6f8199ba325c66": "Für die Erstellung werden Dateischreib- und Versionsverwaltungsrechte benötigt.",
   "ee442be85b01dc8e": "SQL-Quelldatei (relativ zum Projekt)",
   "2315bc0d66ba494f": "Quelldatei anzeigen",
@@ -13527,5 +13522,8 @@
   "ed7c796784489b63": "Abbrechen",
   "c783ba4e7a85489e": "Vorschau aktualisieren",
   "b1330bb5c309ce0a": "Datei erstellen",
-  "569c04609eccd39b": "SQL-Scripts"
+  "569c04609eccd39b": "SQL-Scripts",
+  "ac055d83f2789ebc": "Erstellt ausschließlich SQL-Dateien. Updates und Hotfixes werden nicht ausgeführt.",
+  "a2c5429839428470": "Persönlicher Autor für neue SQL-Scripts. Ohne Vorgabe wird der konfigurierte FogBugz-Benutzername vorgeschlagen. Im Dialog bearbeitbar.",
+  "b1141b65e60c37ee": "SQL-Script-Autor"
 }

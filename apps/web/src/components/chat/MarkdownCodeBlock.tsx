@@ -27,6 +27,7 @@ import {
 } from "./MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
 import { PierreEntryIcon } from "./PierreEntryIcon";
+import { DbScriptCodeBlockAction } from "../mggm/DbScriptCodeBlockAction";
 
 const MAX_HIGHLIGHT_CACHE_ENTRIES = 500;
 const MAX_HIGHLIGHT_CACHE_MEMORY_BYTES = 50 * 1024 * 1024;
@@ -226,6 +227,12 @@ export function MarkdownCodeBlock({
           role="toolbar"
           aria-label={gt("Code block actions")}
         >
+          <DbScriptCodeBlockAction
+            code={code}
+            language={language}
+            fenceTitle={fenceTitle}
+            isStreaming={isStreaming}
+          />
           {canWrap ? (
             <SharedTooltipTrigger
               label={wrapLabel}

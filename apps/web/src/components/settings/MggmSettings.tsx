@@ -18,6 +18,7 @@ import {
 import { FogBugzSettings } from "./FogBugzSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { ScopedSwitch } from "./ScopedSwitch";
+import { Input } from "../ui/input";
 
 export function MggmSettingsPanel() {
   const uebersetzen = useGT();
@@ -42,6 +43,22 @@ export function MggmSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection title={uebersetzen("SQL-Scripts")}>
+        <SettingsRow
+          {...searchableSetting("mggm-sql-script-author")}
+          description={uebersetzen(
+            "Persönlicher Autor für neue SQL-Scripts. Ohne Vorgabe wird der konfigurierte FogBugz-Benutzername vorgeschlagen. Im Dialog bearbeitbar.",
+          )}
+          control={
+            <Input
+              aria-label={uebersetzen("SQL-Script-Autor")}
+              maxLength={120}
+              value={settings.mggmSqlScriptAuthor}
+              onChange={(event) => updateSettings({ mggmSqlScriptAuthor: event.target.value })}
+            />
+          }
+        />
+      </SettingsSection>
       {target ? (
         <FogBugzSettings key={target.environmentId} environmentId={target.environmentId} />
       ) : null}

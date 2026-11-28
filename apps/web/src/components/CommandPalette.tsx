@@ -1381,16 +1381,11 @@ function OpenCommandPaletteDialog(props: {
       currentProject.workspaceRoot.split(/[\\/]/).at(-1)?.toUpperCase() ?? "",
     )
   ) {
-    for (const kind of ["update", "hotfix", "execute"] as const) {
+    for (const kind of ["update", "hotfix"] as const) {
       actionItems.push({
         kind: "action",
         value: `action:mggm-db-${kind}`,
-        title:
-          kind === "update"
-            ? gt("Update-Script erstellen")
-            : kind === "hotfix"
-              ? gt("Hotfix erstellen")
-              : gt("Hotfix-Ausführungsstatus"),
+        title: kind === "update" ? gt("Update-Script erstellen") : gt("Hotfix erstellen"),
         searchTerms: ["SQL", "MGGM", "Datenbank", "Update", "Hotfix"],
         icon: <FileSearchIcon className={ITEM_ICON_CLASS} />,
         run: async () =>

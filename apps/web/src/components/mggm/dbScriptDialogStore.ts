@@ -5,8 +5,11 @@ export type DbScriptDialogTarget = {
   environmentId: EnvironmentId;
   projectId: ProjectId;
   threadId?: ThreadId;
-  kind: "update" | "hotfix" | "execute";
+  kind: "update" | "hotfix";
   sourcePath?: string;
+  sql?: string;
+  scriptName?: string;
+  description?: string;
 };
 
 export const useDbScriptDialog = create<{

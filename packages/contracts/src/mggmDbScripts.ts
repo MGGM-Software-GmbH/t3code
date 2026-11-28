@@ -17,8 +17,6 @@ export const MggmDbContext = Schema.Struct({
   updateDirectory: Schema.String,
   hotfixDirectory: Schema.String,
   hotfixCreationReason: Schema.NullOr(Schema.String),
-  executionReason: Schema.String,
-  batchExists: Schema.Boolean,
   caseId: Schema.NullOr(Schema.Number),
 });
 export const MggmDbPreviewInput = Schema.Struct({

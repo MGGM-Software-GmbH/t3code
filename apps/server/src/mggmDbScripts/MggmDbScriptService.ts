@@ -168,12 +168,6 @@ const make = Effect.gen(function* () {
     const database = yield* directory(root, root, "database");
     const updates = yield* directory(root, database, "updates");
     const hotfixes = yield* directory(root, database, "hotfixes");
-    const batch = path.join(database, "hotfix.bat");
-    let batchExists = false;
-    if (yield* fs.exists(batch)) {
-      const realBatch = yield* fs.realPath(batch);
-      batchExists = inside(root, realBatch) && (yield* fs.stat(realBatch)).type === "File";
-    }
     return {
       projectName,
       root,
@@ -187,10 +181,6 @@ const make = Effect.gen(function* () {
         projectName === "KLIMM"
           ? "Das SQL-Hotfixformat für KLIMM ist noch nicht belegt. Datenbankstrukturen werden nicht angelegt."
           : null,
-      batchExists,
-      executionReason: batchExists
-        ? "Hotfix-Ausführung ist gesperrt: Die gesonderte DelphiMCP-Batchbrücke ist noch nicht verfügbar. Dieser lokale Prüfstand führt keine echten Hotfixes aus."
-        : "Keine database/hotfix.bat vorhanden. Hotfix-Ausführung ist in diesem Projekt inaktiv.",
       caseId,
     };
   }, Effect.mapError(mapFailure));

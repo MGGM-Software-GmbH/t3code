@@ -484,6 +484,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("sort projects sidebar manual created recent")],
   },
   {
+    id: "mggm-sql-script-author",
+    title: msg("SQL-Script-Autor"),
+    to: "/settings/mggm",
+    searchTerms: ["SQL Autor author Update Hotfix"],
+  },
+  {
     id: "mggm-thread-sidebar",
     title: msg("MGGM thread layout"),
     to: "/settings/mggm",

@@ -69,14 +69,14 @@ describe("resolveFileContextMenuAbsolutePath", () => {
     });
     useDbScriptDialog.getState().close();
   });
-  it("zeigt für Hotfixdateien nur den gesperrten Ausführungsstatus", () => {
+  it("bietet für Hotfixdateien keine Ausführung an", () => {
     const menu = useFileContextMenu(BASE_TARGET.environmentId);
     const target = {
       ...BASE_TARGET,
       workspaceRoot: "/workspace/OPS",
       filePath: "database/hotfixes/hotfix0001_example.sql",
     };
-    expect(menu.buildItems(target).map((item) => item.id)).toContain("mggm-execution-status");
+    expect(menu.buildItems(target).map((item) => item.id)).not.toContain("mggm-execution-status");
     expect(menu.buildItems(target).map((item) => item.id)).not.toContain("mggm-hotfix");
   });
   it("strips the repository prefix when the repo root is nested in the workspace", () => {

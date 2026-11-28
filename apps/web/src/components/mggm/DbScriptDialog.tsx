@@ -7,13 +7,14 @@ import type {
   MggmDbContext,
   MggmDbPreview,
 } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useClientSettings } from "../../hooks/useSettings";
+import { suggestDbScriptMetadata } from "./scriptSuggestions";
 import { mggmDbScripts } from "../../state/mggmDbScripts";
 import { useProjects } from "../../state/entities";
-import { formatEnvironmentQueryError } from "../../state/query";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
+import { fogbugzEnvironment } from "../../state/fogbugz";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { Button } from "../ui/button";
@@ -55,17 +56,24 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
   const [context, setContext] = useState<typeof MggmDbContext.Type | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
-  const [sql, setSql] = useState("");
+  const [sql, setSql] = useState(target.sql ?? "");
   const [sourcePath, setSourcePath] = useState(target.sourcePath ?? "");
-  const [scriptName, setScriptName] = useState(
-    (target.sourcePath?.split("/").at(-1) ?? "")
-      .replace(/^update\d+_/i, "")
-      .replace(/\.sql$/i, "")
-      .toLowerCase(),
-  );
-  const [description, setDescription] = useState("");
+  const suggestions = suggestDbScriptMetadata({
+    sql: target.sql ?? "",
+    ...(target.sourcePath ? { sourcePath: target.sourcePath } : {}),
+  });
+  const [scriptName, setScriptName] = useState(target.scriptName ?? suggestions.scriptName);
+  const [description, setDescription] = useState(target.description ?? suggestions.description);
   const [caseNumber, setCaseNumber] = useState("");
-  const [author, setAuthor] = useLocalStorage("mggm-db-script-author", "", Schema.String);
+  const configuredAuthor = useClientSettings((settings) => settings.mggmSqlScriptAuthor);
+  const fogbugzStatus = useEnvironmentQuery(
+    configuredAuthor.trim()
+      ? null
+      : fogbugzEnvironment.status({ environmentId: target.environmentId, input: {} }),
+  );
+  const [authorOverride, setAuthor] = useState<string | null>(null);
+  const author =
+    authorOverride ?? (configuredAuthor.trim() || fogbugzStatus.data?.connection?.username || "");
   const [preview, setPreview] = useState<typeof MggmDbPreview.Type | null>(null);
   const [created, setCreated] = useState(false);
   const input = {
@@ -105,9 +113,12 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
         });
         if (result._tag === "Success") {
           setSql(result.value.content);
+          const suggested = suggestDbScriptMetadata({ sql: result.value.content, sourcePath });
+          if (!scriptName) setScriptName(suggested.scriptName);
+          if (!description) setDescription(suggested.description);
           setPreview(null);
         } else setError(formatEnvironmentQueryError(result.cause));
-      } else if (action === "preview" && target.kind !== "execute") {
+      } else if (action === "preview") {
         const result = await previewCommand({
           environmentId: target.environmentId,
           input: {
@@ -151,12 +162,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
   }
   const blocked =
     !context || !canWrite || (target.kind === "hotfix" && context.hotfixCreationReason !== null);
-  const title =
-    target.kind === "update"
-      ? gt("Update-Script erstellen")
-      : target.kind === "hotfix"
-        ? gt("Hotfix erstellen")
-        : gt("Mit hotfix.bat ausführen");
+  const title = target.kind === "update" ? gt("Update-Script erstellen") : gt("Hotfix erstellen");
   return (
     <Dialog
       open
@@ -169,7 +175,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {gt(
-              "MGGM SQL-Scripts: Erstellen und Ausführen sind getrennte Aktionen. Updates werden niemals ausgeführt.",
+              "Erstellt ausschließlich SQL-Dateien. Updates und Hotfixes werden nicht ausgeführt.",
             )}
           </DialogDescription>
         </DialogHeader>
@@ -188,16 +194,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
               <p className="break-all text-muted-foreground">{context.root}</p>
             </div>
           )}
-          {target.kind === "execute" ? (
-            <div role="status" className="space-y-3 text-sm">
-              <p>{context?.executionReason}</p>
-              <p>
-                {gt(
-                  "Die vorhandene hotfix.bat legt sämtliche Ziele fest, gegebenenfalls auch Live-Systeme. In diesem lokalen Prüfstand wird kein echter Hotfix gestartet.",
-                )}
-              </p>
-            </div>
-          ) : (
+          {
             <div className="space-y-4">
               {!canWrite && (
                 <p role="alert">
@@ -231,6 +228,11 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                   <Textarea
                     value={sql}
                     rows={6}
+                    onBlur={() => {
+                      const suggested = suggestDbScriptMetadata({ sql });
+                      if (!scriptName) setScriptName(suggested.scriptName);
+                      if (!description) setDescription(suggested.description);
+                    }}
                     disabled={busy || created}
                     onChange={(event) =>
                       edit(() => {
@@ -327,14 +329,13 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                 </section>
               )}
             </div>
-          )}
+          }
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" onClick={close}>
-            {created || target.kind === "execute" ? gt("Schließen") : gt("Abbrechen")}
+            {created ? gt("Schließen") : gt("Abbrechen")}
           </Button>
-          {target.kind === "execute" && <Button disabled>{gt("Mit hotfix.bat ausführen")}</Button>}
-          {target.kind !== "execute" && !created && (
+          {!created && (
             <>
               <Button
                 variant="outline"
@@ -385,13 +386,6 @@ export function DbScriptActions(props: {
         onClick={() => openDbScriptDialog({ ...props, kind: "hotfix" })}
       >
         {gt("Hotfix erstellen")}
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => openDbScriptDialog({ ...props, kind: "execute" })}
-      >
-        {gt("Hotfix-Ausführungsstatus")}
       </Button>
     </div>
   );
