@@ -18,6 +18,7 @@ import { fogbugzEnvironment } from "../../state/fogbugz";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import {
   Dialog,
   DialogPopup,
@@ -62,6 +63,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
     if (error) errorRef.current?.scrollIntoView({ block: "nearest" });
   }, [error]);
   const [busy, setBusy] = useState(true);
+  const [operation, setOperation] = useState<"load" | "preview" | "create" | null>(null);
   const [sql, setSql] = useState(target.sql ?? "");
   const [sourcePath, setSourcePath] = useState(target.sourcePath ?? "");
   const suggestions = suggestDbScriptMetadata({
@@ -89,16 +91,28 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
   const loadContext = useEffectEvent(() =>
     contextCommand({ environmentId: target.environmentId, input }),
   );
+  const loadSelectedSource = useEffectEvent(() =>
+    target.kind === "update" && target.sourcePath
+      ? readCommand({
+          environmentId: target.environmentId,
+          input: { ...input, relativePath: target.sourcePath },
+        })
+      : Promise.resolve(null),
+  );
 
   // Der Dialog synchronisiert seinen Projektkontext mit dem ausgewählten Environment.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Externe RPC-Abfrage beim Öffnen; nach dem Schließen keine Zustandsänderung.
   useEffect(() => {
     let active = true;
-    void loadContext().then((result) => {
+    void loadContext().then(async (result) => {
       if (!active) return;
       if (result._tag === "Success") {
         setContext(result.value);
         setCaseNumber(result.value.caseId === null ? "" : String(result.value.caseId));
+        const source = await loadSelectedSource();
+        if (!active) return;
+        if (source?._tag === "Success") setSql(source.value.content);
+        else if (source) setError(formatEnvironmentQueryError(source.cause));
       } else setError(formatEnvironmentQueryError(result.cause));
       setBusy(false);
     });
@@ -109,8 +123,10 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
 
   async function request(action: "load" | "preview" | "create") {
     if (busy) return;
+    setOperation(action);
     setBusy(true);
     setError(null);
+    if (action === "preview" || action === "load") setPreview(null);
     try {
       if (action === "load") {
         const result = await readCommand({
@@ -159,6 +175,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
       setError(gt("Die Anfrage konnte nicht abgeschlossen werden."));
     } finally {
       setBusy(false);
+      setOperation(null);
     }
   }
   function edit(change: () => void) {
@@ -180,13 +197,10 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {gt(
-              "Erstellt ausschließlich SQL-Dateien. Updates und Hotfixes werden nicht ausgeführt.",
-            )}
+            {gt("SQL-Datei mit fortlaufender Nummer und Metadaten erstellen.")}
           </DialogDescription>
         </DialogHeader>
-        <DialogPanel>
-          {busy && <p role="status">{gt("Projekt oder Script wird geprüft…")}</p>}
+        <DialogPanel aria-busy={busy}>
           {error && (
             <p ref={errorRef} role="alert" className="text-sm text-destructive">
               {error}
@@ -212,26 +226,31 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
               {target.kind === "hotfix" && context?.hotfixCreationReason && (
                 <p role="alert">{context.hotfixCreationReason}</p>
               )}
-              <label className="block space-y-1 text-sm">
-                <span>{gt("SQL-Quelldatei (relativ zum Projekt)")}</span>
-                <Input
-                  value={sourcePath}
-                  disabled={busy || created}
-                  onChange={(event) => edit(() => setSourcePath(event.target.value))}
-                  placeholder={
-                    target.kind === "hotfix"
-                      ? gt("Relativer Pfad zur gespeicherten Update-Datei")
-                      : gt("Optional: relativer Pfad zu einer SQL-Datei")
-                  }
-                />
-              </label>
-              <Button
-                variant="outline"
-                disabled={busy || !sourcePath || created}
-                onClick={() => void request("load")}
-              >
-                {gt("Quelldatei anzeigen")}
-              </Button>
+              {target.kind === "hotfix" && (
+                <>
+                  <label className="block space-y-1 text-sm">
+                    <span>{gt("Update-Datei (relativ zum Projekt)")}</span>
+                    <Input
+                      value={sourcePath}
+                      disabled={busy || created}
+                      onChange={(event) => edit(() => setSourcePath(event.target.value))}
+                      placeholder={gt("Relativer Pfad zur gespeicherten Update-Datei")}
+                    />
+                  </label>
+                  <Button
+                    variant="outline"
+                    disabled={busy || !sourcePath || created}
+                    onClick={() => void request("load")}
+                  >
+                    {gt("Update-Datei laden")}
+                  </Button>
+                </>
+              )}
+              {target.kind === "update" && sourcePath && (
+                <p className="break-all text-sm text-muted-foreground">
+                  {gt("Quelle")}: {sourcePath}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">
                 {gt(
                   "Zielnummer und Zieldateiname erscheinen nach erfolgreicher SVN-Aktualisierung in der Vorschau.",
@@ -307,8 +326,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                     {gt("SHA-256")}: {preview.hash}
                   </p>
                   {created && (
-                    <div role="status" className="space-y-2">
-                      <p>{gt("Datei erstellt. Es wurde kein SQL ausgeführt.")}</p>
+                    <div className="space-y-2">
                       {target.threadId && (
                         <Button
                           variant="outline"
@@ -347,23 +365,59 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
           }
         </DialogPanel>
         <DialogFooter>
-          <Button variant="outline" onClick={close}>
-            {created ? gt("Schließen") : gt("Abbrechen")}
-          </Button>
-          {!created && (
-            <>
-              <Button
-                variant="outline"
-                disabled={busy || blocked}
-                onClick={() => void request("preview")}
+          <div className="flex w-full flex-col gap-3">
+            {(busy || created) && (
+              <div
+                role="status"
+                aria-label={gt("Scriptstatus")}
+                aria-live="polite"
+                className="flex items-center gap-2 text-sm"
               >
-                {gt("Vorschau aktualisieren")}
+                {busy && <Spinner size="sm" aria-hidden="true" />}
+                <span>
+                  {created
+                    ? gt("Datei erstellt.")
+                    : operation === "preview"
+                      ? gt("Vorschau wird erstellt. SVN-Abgleich und Nummernprüfung laufen…")
+                      : operation === "create"
+                        ? gt("Datei wird gespeichert…")
+                        : operation === "load"
+                          ? gt("Update-Datei wird geladen…")
+                          : gt("Projekt wird geladen…")}
+                </span>
+              </div>
+            )}
+            {!busy && !preview && !created && (
+              <p className="text-xs text-muted-foreground">
+                {gt("Vor dem Erstellen ist eine gültige Vorschau erforderlich.")}
+              </p>
+            )}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="outline" onClick={close}>
+                {created ? gt("Schließen") : gt("Abbrechen")}
               </Button>
-              <Button disabled={busy || blocked || !preview} onClick={() => void request("create")}>
-                {gt("Datei erstellen")}
-              </Button>
-            </>
-          )}
+              {!created && (
+                <>
+                  <Button
+                    variant={!busy && !blocked && !preview ? "default" : "outline"}
+                    disabled={busy || blocked}
+                    onClick={() => void request("preview")}
+                  >
+                    {operation === "preview"
+                      ? gt("Vorschau wird erstellt…")
+                      : gt("Vorschau aktualisieren")}
+                  </Button>
+                  <Button
+                    variant={!busy && !blocked && preview ? "default" : "outline"}
+                    disabled={busy || blocked || !preview}
+                    onClick={() => void request("create")}
+                  >
+                    {gt("Datei erstellen")}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

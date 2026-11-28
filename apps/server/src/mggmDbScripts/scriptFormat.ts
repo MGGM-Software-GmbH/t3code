@@ -68,7 +68,7 @@ function validateMetadata(metadata: Metadata) {
 
 export function validateBody(body: string, profile: ScriptProfile) {
   const mask = sqlMask(body);
-  if (!mask.trim()) scriptError("EMPTY_SQL", "Es wurde kein ausführbarer SQL-Inhalt angegeben.");
+  if (!mask.trim()) scriptError("EMPTY_SQL", "SQL-Inhalt fehlt oder enthält nur Kommentare.");
   if (
     /\b(?:insert\s+into|update|delete\s+from)\s+global\s*\.\s*t_db(?:updates|hotfixes)\b/i.test(
       mask,

@@ -4,7 +4,7 @@ Für OPS, OMS, KLIMM und PU stehen im Thread-Detailbereich und in der Command-Pa
 
 ## Update-Script erstellen
 
-Wähle **Update-Script erstellen**. Füge SQL ausdrücklich in das Formular ein oder gib eine UTF-8-SQL-Datei relativ zum zugeordneten Anwendungsprojekt an. Ein geladener Dateipfad bleibt die Quelle der Vorschau; eine Bearbeitung des SQL-Textes wechselt zur direkten Texteingabe.
+Wähle **Update-Script erstellen** und füge SQL in das Formular ein. Eine vorhandene UTF-8-SQL-Datei kannst du im T3-Datei-Explorer über das Kontextmenü **Update-Script aus SQL erstellen** übernehmen. Ihr Inhalt wird beim Öffnen automatisch geladen und angezeigt. Eine Bearbeitung des SQL-Textes wechselt zur direkten Texteingabe.
 
 SQL-Codeblöcke in Antworten besitzen bei den unterstützten Projekten die Aktion **Update-Script erstellen**. Sie übernimmt ausschließlich den gewählten Block, nicht die gesamte Antwort. Während einer laufenden Antwort ist die Aktion nicht verfügbar. Copy/Paste und das Laden einer Projektdatei bleiben ebenfalls möglich.
 
@@ -16,7 +16,7 @@ Unter **Einstellungen > MGGM > SQL-Scripts > SQL-Script-Autor** kannst du deinen
 
 Die SVN-Anmeldung verwendet die vorhandenen Password-Depot-Zuordnungen `SVN_USERNAME` und `SVN_PASSWORD` aus der persönlichen MGGM-Konfiguration. Der pd-secrets-Cache muss angemeldet sein. Bei fehlender Anmeldung im T3-Terminal `pd-secrets login` ausführen und die Vorschau erneut anfordern. Es werden keine SVN-Passwörter im Dialog abgefragt oder im SVN-Authentifizierungscache gespeichert. Das Passwort wird ausschließlich über einen privaten Prozesskanal an SVN übergeben.
 
-Anmeldefehler, gesperrte Arbeitskopien, Zertifikatsfehler, Zeitüberschreitungen und Konflikte werden getrennt gemeldet. Die Aktualisierung wird nicht übersprungen. Das optionale Quelldateifeld ist keine Zielvorgabe; Zielnummer und Dateiname erscheinen erst in der erfolgreichen Vorschau.
+Anmeldefehler, gesperrte Arbeitskopien, Zertifikatsfehler, Zeitüberschreitungen und Konflikte werden getrennt gemeldet. Die Aktualisierung wird nicht übersprungen. Zielnummer und Dateiname erscheinen erst in der erfolgreichen Vorschau. Bei SQL-Text und Codeblöcken ist keine Quelldateiangabe nötig. Während der Prüfung bleibt der Bearbeitungsstatus sichtbar; nach einer fehlgeschlagenen Aktualisierung ist eine neue gültige Vorschau erforderlich.
 
 Erst **Datei erstellen** schreibt die bestätigte Datei mit UTF-8-BOM und CRLF. Bestehende Dateien werden nicht überschrieben. Bei geändertem Nummernstand oder geänderter Quelle ist eine neue Vorschau erforderlich. Eine lokale Vorschau reserviert keine Nummer für andere Entwickler.
 

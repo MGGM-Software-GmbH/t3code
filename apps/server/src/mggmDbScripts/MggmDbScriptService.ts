@@ -52,7 +52,7 @@ const mapFailure = (cause: unknown) =>
     ? cause
     : failure(
         "SCRIPT_IO_FAILED",
-        "Datei- oder Projektzugriff fehlgeschlagen. Es wurde kein Script ausgeführt.",
+        "Die Scriptdatei konnte nicht vorbereitet werden. Projektpfad und Dateizugriff prüfen.",
       );
 
 const make = Effect.gen(function* () {
@@ -182,7 +182,7 @@ const make = Effect.gen(function* () {
       hotfixDirectory: path.relative(root, hotfixes).replaceAll(path.sep, "/"),
       hotfixCreationReason:
         projectName === "KLIMM"
-          ? "Das SQL-Hotfixformat für KLIMM ist noch nicht belegt. Datenbankstrukturen werden nicht angelegt."
+          ? "Das SQL-Hotfixformat für KLIMM ist noch nicht belegt. Die Hotfixdatei kann deshalb nicht erstellt werden."
           : null,
       caseId,
     };
@@ -208,7 +208,7 @@ const make = Effect.gen(function* () {
                 ? "SVN_LOGIN_REQUIRED"
                 : "SVN_CREDENTIALS_UNAVAILABLE",
               cause.reason === "svn_cache_disconnected"
-                ? "SVN-Zugang benötigt eine pd-secrets-Anmeldung. Im T3-Terminal pd-secrets login ausführen und die Vorschau erneut anfordern."
+                ? "SVN-Zugang benötigt eine pd-secrets-Anmeldung. Mit pd-secrets login im T3-Terminal anmelden und die Vorschau erneut anfordern."
                 : "SVN-Zugangsdaten sind über pd-secrets nicht verfügbar. Installation, Cache und die Zuordnungen SVN_USERNAME/SVN_PASSWORD prüfen.",
             ),
           ),
@@ -275,13 +275,25 @@ const make = Effect.gen(function* () {
         "SVN-Aktualisierung fehlgeschlagen. Serververbindung und Arbeitskopie prüfen. Keine Fortsetzung ohne aktuellen Stand.",
       );
     }
-    const status = yield* runner.run({
-      command: "svn",
-      args: ["status", "--xml", "--", target],
-      cwd: target,
-      timeout: "15 seconds",
-      maxOutputBytes: 128_000,
-    });
+    // Nummeriert werden direkte Scriptdateien; Unterverzeichnisse nur auf eigene Konflikte prüfen.
+    const status = yield* runner
+      .run({
+        command: "svn",
+        args: ["status", "--xml", "--depth", "immediates", "--", target],
+        cwd: target,
+        timeout: "30 seconds",
+        maxOutputBytes: 128_000,
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          failure(
+            cause._tag === "ProcessTimeoutError" ? "SVN_STATUS_TIMEOUT" : "SVN_STATUS_FAILED",
+            cause._tag === "ProcessTimeoutError"
+              ? "Die SVN-Statusprüfung hat das Zeitlimit erreicht. Eine neue Vorschau anfordern; ohne geprüften Status wird keine Datei erstellt."
+              : "Der SVN-Status konnte nicht gelesen werden. SVN-Zugang und Arbeitskopie prüfen.",
+          ),
+        ),
+      );
     if (
       result.stdoutTruncated ||
       result.stderrTruncated ||

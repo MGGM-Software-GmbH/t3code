@@ -180,6 +180,48 @@ it.layer(testLayer)("MGGM Scriptdateien", (it) => {
       }
     }),
   );
+  it.effect(
+    "meldet eine Zeitüberschreitung der SVN-Statusprüfung statt eines Dateizugriffsfehlers",
+    () =>
+      Effect.gen(function* () {
+        const { input } = yield* setup();
+        const service = yield* DbScripts.MggmDbScriptService.pipe(
+          Effect.provide(
+            Layer.fresh(
+              DbScripts.layer.pipe(
+                Layer.provide(credentials),
+                Layer.provide(
+                  Layer.mock(ProcessRunner.ProcessRunner, {
+                    run: (request) =>
+                      request.args[0] === "status"
+                        ? Effect.fail(
+                            new ProcessRunner.ProcessTimeoutError({
+                              command: "svn",
+                              argumentCount: request.args.length,
+                              timeoutMs: 15000,
+                            }),
+                          )
+                        : Effect.succeed({
+                            stdout: "",
+                            stderr: "",
+                            code: 0 as ChildProcessSpawner.ExitCode,
+                            timedOut: false,
+                            stdoutTruncated: false,
+                            stderrTruncated: false,
+                            stdoutInvalidUtf8: false,
+                            stderrInvalidUtf8: false,
+                          }),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect((yield* service.preview(input, "owner").pipe(Effect.flip)).code).toBe(
+          "SVN_STATUS_TIMEOUT",
+        );
+      }),
+  );
   it.effect("erstellt Vorschau ohne Datei und schreibt danach genau einmal", () =>
     Effect.gen(function* () {
       const { service, input, fs, path, root } = yield* setup();
