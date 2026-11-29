@@ -33,6 +33,7 @@ import {
   type ContextMenuSource,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type FogBugzCase,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 
@@ -179,6 +180,15 @@ function PendingSyncLabel() {
     >
       <T>Pending</T>
     </SharedTooltipTrigger>
+  );
+}
+
+function FogBugzCaseLabel({ item }: { item: FogBugzCase }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-secondary-label">
+      <FogBugzCategoryIcon item={item} />
+      <span># {item.id}</span>
+    </span>
   );
 }
 
@@ -1459,7 +1469,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 )}
               >
                 {fogbugzCase ? (
-                  <FogBugzCategoryIcon item={fogbugzCase} />
+                  <FogBugzCaseLabel item={fogbugzCase} />
                 ) : props.project ? (
                   <ProjectFavicon project={props.project} className="size-4" />
                 ) : null}
@@ -1680,7 +1690,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           >
             {inProjectGroup ? null : draftIndicator}
             {fogbugzCase ? (
-              <FogBugzCategoryIcon item={fogbugzCase} />
+              <FogBugzCaseLabel item={fogbugzCase} />
             ) : !inProjectGroup && props.project ? (
               <ProjectFavicon project={props.project} className="size-4 shrink-0" />
             ) : null}
@@ -2052,7 +2062,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         }
       >
         {fogbugzCase ? (
-          <FogBugzCategoryIcon item={fogbugzCase} />
+          <FogBugzCaseLabel item={fogbugzCase} />
         ) : props.project ? (
           <ProjectFavicon
             project={props.project}

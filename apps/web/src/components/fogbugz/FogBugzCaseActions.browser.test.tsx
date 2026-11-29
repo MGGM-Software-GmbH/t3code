@@ -142,10 +142,10 @@ it("explains unavailable integration features and refreshes compatibility after 
 it("shows case metadata and acknowledges reactivated threads on wide and narrow screens", async () => {
   const thread = {
     ...threadWithHistory("linked-case-sidebar", 1),
-    title: "#42 Analyze notification handling",
+    title: "Analyze notification handling",
   };
   const item: FogBugzCase = {
-    id: 42,
+    id: 12345,
     title: "Analyze notification handling",
     projectId: 12,
     projectName: "OPS MGGM",
@@ -217,6 +217,7 @@ it("shows case metadata and acknowledges reactivated threads on wide and narrow 
   await expect.element(screen.getByText("Prio 1", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("ToDo", { exact: true })).toBeVisible();
   await expect.element(screen.getByLabelText("Bug", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("# 12345", { exact: true })).toBeVisible();
   await userEvent.click(screen.getByTestId("sidebar-idle-projects-shelf-toggle"));
   await userEvent.click(screen.getByTestId("sidebar-idle-project-toggle"));
   await expect.element(screen.getByText("Reactivated", { exact: true })).toBeVisible();
@@ -228,6 +229,7 @@ it("shows case metadata and acknowledges reactivated threads on wide and narrow 
   screen.container.className = "h-[900px] w-[390px]";
   await userEvent.click(page.getByRole("button", { name: "Toggle main sidebar", exact: true }));
   await expect.element(page.getByText("Prio 1", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("# 12345", { exact: true })).toBeVisible();
   await expect.element(page.getByRole("dialog")).toHaveStyle({ opacity: "1" });
   await expect.element(page.getByText("Reactivated", { exact: true })).toBeVisible();
   await page.screenshot({ path: ".t3/fogbugz-thread-narrow.png" });
