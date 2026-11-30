@@ -1,5 +1,7 @@
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
-import { EnvironmentId, ThreadId, type ProjectReadFileResult } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId, type ProjectReadFileResult } from "@t3tools/contracts";
+import { readLocalApi } from "~/localApi";
+import { useDbScriptDialog } from "../mggm/dbScriptDialogStore";
 import { AsyncResult } from "effect/reactivity";
 import { StrictMode, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -34,6 +36,21 @@ vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
   readEnvironmentScope: () => true,
   useEnvironmentScope: () => true,
+}));
+vi.mock(import("~/state/entities"), async (original) => ({
+  ...(await original()),
+  useProjects: () => [
+    {
+      id: ProjectId.make("script-project"),
+      environmentId,
+      workspaceRoot: "/workspace/OPS",
+      title: "OPS",
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: "2026-11-30T10:00:00.000Z",
+      updatedAt: "2026-11-30T10:00:00.000Z",
+    },
+  ],
 }));
 vi.mock(import("~/state/filesystem"), async (original) => ({
   ...(await original()),
@@ -179,6 +196,130 @@ import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
+it.each(["update", "hotfix"] as const)(
+  "übernimmt ungespeicherten Editortext als %s ohne zusätzliches Speichern",
+  async (kind) => {
+    using _settings = setup();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    using _style = { [Symbol.dispose]: () => style.remove() };
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["sql"] });
+    const saved = AsyncResult.success(undefined);
+    const pendingSave = Promise.withResolvers<typeof saved>();
+    using _pendingSave = { [Symbol.dispose]: () => pendingSave.resolve(saved) };
+    state.writeFile.mockReturnValue(pendingSave.promise);
+    await using screen = await render(
+      <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+        {sourcePreview("OPS/draft.sql", "select 1;\n")}
+      </div>,
+    );
+    const editorElement = () =>
+      screen.container
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelector<HTMLElement>('[data-content][contenteditable="true"]');
+    await vi.waitFor(() => expect(editorElement()).toBeInstanceOf(HTMLElement));
+    editorElement()!.focus();
+    const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    await userEvent.keyboard(`{${modifier}>}a{/${modifier}}select 999;{Enter}select 2;`);
+    await userEvent.keyboard(`{${modifier}>}{Home}{/${modifier}}{Shift>}{End}{/Shift}`);
+    using menu = vi.spyOn(readLocalApi()!.contextMenu, "show").mockImplementation(async () => {
+      editorElement()!.blur();
+      window.getSelection()?.removeAllRanges();
+      return kind;
+    });
+    await vi.waitFor(() => expect(state.writeFile).toHaveBeenCalledTimes(1));
+    const rightPress = new PointerEvent("pointerdown", {
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+      button: 2,
+      pointerType: "mouse",
+    });
+    editorElement()!.dispatchEvent(rightPress);
+    expect(rightPress.defaultPrevented).toBe(true);
+    const contentRect = editorElement()!.getBoundingClientRect();
+    const frameRect = window.frameElement?.getBoundingClientRect();
+    await act(async () => {
+      for (const type of ["mousePressed", "mouseReleased"] as const) {
+        await cdp().send("Input.dispatchMouseEvent", {
+          type,
+          x: contentRect.left + 35 + (frameRect?.left ?? 0),
+          y: contentRect.top + 8 + (frameRect?.top ?? 0),
+          button: "right",
+          buttons: type === "mousePressed" ? 2 : 0,
+          clickCount: 1,
+        });
+      }
+    });
+    await vi.waitFor(() =>
+      expect(useDbScriptDialog.getState().target).toMatchObject({
+        kind,
+        sql: "select 999;",
+        projectId: "script-project",
+      }),
+    );
+    expect(useDbScriptDialog.getState().target).not.toHaveProperty("sourcePath");
+    expect(state.writeFile).toHaveBeenCalledTimes(1);
+    expect(state.file?.contents).toBe("select 1;\n");
+    expect(menu).toHaveBeenCalledTimes(1);
+    useDbScriptDialog.getState().close();
+    editorElement()!.focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await act(() => {
+      editorElement()!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, composed: true, cancelable: true }),
+      );
+    });
+    expect(menu).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      pendingSave.resolve(saved);
+      await pendingSave.promise;
+    });
+    await screen.unmount();
+  },
+);
+
+it("übernimmt die native Auswahl einer schreibgeschützten Dateivorschau", async () => {
+  using _settings = setup();
+  state.file = {
+    relativePath: "OPS/draft.txt",
+    contents: "select 7;\nselect 8;",
+    byteLength: 19,
+    truncated: false,
+  };
+  await using screen = await render(
+    <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+      {filePreview("OPS/draft.txt", null, null, true)}
+    </div>,
+  );
+  const shadowRoot = () => screen.container.querySelector("diffs-container")?.shadowRoot;
+  await vi.waitFor(() =>
+    expect(shadowRoot()?.querySelector("[data-content] [data-line] ")).not.toBeNull(),
+  );
+  const line = shadowRoot()!.querySelector("[data-content] [data-line]")!;
+  const range = document.createRange();
+  range.selectNodeContents(line);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  using menu = vi.spyOn(readLocalApi()!.contextMenu, "show").mockResolvedValue("hotfix");
+  await act(() => {
+    line.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, composed: true, cancelable: true }),
+    );
+  });
+  await vi.waitFor(() =>
+    expect(useDbScriptDialog.getState().target?.sql?.trim()).toBe("select 7;"),
+  );
+  expect(useDbScriptDialog.getState().target).toMatchObject({
+    kind: "hotfix",
+    projectId: "script-project",
+  });
+  expect(state.writeFile).not.toHaveBeenCalled();
+  useDbScriptDialog.getState().close();
+  window.getSelection()?.removeAllRanges();
+  expect(menu).toHaveBeenCalledTimes(1);
+});
 function setup() {
   const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown"];
   const previous = keys.map((key) => localStorage.getItem(key));
@@ -226,9 +367,11 @@ function filePreview(
   relativePath: string,
   workspaceMutationId: string | null = null,
   reveal: { line: number; requestId: number } | null = null,
+  readOnly = false,
 ) {
   return (
     <FilePreviewPanel
+      readOnly={readOnly}
       environmentId={environmentId}
       cwd="/workspace"
       projectName="Project"

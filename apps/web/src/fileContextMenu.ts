@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { useProjects } from "./state/entities";
 import { openDbScriptDialog } from "./components/mggm/dbScriptDialogStore";
+import { resolveDbScriptFileProject } from "./components/mggm/dbScriptSources";
 
 import { contextMenuSourceOf } from "./contextMenuSource";
 import { resolveDiffPathForWorkspace } from "./diffFileActions";
@@ -125,19 +126,9 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     if (target.isDirectory) return null;
     const absolute = resolveFileContextMenuAbsolutePath(target)?.replaceAll("\\", "/");
     if (!absolute || !/\.sql$/i.test(absolute)) return null;
-    for (const project of projects) {
-      if (project.environmentId !== environmentId) continue;
-      if (
-        !["OPS", "OMS", "KLIMM", "PU"].includes(
-          project.workspaceRoot.split(/[\\/]/).at(-1)?.toUpperCase() ?? "",
-        )
-      )
-        continue;
-      const root = project.workspaceRoot.replaceAll("\\", "/").replace(/\/$/, "");
-      if (absolute.startsWith(`${root}/`))
-        return { project, relativePath: absolute.slice(root.length + 1) };
-    }
-    return null;
+    return environmentId === null
+      ? null
+      : resolveDbScriptFileProject(projects, environmentId, absolute);
   }
   const openInEditor = useOpenEditorWithFeedback("caller");
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
@@ -250,7 +241,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     const selected = dbTarget(target);
     if (selected) {
       items.push({ id: "mggm-update", label: resolve(msg("Update-Script aus SQL erstellen")) });
-      if (!/KLIMM$/i.test(selected.project.workspaceRoot)) {
+      if (selected.profile !== "KLIMM") {
         items.push({ id: "mggm-hotfix", label: resolve(msg("Hotfix erstellen")) });
       }
     }

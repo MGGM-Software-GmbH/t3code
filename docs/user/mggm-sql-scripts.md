@@ -8,6 +8,14 @@ Wähle **Update-Script erstellen** und füge SQL in das Formular ein. Eine vorha
 
 SQL-Codeblöcke in Antworten besitzen bei den unterstützten Projekten die Aktionen **Update-Script erstellen** und **Hotfix erstellen**. Sie übernehmen ausschließlich den gewählten Block, nicht die gesamte Antwort. Während einer laufenden Antwort sind diese Aktionen nicht verfügbar. Du kannst außerdem SQL-Text in einer Chatnachricht markieren und per Rechtsklick **Update-Script erstellen** oder **Hotfix erstellen** wählen. Es wird nur die markierte Zeichenfolge übernommen, auch bei Text außerhalb eines Codeblocks. Copy/Paste bleibt ebenfalls möglich.
 
+## Auswahl aus einer geöffneten Datei
+
+Markiere den gewünschten SQL-Text in der Dateivorschau oder im Datei-Editor und wähle per Rechtsklick **Update-Script erstellen** oder **Hotfix erstellen**. Das funktioniert auch in Textdateien ohne `.sql`-Endung und mit bearbeitetem, noch nicht bestätigtem Editorinhalt. Es wird nur der markierte Ausschnitt aus dem aktuellen Editorpuffer übernommen, nicht die gespeicherte Datei erneut geladen. Scriptname und Kurzbeschreibung erhalten Vorschläge aus dem Dateinamen und dem ausgewählten Text.
+
+Der Erstellungsdialog erhält einen eigenen Schnappschuss. Spätere Änderungen an der Quelldatei verändern diesen Text nicht. Die Aktion löst kein zusätzliches Speichern der Quelle aus und wartet nicht auf laufende Schreibvorgänge. Die vorhandene automatische Speicherung des Editors bleibt jedoch aktiv; die Übernahme ist keine Möglichkeit, diese Speicherung zu verhindern. Ohne Textauswahl wird kein Script-Menü geöffnet.
+
+Das Ziel ist das registrierte Anwendungsprojekt der geöffneten Datei, auch wenn sie aus einem übergeordneten Workspace geöffnet wurde. Eine Auswahl aus einer fremden Oberfläche wird nicht übernommen. Für Klimm bleibt die Hotfix-Erstellung gesperrt.
+
 Scriptname und Kurzbeschreibung werden, soweit ableitbar, aus Dateiname, SQL-Objekt, führendem SQL-Kommentar oder Threadtitel vorgeschlagen. Alle Vorschläge sind bearbeitbar. Ohne geeigneten Bezug bleibt der Scriptname leer.
 
 Unter **Einstellungen > MGGM > SQL-Scripts > SQL-Script-Autor** kannst du deinen persönlichen Autor hinterlegen. Ohne Vorgabe wird der konfigurierte FogBugz-Benutzername vorgeschlagen. Der Autor bleibt im Dialog bearbeitbar; eine Änderung dort ändert nicht die persönliche Einstellung. Ein verknüpfter FogBugz-Fall wird vorgeschlagen, kann aber geändert oder leer gelassen werden.

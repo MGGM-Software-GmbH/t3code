@@ -1,4 +1,11 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { useProjects } from "~/state/entities";
+import { useDbScriptTextMenu } from "../mggm/useDbScriptSelectionMenu";
+import {
+  dbScriptSelectionWithin,
+  resolveDbScriptFileProject,
+  selectedDbScriptEditorText,
+} from "../mggm/dbScriptSources";
 import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -58,6 +65,7 @@ import {
   useState,
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from "react";
 
@@ -1531,6 +1539,55 @@ export default function FilePreviewPanel({
   });
   const contentFocusRef = useRef<HTMLDivElement>(null);
   const fileEditorRef = useRef<FileEditor | null>(null);
+  const scriptProjects = useProjects();
+  const showScriptMenu = useDbScriptTextMenu();
+  const preserveSqlSelection = (event: ReactMouseEvent<HTMLElement>) => {
+    if (
+      event.button !== 2 ||
+      !absolutePath ||
+      !fileEditorRef.current ||
+      !resolveDbScriptFileProject(scriptProjects, environmentId, absolutePath) ||
+      !event.nativeEvent
+        .composedPath()
+        .some((node) => node instanceof HTMLElement && node.hasAttribute("data-content")) ||
+      !selectedDbScriptEditorText(fileEditorRef.current)?.trim()
+    )
+      return;
+    // Windows setzt beim Rechtsklick sonst vor dem Kontextmenü einen neuen Cursor.
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const handleSqlSelection = (event: ReactMouseEvent<HTMLElement>) => {
+    if (!absolutePath || !relativePath || isMedia || isDocument || isPdf) return;
+    const selected = resolveDbScriptFileProject(scriptProjects, environmentId, absolutePath);
+    if (!selected) return;
+    let sql: string | null = null;
+    const editor = fileEditorRef.current;
+    const inEditor = event.nativeEvent
+      .composedPath()
+      .some((node) => node instanceof HTMLElement && node.hasAttribute("data-content"));
+    if (editor && inEditor) {
+      sql = selectedDbScriptEditorText(editor);
+    } else {
+      const selection = window.getSelection();
+      if (
+        selection &&
+        !selection.isCollapsed &&
+        selection.rangeCount === 1 &&
+        dbScriptSelectionWithin(event.currentTarget, selection.anchorNode) &&
+        dbScriptSelectionWithin(event.currentTarget, selection.focusNode)
+      )
+        sql = selection.toString();
+    }
+    if (sql === null) return;
+    showScriptMenu(event, sql, {
+      environmentId,
+      projectId: selected.project.id,
+      profile: selected.profile,
+      ...(projectId === selected.project.id ? { threadId: threadRef.threadId } : {}),
+      filename: selected.relativePath,
+    });
+  };
   const focusEditorFromContent = () => {
     const editor = fileEditorRef.current;
     if (!editor || document.activeElement !== contentFocusRef.current) return;
@@ -1811,6 +1868,8 @@ export default function FilePreviewPanel({
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
           className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
+          onContextMenuCapture={handleSqlSelection}
+          onPointerDownCapture={preserveSqlSelection}
         >
           {mayOpenEditor ? (
             // Panel focus lands here and passes to the editor once it attaches. sr-only keeps the
