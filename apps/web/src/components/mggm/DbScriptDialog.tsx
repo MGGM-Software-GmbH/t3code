@@ -63,7 +63,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
     if (error) errorRef.current?.scrollIntoView({ block: "nearest" });
   }, [error]);
   const [busy, setBusy] = useState(true);
-  const [operation, setOperation] = useState<"load" | "preview" | "create" | null>(null);
+  const [operation, setOperation] = useState<"preview" | "create" | null>(null);
   const [sql, setSql] = useState(target.sql ?? "");
   const [sourcePath, setSourcePath] = useState(target.sourcePath ?? "");
   const suggestions = suggestDbScriptMetadata({
@@ -123,26 +123,14 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
     };
   }, [target.caseNumber]);
 
-  async function request(action: "load" | "preview" | "create") {
+  async function request(action: "preview" | "create") {
     if (busy) return;
     setOperation(action);
     setBusy(true);
     setError(null);
-    if (action === "preview" || action === "load") setPreview(null);
+    if (action === "preview") setPreview(null);
     try {
-      if (action === "load") {
-        const result = await readCommand({
-          environmentId: target.environmentId,
-          input: { ...input, relativePath: sourcePath },
-        });
-        if (result._tag === "Success") {
-          setSql(result.value.content);
-          const suggested = suggestDbScriptMetadata({ sql: result.value.content, sourcePath });
-          if (!scriptName) setScriptName(suggested.scriptName);
-          if (!description) setDescription(suggested.description);
-          setPreview(null);
-        } else setError(formatEnvironmentQueryError(result.cause));
-      } else if (action === "preview") {
+      if (action === "preview") {
         const result = await previewCommand({
           environmentId: target.environmentId,
           input: {
@@ -227,26 +215,6 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
               {target.kind === "hotfix" && context?.hotfixCreationReason && (
                 <p role="alert">{context.hotfixCreationReason}</p>
               )}
-              {target.kind === "hotfix" && !target.sourcePath && (
-                <>
-                  <label className="block space-y-1 text-sm">
-                    <span>{gt("Update-Datei (relativ zum Projekt)")}</span>
-                    <Input
-                      value={sourcePath}
-                      disabled={busy || created}
-                      onChange={(event) => edit(() => setSourcePath(event.target.value))}
-                      placeholder={gt("Relativer Pfad zur gespeicherten Update-Datei")}
-                    />
-                  </label>
-                  <Button
-                    variant="outline"
-                    disabled={busy || !sourcePath || created}
-                    onClick={() => void request("load")}
-                  >
-                    {gt("Update-Datei laden")}
-                  </Button>
-                </>
-              )}
               {sourcePath && (target.kind === "update" || target.sourcePath) && (
                 <p className="break-all text-sm text-muted-foreground">
                   {gt("Quelle")}: {sourcePath}
@@ -257,7 +225,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                   "Zielnummer und Zieldateiname erscheinen nach erfolgreicher SVN-Aktualisierung in der Vorschau.",
                 )}
               </p>
-              {target.kind === "update" && (
+              {(target.kind === "update" || !sourcePath) && (
                 <label className="block space-y-1 text-sm">
                   <span>{gt("SQL-Inhalt")}</span>
                   <Textarea
@@ -278,7 +246,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                   />
                 </label>
               )}
-              {target.kind === "hotfix" && sql && (
+              {target.kind === "hotfix" && sourcePath && sql && (
                 <pre className="max-h-40 overflow-auto whitespace-pre text-xs">{sql}</pre>
               )}
               <label className="block space-y-1 text-sm">
@@ -415,9 +383,7 @@ function DbScriptDialog({ target }: { target: DbScriptDialogTarget }) {
                         ? gt(
                             "SVN wird erneut abgeglichen und geprüft. Anschließend wird die Datei gespeichert…",
                           )
-                        : operation === "load"
-                          ? gt("Update-Datei wird geladen…")
-                          : gt("Projekt wird geladen…")}
+                        : gt("Projekt wird geladen…")}
                 </span>
               </div>
             )}

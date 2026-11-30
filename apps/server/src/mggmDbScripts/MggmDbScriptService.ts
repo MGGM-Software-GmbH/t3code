@@ -347,27 +347,18 @@ const make = Effect.gen(function* () {
         const file = yield* resolveFile(project.root, input.sourcePath);
         const source = yield* readSql(file);
         sourceHash = digest(source);
-        if (
+        // Gespeicherte Updates besitzen einen zu prüfenden Footer; freie SQL-Dateien sind reine Bodies.
+        const fromUpdate =
           input.kind === "hotfix" &&
-          !inside(path.join(project.root, project.updateDirectory), file)
-        ) {
-          return yield* failure(
-            "INVALID_UPDATE_SOURCE",
-            "Hotfixes können nur aus Dateien des Update-Verzeichnisses erstellt werden.",
-          );
-        }
+          inside(path.join(project.root, project.updateDirectory), file) &&
+          /^update\d+_.*\.sql$/i.test(path.basename(file));
         body = yield* Effect.try({
           try: () =>
-            input.kind === "hotfix"
+            fromUpdate
               ? updateBody(source, path.basename(file), project.projectName as ScriptProfile)
               : source.replace(/^\uFEFF/, ""),
           catch: mapFailure,
         });
-      } else if (input.kind === "hotfix") {
-        return yield* failure(
-          "INVALID_UPDATE_SOURCE",
-          "Für einen Hotfix muss eine gespeicherte Update-Datei ausgewählt werden.",
-        );
       }
       const target = path.join(
         project.root,

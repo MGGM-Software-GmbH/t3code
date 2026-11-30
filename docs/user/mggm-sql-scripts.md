@@ -4,9 +4,9 @@ Für OPS, OMS, KLIMM und PU stehen im Thread-Detailbereich und in der Command-Pa
 
 ## Update-Script erstellen
 
-Wähle **Update-Script erstellen** und füge SQL in das Formular ein. Eine vorhandene UTF-8-SQL-Datei kannst du im T3-Datei-Explorer über das Kontextmenü **Update-Script aus SQL erstellen** übernehmen. Ihr Inhalt wird beim Öffnen automatisch geladen und angezeigt. Eine Bearbeitung des SQL-Textes wechselt zur direkten Texteingabe.
+Wähle **Update-Script erstellen** und füge SQL in das Formular ein. Eine vorhandene UTF-8-SQL-Datei kannst du im T3-Datei-Explorer anklicken und über die sichtbare Aktion **Update-Script erstellen** übernehmen. Per Rechtsklick heißt die Aktion **Update-Script aus SQL erstellen**. Ihr Inhalt wird beim Öffnen automatisch geladen und angezeigt. Eine Bearbeitung des SQL-Textes wechselt zur direkten Texteingabe. Es entsteht eine neue Datei; die Quelle wird nicht verschoben oder überschrieben.
 
-SQL-Codeblöcke in Antworten besitzen bei den unterstützten Projekten die Aktion **Update-Script erstellen**. Sie übernimmt ausschließlich den gewählten Block, nicht die gesamte Antwort. Während einer laufenden Antwort ist die Aktion nicht verfügbar. Copy/Paste und das Laden einer Projektdatei bleiben ebenfalls möglich.
+SQL-Codeblöcke in Antworten besitzen bei den unterstützten Projekten die Aktionen **Update-Script erstellen** und **Hotfix erstellen**. Sie übernehmen ausschließlich den gewählten Block, nicht die gesamte Antwort. Während einer laufenden Antwort sind diese Aktionen nicht verfügbar. Du kannst außerdem SQL-Text in einer Chatnachricht markieren und per Rechtsklick **Update-Script erstellen** oder **Hotfix erstellen** wählen. Es wird nur die markierte Zeichenfolge übernommen, auch bei Text außerhalb eines Codeblocks. Copy/Paste bleibt ebenfalls möglich.
 
 Scriptname und Kurzbeschreibung werden, soweit ableitbar, aus Dateiname, SQL-Objekt, führendem SQL-Kommentar oder Threadtitel vorgeschlagen. Alle Vorschläge sind bearbeitbar. Ohne geeigneten Bezug bleibt der Scriptname leer.
 
@@ -30,7 +30,9 @@ Updates werden durch diese Integration niemals ausgeführt.
 
 ## Hotfix erstellen
 
-Wähle eine gespeicherte Datei des Update-Verzeichnisses und **Hotfix aus Update erstellen**, oder verwende nach einer Update-Erstellung **Hotfix daraus erstellen**. Die gewählte Update-Datei wird automatisch geladen und als Quelle angezeigt; eine erneute Pfadeingabe oder ein zusätzlicher Ladeklick entfällt. Beim direkten Übergang aus der Update-Erstellung werden auch Scriptname, Kurzbeschreibung, Autor und Fallnummer übernommen. Nur beim unabhängigen Einstieg **Hotfix erstellen** ohne gewählte Datei wird eine Quelldateiangabe benötigt. Der Dialog verwendet den eigenen Hotfix-Nummernkreis und das zum Projekt passende Registrierungsformat. Die Update-Quelldatei bleibt unverändert.
+Wähle im Datei-Explorer eine SQL-Datei und **Hotfix erstellen**, über die sichtbare Aktion oder per Rechtsklick. Freie SQL-Dateien werden als SQL-Body übernommen. Bei nummerierten Update-Dateien im Update-Verzeichnis prüft T3 den vorhandenen Footer und ersetzt die Update-Registrierung durch die Hotfix-Registrierung. Unbekannte Footer werden nicht stillschweigend entfernt. Die Quelldatei bleibt unverändert.
+
+Alternativ übernimmst du einen SQL-Codeblock oder markierten Chattext, fügst SQL direkt im Hotfix-Dialog ein oder verwendest nach einer Update-Erstellung **Hotfix daraus erstellen**. Beim direkten Übergang aus der Update-Erstellung werden auch Scriptname, Kurzbeschreibung, Autor und Fallnummer übernommen. Eine Quellpfadeingabe oder ein zusätzlicher Ladeklick ist nicht erforderlich. Der Dialog verwendet den eigenen Hotfix-Nummernkreis und das zum Projekt passende Registrierungsformat. Freier SQL-Text darf keine eigene Versionsregistrierung enthalten.
 
 Für KLIMM ist das SQL-Hotfixformat noch nicht belegt. Deshalb bleibt dort die Hotfix-Erstellung mit einem konkreten Hinweis gesperrt; Update-Scripts können erstellt werden. Es werden keine Datenbankstrukturen angelegt oder Ersatzvorlagen angenommen.
 

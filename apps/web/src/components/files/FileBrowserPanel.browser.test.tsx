@@ -47,8 +47,18 @@ const pathSearch = {
 
 vi.mock("./useDirectoryEntries", () => ({ useDirectoryEntries: () => directory }));
 vi.mock("~/state/queries", () => ({ useProjectPathSearch: () => pathSearch }));
+const scriptMenu = vi.hoisted(() => ({ activate: vi.fn(async () => {}) }));
 vi.mock("~/fileContextMenu", () => ({
-  useFileContextMenu: () => ({ buildItems: () => [], activate: () => Promise.resolve() }),
+  useFileContextMenu: () => ({
+    buildItems: (target: { filePath: string; isDirectory?: boolean }) =>
+      target.filePath.endsWith(".sql") && !target.isDirectory
+        ? [
+            { id: "mggm-update", label: "Update-Script aus SQL erstellen" },
+            { id: "mggm-hotfix", label: "Hotfix erstellen" },
+          ]
+        : [],
+    activate: scriptMenu.activate,
+  }),
 }));
 vi.mock("~/hooks/useWorkspaceMutationRefresh", () => ({ useWorkspaceMutationRefresh: () => {} }));
 
@@ -98,6 +108,36 @@ function withDirectoryListing(listing: readonly ProjectEntry[]): Disposable {
 }
 
 describe("FileBrowserPanel", () => {
+  it("zeigt für die ausgewählte SQL-Datei direkte Update- und Hotfix-Aktionen", async () => {
+    scriptMenu.activate.mockClear();
+    using _listing = withDirectoryListing([{ path: "draft.sql", kind: "file" }]);
+    const environmentId = EnvironmentId.make("sql-files");
+    await using screen = await render(
+      <FileBrowserPanel
+        environmentId={environmentId}
+        cwd="/repo/OPS"
+        projectName="OPS"
+        selectedPath="draft.sql"
+        selectedPathRevealId={0}
+        onOpenFile={() => {}}
+        workspaceMutationId={null}
+      />,
+    );
+    await screen.getByRole("button", { name: "Update-Script erstellen", exact: true }).click();
+    await screen.getByRole("button", { name: "Hotfix erstellen", exact: true }).click();
+    expect(scriptMenu.activate).toHaveBeenNthCalledWith(1, "mggm-update", {
+      environmentId,
+      filePath: "draft.sql",
+      workspaceRoot: "/repo/OPS",
+      isDirectory: false,
+    });
+    expect(scriptMenu.activate).toHaveBeenNthCalledWith(2, "mggm-hotfix", {
+      environmentId,
+      filePath: "draft.sql",
+      workspaceRoot: "/repo/OPS",
+      isDirectory: false,
+    });
+  });
   it("opens a file action dialog from the tree context menu", async () => {
     function EditableFiles() {
       const [selected, setSelected] = useState<string | null>(null);

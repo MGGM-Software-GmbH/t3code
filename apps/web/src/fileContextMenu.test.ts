@@ -52,6 +52,22 @@ const BASE_TARGET = {
 };
 
 describe("resolveFileContextMenuAbsolutePath", () => {
+  it("bietet freie SQL-Dateien für Updates und Hotfixes an, aber keine Verzeichnisse", async () => {
+    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+    const target = { ...BASE_TARGET, workspaceRoot: "/workspace", filePath: "OPS/draft.sql" };
+    expect(menu.buildItems(target).map((item) => item.id)).toContain("mggm-update");
+    expect(menu.buildItems(target).map((item) => item.id)).toContain("mggm-hotfix");
+    await menu.activate("mggm-hotfix", target);
+    expect(useDbScriptDialog.getState().target).toMatchObject({
+      projectId: "ops-project",
+      kind: "hotfix",
+      sourcePath: "draft.sql",
+    });
+    useDbScriptDialog.getState().close();
+    expect(menu.buildItems({ ...target, isDirectory: true }).map((item) => item.id)).not.toContain(
+      "mggm-update",
+    );
+  });
   it("bietet nur gespeicherten Updates die Hotfix-Ableitung und niemals eine Update-Ausführung an", async () => {
     const menu = useFileContextMenu(BASE_TARGET.environmentId);
     const target = {
@@ -77,7 +93,7 @@ describe("resolveFileContextMenuAbsolutePath", () => {
       filePath: "database/hotfixes/hotfix0001_example.sql",
     };
     expect(menu.buildItems(target).map((item) => item.id)).not.toContain("mggm-execution-status");
-    expect(menu.buildItems(target).map((item) => item.id)).not.toContain("mggm-hotfix");
+    expect(menu.buildItems(target).map((item) => item.id)).toContain("mggm-hotfix");
   });
   it("strips the repository prefix when the repo root is nested in the workspace", () => {
     expect(

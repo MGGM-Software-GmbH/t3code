@@ -668,6 +668,20 @@ export default function FileBrowserPanel({
     });
   }, [entryKinds, model, selectedPath, selectedPathRevealId]);
 
+  const scriptFileTarget = selectedPath
+    ? {
+        environmentId,
+        filePath: selectedPath,
+        workspaceRoot: cwd,
+        isDirectory: entryKinds.get(selectedPath) === "directory",
+      }
+    : null;
+  const scriptFileActions = scriptFileTarget
+    ? fileContextMenu
+        .buildItems(scriptFileTarget)
+        .filter((item) => item.id === "mggm-update" || item.id === "mggm-hotfix")
+    : [];
+
   return (
     <div
       className="flex min-h-0 flex-1 flex-col bg-background"
@@ -833,6 +847,24 @@ export default function FileBrowserPanel({
           </SharedTooltipTrigger>
         ) : null}
       </div>
+      {scriptFileTarget && scriptFileActions.length > 0 && (
+        <div className="flex shrink-0 flex-wrap gap-1 border-b px-2 py-1">
+          {scriptFileActions.map((item) => (
+            <Button
+              key={item.id}
+              type="button"
+              size="xs"
+              variant="outline"
+              className="h-auto min-h-6 w-full justify-start whitespace-normal text-left"
+              onClick={() =>
+                void fileContextMenu.activate(item.id as FileContextMenuAction, scriptFileTarget)
+              }
+            >
+              {item.id === "mggm-update" ? gt("Update-Script erstellen") : item.label}
+            </Button>
+          ))}
+        </div>
+      )}
       {dropFolder !== null && (
         <div role="status" className="border-b bg-accent px-3 py-2 text-xs">
           <T>

@@ -77,6 +77,42 @@ const setup = Effect.fn("setupDbScriptProject")(function* (profile = "OPS") {
 });
 
 it.layer(testLayer)("MGGM Scriptdateien", (it) => {
+  it.effect(
+    "erstellt Hotfixdateien aus SQL-Text und freien SQL-Dateien ohne die Quelle zu ändern",
+    () =>
+      Effect.gen(function* () {
+        for (const profile of ["OPS", "OMS", "PU"]) {
+          const { service, input, fs, root, path } = yield* setup(profile);
+          const body = "-- Markierter Ausschnitt\nselect 2;";
+          const fromText = yield* service.preview({ ...input, kind: "hotfix", sql: body }, "owner");
+          expect(fromText.relativePath).toContain("database/hotfixes/hotfix0001_");
+          expect(fromText.content).toContain("select 2;");
+          expect(fromText.content).toContain("INSERT INTO global.t_dbhotfixes");
+          const sourcePath = "draft.sql";
+          yield* fs.writeFileString(path.join(root, sourcePath), body);
+          const fromFile = yield* service.preview(
+            { ...input, kind: "hotfix", sourcePath },
+            "owner",
+          );
+          yield* service.create(
+            { projectId: input.projectId, previewId: fromFile.id, hash: fromFile.hash },
+            "owner",
+          );
+          expect(yield* fs.readFileString(path.join(root, sourcePath))).toBe(body);
+          const invalid = yield* service
+            .preview(
+              {
+                ...input,
+                kind: "hotfix",
+                sql: "insert into global.t_dbupdates(version, kommentar) values (1, 'test');",
+              },
+              "owner",
+            )
+            .pipe(Effect.flip);
+          expect(invalid.code).toBe("REGISTRATION_IN_SOURCE");
+        }
+      }),
+  );
   it.effect("verlangt die pd-secrets-Anmeldung ohne SVN oder Dateierstellung zu starten", () =>
     Effect.gen(function* () {
       const { input, fs, root, path } = yield* setup();

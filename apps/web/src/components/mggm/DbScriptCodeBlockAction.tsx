@@ -1,7 +1,7 @@
 import { createContext, use } from "react";
 import { useGT } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { FilePlusIcon } from "lucide-react";
+import { FilePlusIcon, FilesIcon } from "lucide-react";
 import { useProject, useThreadShell } from "../../state/entities";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -32,34 +32,47 @@ export function DbScriptCodeBlockAction(props: {
     !/^(?:OPS|OMS|KLIMM|PU)$/i.test(project.workspaceRoot.split(/[\\/]/).at(-1) ?? "")
   )
     return null;
-  const label = gt("Update-Script erstellen");
   return (
-    <SharedTooltipTrigger
-      label={label}
-      render={
-        <Button
-          type="button"
-          variant="ghost-muted"
-          size="icon-xs"
-          aria-label={label}
-          onClick={() =>
-            openDbScriptDialog({
-              environmentId: ref.environmentId,
-              projectId: project.id,
-              threadId: ref.threadId,
-              kind: "update",
-              sql: props.code,
-              ...suggestDbScriptMetadata({
-                sql: props.code,
-                ...(props.fenceTitle ? { sourcePath: props.fenceTitle } : {}),
-                title: thread.title,
-              }),
-            })
-          }
-        />
-      }
-    >
-      <FilePlusIcon className="size-3" />
-    </SharedTooltipTrigger>
+    <>
+      {(["update", "hotfix"] as const)
+        .filter((kind) => kind !== "hotfix" || !/KLIMM$/i.test(project.workspaceRoot))
+        .map((kind) => {
+          const label = kind === "update" ? gt("Update-Script erstellen") : gt("Hotfix erstellen");
+          return (
+            <SharedTooltipTrigger
+              key={kind}
+              label={label}
+              render={
+                <Button
+                  type="button"
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  aria-label={label}
+                  onClick={() =>
+                    openDbScriptDialog({
+                      environmentId: ref.environmentId,
+                      projectId: project.id,
+                      threadId: ref.threadId,
+                      kind,
+                      sql: props.code,
+                      ...suggestDbScriptMetadata({
+                        sql: props.code,
+                        ...(props.fenceTitle ? { sourcePath: props.fenceTitle } : {}),
+                        title: thread.title,
+                      }),
+                    })
+                  }
+                />
+              }
+            >
+              {kind === "update" ? (
+                <FilePlusIcon className="size-3" />
+              ) : (
+                <FilesIcon className="size-3" />
+              )}
+            </SharedTooltipTrigger>
+          );
+        })}
+    </>
   );
 }

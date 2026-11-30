@@ -1,4 +1,5 @@
 import { T, useGT, useMessages, Var } from "gt-react";
+import { useDbScriptSelectionMenu } from "../mggm/useDbScriptSelectionMenu";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import { threadErrorText } from "@t3tools/client-runtime/state/threads";
@@ -508,6 +509,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setExpandedAttemptIds(paintedExpandedAttemptIds);
   }
   const citationThreadRef = parseScopedThreadKey(routeThreadKey);
+  const sqlSelectionMenu = useDbScriptSelectionMenu(citationThreadRef);
   const openPullRequest = useOpenPrLink(citationThreadRef ?? undefined);
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
@@ -1490,6 +1492,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             ref={attachTimelineViewportElement}
             className="relative h-full min-h-0"
             data-assistant-citation-viewport="true"
+            onContextMenu={sqlSelectionMenu}
           >
             {onCiteAssistantText && citationThreadRef ? (
               <AssistantSelectionToolbar

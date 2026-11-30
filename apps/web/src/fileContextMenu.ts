@@ -122,6 +122,7 @@ function buildFileContextMenuItems(input: {
 export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const projects = useProjects();
   function dbTarget(target: FileContextMenuTarget) {
+    if (target.isDirectory) return null;
     const absolute = resolveFileContextMenuAbsolutePath(target)?.replaceAll("\\", "/");
     if (!absolute || !/\.sql$/i.test(absolute)) return null;
     for (const project of projects) {
@@ -249,8 +250,8 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     const selected = dbTarget(target);
     if (selected) {
       items.push({ id: "mggm-update", label: resolve(msg("Update-Script aus SQL erstellen")) });
-      if (/^database\/updates\/update\d+_.*\.sql$/i.test(selected.relativePath)) {
-        items.push({ id: "mggm-hotfix", label: resolve(msg("Hotfix aus Update erstellen")) });
+      if (!/KLIMM$/i.test(selected.project.workspaceRoot)) {
+        items.push({ id: "mggm-hotfix", label: resolve(msg("Hotfix erstellen")) });
       }
     }
     return items;
