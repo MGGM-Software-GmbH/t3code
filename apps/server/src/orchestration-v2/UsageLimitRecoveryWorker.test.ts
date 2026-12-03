@@ -182,14 +182,20 @@ it("preserves per-thread cancellation and persisted deadlines across settings ch
   );
 });
 
-it.each(["Authentication failed", "Model not found", "Selected model is unavailable", null])(
-  "does not retry unrelated provider errors: %s",
-  (message) => {
-    assert.isNull(
-      limitRecoveryCommand({ ...candidate, lastError: message }, true, stoppedAtMs, false, 5),
-    );
-  },
-);
+it.each([
+  "Authentication failed",
+  "Model not found",
+  "Selected model is unavailable",
+  "Our servers are experiencing high traffic right now, please try again in a minute.",
+  "UNAVAILABLE (code 503): Service unavailable",
+  "No capacity available for model  on the server",
+  "No capacity available for model gemini-4-neon-xhigh on the server. Authentication failed.",
+  null,
+])("does not retry unrelated provider errors: %s", (message) => {
+  assert.isNull(
+    limitRecoveryCommand({ ...candidate, lastError: message }, true, stoppedAtMs, false, 5),
+  );
+});
 
 it("anchors each repeated capacity stop to its own completion instead of the scheduler time", () => {
   const previous = arm();

@@ -100,9 +100,10 @@ Under **Settings → General → Notifications**, **Slow request warning thresho
 long this browser waits before warning about a slow request. The default is 60 seconds;
 set it to `0` to disable these warnings. Changes take effect without reloading.
 
-In **General**, set **Model capacity retry delay** to the number of minutes to wait after
-"Selected model is at capacity. Please try a different model." The default is 5 minutes;
-0 disables automatic retries. Retries keep the same provider, model, and model options.
+In **General**, set **Model capacity retry delay** to the number of minutes to wait when
+Codex reports that the selected model is at capacity or Gemini reports that the server
+has no capacity for the model. The default is 5 minutes. Set it to 0 to disable automatic
+retries. Retries keep the same provider, model, and model options.
 Use **Play** in the stopped thread to continue immediately, or cancel its scheduled retry
 in the thread's recovery notice. A server restart preserves the scheduled retry. Changing
 the thread's model prevents the old capacity failure from automatically starting another model.

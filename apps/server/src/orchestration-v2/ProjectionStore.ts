@@ -14,6 +14,7 @@ import type {
   OrchestrationV2ThreadHistoryPage,
 } from "@t3tools/contracts";
 import {
+  GEMINI_CAPACITY_MESSAGE_PARTS,
   MODEL_CAPACITY_ERROR_MESSAGE,
   isModelCapacityError,
   latestRootProviderFailure,
@@ -5025,6 +5026,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         ),
     );
 
+    const capacityFailureFilter = (payload: Statement.Fragment) => {
+      const message = sql`trim(json_extract(${payload}, '$.failure.message'))`;
+      return sql.or([
+        sql`${message} = ${MODEL_CAPACITY_ERROR_MESSAGE}`,
+        ...GEMINI_CAPACITY_MESSAGE_PARTS.map(
+          ([prefix, suffix]) => sql`${message} GLOB ${`${prefix}?*${suffix}`}`,
+        ),
+      ]);
+    };
+
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
         const rows = yield* sql<{
@@ -5087,7 +5098,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               WHERE ${booleanInt((options.modelCapacityRetryDelayMinutes ?? 0) > 0)}
                 AND failure.type = 'error' AND failure.status = 'failed'
                 AND CASE WHEN json_valid(failure.payload_json) THEN
-                  trim(json_extract(failure.payload_json, '$.failure.message')) = ${MODEL_CAPACITY_ERROR_MESSAGE}
+                  ${capacityFailureFilter(sql`failure.payload_json`)}
                   ELSE 0 END
             )
             AND t.archived_at IS NULL
@@ -5131,7 +5142,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             )
             ) OR (
               ${booleanInt((options.modelCapacityRetryDelayMinutes ?? 0) > 0)}
-              AND trim(json_extract(item.payload_json, '$.failure.message')) = ${MODEL_CAPACITY_ERROR_MESSAGE}
+              AND ${capacityFailureFilter(sql`item.payload_json`)}
             ))
             AND NOT EXISTS (
               SELECT 1 FROM orchestration_v2_projection_runtime_requests request

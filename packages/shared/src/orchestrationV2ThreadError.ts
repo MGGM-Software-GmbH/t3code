@@ -9,9 +9,29 @@ import * as Option from "effect/Option";
 export const MODEL_CAPACITY_ERROR_MESSAGE =
   "Selected model is at capacity. Please try a different model.";
 
+const noCapacity = "No capacity available for model ";
+const onServer = " on the server";
+export const GEMINI_CAPACITY_MESSAGE_PARTS = [
+  [noCapacity, onServer],
+  [
+    `Our servers are experiencing high traffic right now, please try again in a minute. (UNAVAILABLE (code 503): ${noCapacity}`,
+    `${onServer})`,
+  ],
+] as const;
+
 /** Match only the recoverable capacity rejection, including already-persisted failures. */
 export function isModelCapacityError(message: string | null | undefined): boolean {
-  return message?.trim() === MODEL_CAPACITY_ERROR_MESSAGE;
+  const text = message?.trim();
+  if (!text) return false;
+  return (
+    text === MODEL_CAPACITY_ERROR_MESSAGE ||
+    GEMINI_CAPACITY_MESSAGE_PARTS.some(
+      ([prefix, suffix]) =>
+        text.startsWith(prefix) &&
+        text.endsWith(suffix) &&
+        /^[\w./:-]+$/.test(text.slice(prefix.length, -suffix.length)),
+    )
+  );
 }
 
 /** Anchor retries to the failed run, so scheduler sweeps cannot postpone them. */

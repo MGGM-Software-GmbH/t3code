@@ -13850,6 +13850,8 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
     "usage_limit",
     "capacity",
     "capacity-auto",
+    "capacity-gemini",
+    "capacity-gemini-503",
     "capacity-cancel",
     "capacity-disabled",
     "capacity-play-disabled",
@@ -13863,13 +13865,23 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         const threadId = ThreadId.make(`manual-resume:${reason}`);
         const preferences = yield* ServerSettings.ServerSettingsService;
         const capacity = reason.startsWith("capacity");
+        const gemini = reason.startsWith("capacity-gemini");
+        const geminiDetail = "No capacity available for model gemini-4-neon-xhigh on the server";
+        const capacityMessage = gemini
+          ? reason === "capacity-gemini-503"
+            ? `Our servers are experiencing high traffic right now, please try again in a minute. (UNAVAILABLE (code 503): ${geminiDetail})`
+            : geminiDetail
+          : "Selected model is at capacity. Please try a different model.";
         const selectedModel = capacity
           ? {
-              ...modelSelection,
-              options: [
-                { id: "reasoningEffort", value: "high" },
-                { id: "serviceTier", value: "default" },
-              ],
+              instanceId: gemini ? antigravityInstanceId : modelSelection.instanceId,
+              model: gemini ? "gemini-4-neon" : modelSelection.model,
+              options: gemini
+                ? [{ id: "thought_level", value: "xhigh" }]
+                : [
+                    { id: "reasoningEffort", value: "high" },
+                    { id: "serviceTier", value: "default" },
+                  ],
             }
           : modelSelection;
         const projectId = ProjectId.make(`manual-resume:project:${reason}`);
@@ -13967,32 +13979,42 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
                   parentItemId: null,
                   ordinal: 2,
                   status: "failed",
-                  title: "Usage limit reached",
+                  title: capacity ? "Provider error" : "Usage limit reached",
                   startedAt: now,
                   completedAt: now,
                   updatedAt: now,
                   failure: {
                     class: capacity ? "provider_error" : "usage_limit",
-                    message: capacity
-                      ? "Selected model is at capacity. Please try a different model."
-                      : "Plan limit reached.",
-                    code: "usageLimitExceeded",
+                    message: capacity ? capacityMessage : "Plan limit reached.",
+                    code: capacity ? null : "usageLimitExceeded",
                     retryable: null,
-                    resetAt,
+                    ...(capacity ? {} : { resetAt }),
                   },
                 },
               },
             ],
           });
-          const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
-            (thread) => thread.id === threadId,
-          )!;
-          yield* orchestrator.dispatch(
-            limitRecoveryCommand(shell, true, DateTime.toEpochMillis(now), false, 5)!,
-          );
+          const store = yield* ProjectionStore.ProjectionStoreV2;
+          const candidates = yield* store.getLimitRecoveryCandidates({
+            now,
+            autoResume: true,
+            snooze: false,
+            modelCapacityRetryDelayMinutes: 5,
+          });
+          const shell = candidates.find((thread) => thread.id === threadId);
+          assert.isDefined(shell);
+          const arm = limitRecoveryCommand(shell!, true, DateTime.toEpochMillis(now), false, 5);
+          if (arm?.type !== "thread.metadata.update" || !arm.limitRecovery)
+            assert.fail("Expected the recovery worker to schedule the failed run");
+          yield* orchestrator.autoArmLimitRecovery({
+            commandId: arm.commandId,
+            threadId,
+            limitRecovery: arm.limitRecovery,
+          });
           const armed = (yield* orchestrator.getShellSnapshot()).threads.find(
             (thread) => thread.id === threadId,
           )!;
+          assert.isNull(limitRecoveryCommand(armed, true, Date.parse(resetAt) - 1, false, 5));
           scheduledResume = limitRecoveryCommand(armed, true, Date.parse(resetAt), false, 5);
           assert.isNotNull(scheduledResume);
         }
@@ -14022,9 +14044,9 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           yield* orchestrator.dispatch(scheduledResume!);
           yield* orchestrator.dispatch(scheduledResume!);
           const continued = yield* orchestrator.getThreadProjection(threadId);
-          assert.lengthOf(continued.runs, reason === "capacity-auto" ? 3 : 2);
-          if (reason === "capacity-auto")
-            assert.deepEqual(continued.runs[2]?.modelSelection, selectedModel);
+          const shouldResume = reason === "capacity-auto" || gemini;
+          assert.lengthOf(continued.runs, shouldResume ? 3 : 2);
+          if (shouldResume) assert.deepEqual(continued.runs[2]?.modelSelection, selectedModel);
           if (reason === "capacity-disabled")
             yield* preferences.updateSettings({ modelCapacityRetryDelayMinutes: 5 });
           return;
