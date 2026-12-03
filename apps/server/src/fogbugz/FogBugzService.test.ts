@@ -35,7 +35,7 @@ const caseXml = (
   updated = "2026-01-01T00:00:00Z",
   area = 1,
 ) =>
-  `<case ixBug="${id}"><ixBug>${id}</ixBug><sTitle>Case ${id}</sTitle><ixProject>${project}</ixProject><ixArea>${area}</ixArea><sProject>Project ${project}</sProject><sStatus>1 ToDo</sStatus><fOpen>true</fOpen><ixPersonAssignedTo>${assigned}</ixPersonAssignedTo><sPersonAssignedTo>Person ${assigned}</sPersonAssignedTo><ixPriority>2</ixPriority><sPriority>Normal</sPriority><ixCategory>1</ixCategory><sCategory>Bug</sCategory><dtCaseNotified>${notified}</dtCaseNotified><dtLastUpdated>${updated}</dtLastUpdated></case>`;
+  `<case ixBug="${id}"><ixBug>${id}</ixBug><sTitle>Case ${id}</sTitle><ixProject>${project}</ixProject><ixArea>${area}</ixArea><sProject>Project ${project}</sProject><sStatus>1 ToDo</sStatus><fOpen>true</fOpen><ixPersonAssignedTo>${assigned}</ixPersonAssignedTo><sPersonAssignedTo>Person ${assigned}</sPersonAssignedTo><ixPriority>2</ixPriority><sPriority>Normal</sPriority><ixCategory>1</ixCategory><sCategory>Bug</sCategory><dtOpened>2025-12-01T00:00:00Z</dtOpened><dtCaseNotified>${notified}</dtCaseNotified><dtLastUpdated>${updated}</dtLastUpdated></case>`;
 
 function fixture() {
   const secrets = new Map<string, Uint8Array>();
@@ -74,7 +74,7 @@ function fixture() {
                     ? "<categories><category><ixCategory>1</ixCategory><nIconType>1</nIconType></category></categories>"
                     : command === "search"
                       ? params.get("cols") === "ixBug,events"
-                        ? "<cases><case><ixBug>42</ixBug><events><event><ixBugEvent>501</ixBugEvent><sPerson>Test Person</sPerson><dt>2026-10-29T10:00:00Z</dt><s>Required behavior</s></event></events></case></cases>"
+                        ? "<cases><case><ixBug>42</ixBug><events><event><ixBugEvent>501</ixBugEvent><sPerson>Test Person</sPerson><dt>2026-10-29T10:00:00Z</dt><s>Required behavior</s><sVerb>Edited</sVerb><sChanges>Priority changed</sChanges></event></events></case></cases>"
                         : `<cases>${params.get("q") === "42" ? caseXml(42, 12) : caseXml(42, 12) + caseXml(43, 99) + caseXml(44, 12, 8)}</cases>`
                       : "";
     return new Response(`<response>${content}</response>`, {
@@ -112,6 +112,17 @@ describe("FogBugz integration persistence and access", () => {
       return Effect.gen(function* () {
         using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
           const parameters = new URLSearchParams(String(init?.body));
+          if (parameters.get("cmd") === "listLabels") {
+            expect(parameters.get("ixProject")).toBe("12");
+            return new Response(
+              '<response><labels><label name="QA" color="abcdef" description="Quality" /></labels></response>',
+            );
+          }
+          if (parameters.get("cmd") === "listPeople") {
+            return new Response(
+              "<response><people><person><ixPerson>7</ixPerson><sFullName>Test Person</sFullName></person></people></response>",
+            );
+          }
           if (parameters.get("cmd") === "listAreas") {
             expect(parameters.get("ixProject")).toBe("12");
             return new Response(
@@ -164,6 +175,47 @@ describe("FogBugz integration persistence and access", () => {
         const input = { query: "", state: "open" as const, assignedToMe: true, projectId };
         expect((yield* service.cases(input)).cases.map((item) => item.id)).toEqual([42]);
         expect(queries.at(-1)).toContain("(project:=12 area:=1)");
+        expect(yield* service.issueCandidates(projectId)).toEqual({
+          labels: [{ name: "QA", color: "abcdef", description: "Quality" }],
+          assignees: [{ login: "Test Person", name: null, id: "7", avatarUrl: null }],
+          truncated: false,
+        });
+        const issueFilters = {
+          involvement: "authored" as const,
+          sort: "created" as const,
+          labels: ["QA", "UI bug"],
+          assignee: "Test Person",
+        };
+        const issues = yield* service.cases({ ...input, query: "#42", issueFilters });
+        expect(issues.cases.map((item) => item.id)).toEqual([42]);
+        expect(issues.cases[0]?.openedAt).toBe("2025-12-01T00:00:00.000Z");
+        expect(queries.at(-1)).toBe(
+          '((project:=12 area:=1)) status:open assignedto:me openedby:me (assignedto:=7) label:"QA" label:"UI bug" case:42 orderby:"-10"',
+        );
+        yield* service.cases({
+          ...input,
+          state: "closed",
+          assignedToMe: false,
+          query: "delivery",
+          issueFilters: { involvement: "mentioned", sort: "updated" },
+        });
+        expect(queries.at(-1)).toBe(
+          '((project:=12 area:=1)) status:closed notified:* (delivery) orderby:"lastupdated"',
+        );
+        const searched = queries.length;
+        expect(
+          (yield* service.cases({
+            ...input,
+            issueFilters: { ...issueFilters, assignee: "unrelated-tracker-login" },
+          })).cases,
+        ).toEqual([]);
+        expect(
+          (yield* service.cases({
+            ...input,
+            issueFilters: { ...issueFilters, excludeProjectIds: [projectId] },
+          })).cases,
+        ).toEqual([]);
+        expect(queries).toHaveLength(searched);
         expect((yield* service.cases({ ...input, query: "45" })).cases).toEqual([]);
         expect((yield* service.caseContext({ projectId, caseId: 45 }).pipe(Effect.flip)).code).toBe(
           "case_area",
@@ -404,6 +456,8 @@ describe("FogBugz integration persistence and access", () => {
             author: "Test Person",
             createdAt: "2026-10-29T10:00:00.000Z",
             text: "Required behavior",
+            verb: "Edited",
+            changes: "Priority changed",
           },
         ]);
         expect(yield* service.thread(threadId)).toBeNull();

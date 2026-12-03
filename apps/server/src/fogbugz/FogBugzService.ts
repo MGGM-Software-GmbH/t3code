@@ -13,6 +13,7 @@ import {
   type FogBugzCase,
   type FogBugzCaseContext,
   type FogBugzCaseContextInput,
+  type IssueCandidates,
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -77,6 +78,7 @@ export class FogBugzService extends Context.Service<
       fogbugzProjectGroupId?: number | null;
       fogbugzAreaId?: number | null;
     }) => Effect.Effect<void, FogBugzError>;
+    issueCandidates: (projectId: ProjectId) => Effect.Effect<IssueCandidates, FogBugzError>;
     cases: (
       input: typeof FogBugzCasesInput.Type,
     ) => Effect.Effect<typeof FogBugzCaseList.Type, FogBugzError>;
@@ -640,10 +642,29 @@ export const layer = Layer.effect(
           }),
         );
       }),
+      issueCandidates: Effect.fn("FogBugz.issueCandidates")(function* (projectId) {
+        const links = yield* resolveProjectLinks(
+          (yield* projectLinks()).filter((link) => link.projectId === projectId),
+        );
+        if (!links.length) return { labels: [], assignees: [], truncated: false };
+        const ids = new Set(links.map((link) => link.fogbugzProjectId));
+        const [labels, assignees] = yield* Effect.all(
+          [
+            Effect.forEach(ids, (id) => call((api, token) => api.issueLabels(token, id)), {
+              concurrency: 4,
+            }),
+            call((api, token) => api.issueAssignees(token)),
+          ],
+          { concurrency: 2 },
+        );
+        return { labels: labels.flat(), assignees, truncated: false };
+      }),
       cases: Effect.fn("FogBugz.cases")(function* (input) {
         const links = yield* resolveProjectLinks(
           (yield* projectLinks()).filter(
-            (link) => !input.projectId || link.projectId === input.projectId,
+            (link) =>
+              (!input.projectId || link.projectId === input.projectId) &&
+              !input.issueFilters?.excludeProjectIds?.includes(link.projectId),
           ),
         );
         if (links.length === 0) {
@@ -652,23 +673,45 @@ export const layer = Layer.effect(
         }
         const current = yield* authenticated();
         const scope = `(${projectScope(links)})`;
+        const assignee = input.issueFilters?.assignee?.toLowerCase();
+        let assignedTo = "";
+        if (assignee) {
+          const people = yield* call((api, token) => api.issueAssignees(token));
+          const matches = people.filter((person) => person.login.toLowerCase() === assignee);
+          if (!matches.length) return { cases: [], threads: [], truncated: false, projects: links };
+          assignedTo = `(${matches.map((person) => `assignedto:=${person.id}`).join(" OR ")})`;
+        }
         const query = [
           scope,
           input.state === "all" ? "" : `status:${input.state}`,
           input.assignedToMe ? "assignedto:me" : "",
-          input.query ? `(${input.query})` : "",
+          input.issueFilters?.involvement === "authored" ? "openedby:me" : "",
+          input.issueFilters?.involvement === "mentioned" ? "notified:*" : "",
+          assignedTo,
+          ...(input.issueFilters?.labels ?? []).map((label) => `label:${JSON.stringify(label)}`),
+          input.query
+            ? /^#?\d+$/.test(input.query) && input.issueFilters
+              ? `case:${input.query.replace(/^#/, "")}`
+              : `(${input.query})`
+            : "",
         ]
           .filter(Boolean)
           .join(" ");
-        // FogBugz limits each search before the combined sort by the displayed date.
+        // FogBugz applies its row limit after sorting. Sort 10 is the unambiguous ascending
+        // opening date (9 shares its alias in reverse); lastupdated is newest event first.
         const cases = yield* call((api, token) =>
-          /^\d+$/.test(input.query.trim())
-            ? api.cases(token, input.query.trim())
-            : api.cases(
+          input.issueFilters
+            ? api.cases(
                 token,
-                `${query} notified:* orderby:"-notified,lastedited"`,
-                `${query} -notified:* orderby:"lastedited"`,
-              ),
+                `${query} orderby:"${input.issueFilters.sort === "created" ? "-10" : "lastupdated"}"`,
+              )
+            : /^\d+$/.test(input.query.trim())
+              ? api.cases(token, input.query.trim())
+              : api.cases(
+                  token,
+                  `${query} notified:* orderby:"-notified,lastedited"`,
+                  `${query} -notified:* orderby:"lastedited"`,
+                ),
         );
         const visible = cases.filter(
           (item) =>
@@ -679,14 +722,16 @@ export const layer = Layer.effect(
         const threads = (yield* threadLinks()).filter((thread) =>
           visible.some((item) => item.id === thread.caseId),
         );
-        visible.sort(
-          (left, right) =>
-            (right.notifiedAt ?? right.updatedAt ?? "").localeCompare(
-              left.notifiedAt ?? left.updatedAt ?? "",
-            ) ||
-            (right.updatedAt ?? "").localeCompare(left.updatedAt ?? "") ||
-            right.id - left.id,
-        );
+        // The issue query orders before its result limit. The case view merges two notification slices.
+        if (!input.issueFilters)
+          visible.sort(
+            (left, right) =>
+              (right.notifiedAt ?? right.updatedAt ?? "").localeCompare(
+                left.notifiedAt ?? left.updatedAt ?? "",
+              ) ||
+              (right.updatedAt ?? "").localeCompare(left.updatedAt ?? "") ||
+              right.id - left.id,
+          );
         return {
           cases: visible.slice(0, 200),
           threads,

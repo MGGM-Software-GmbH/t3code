@@ -23,6 +23,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.fogbugzAreas]: "server",
   [WS_METHODS.fogbugzLinkProject]: "server",
   [WS_METHODS.fogbugzCases]: "server",
+  [WS_METHODS.fogbugzIssueCandidates]: "server",
   [WS_METHODS.fogbugzCaseContext]: "server",
   [WS_METHODS.fogbugzThread]: "server",
   [WS_METHODS.fogbugzThreadCases]: "server",

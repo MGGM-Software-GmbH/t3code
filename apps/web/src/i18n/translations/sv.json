@@ -13491,5 +13491,13 @@
     },
     ": weekly limit unavailable"
   ],
-  "0e4537e499b33191": "Outer ring: weekly allowance remaining. Inner segments: seven days elapsed. +N: banked resets."
+  "0e4537e499b33191": "Outer ring: weekly allowance remaining. Inner segments: seven days elapsed. +N: banked resets.",
+  "bec5afb92367b555": "{count, plural, one {{count} ärendesystem} other {{count} ärendesystem}}",
+  "043ed931475cebd1": "Tillbaka till ärendelistan",
+  "dee82fdabed40f5b": "Välj ett ärendesystem för att visa ärenden.",
+  "ccbeda7327cdc5e1": "Uppdatera ärendet",
+  "e6843bb7f7942888": "Ärendet är inte tillgängligt för det aktuella FogBugz-kontot eller projektet.",
+  "e29aa628f19225cf": "Öppnat",
+  "e74a14ffc15ecb32": "Aviserat",
+  "fa1c5fb0735a6288": "Senast ändrat"
 }

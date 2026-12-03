@@ -567,6 +567,7 @@ export const WS_METHODS = {
   fogbugzAreas: "fogbugz.areas",
   fogbugzLinkProject: "fogbugz.link-project",
   fogbugzCases: "fogbugz.cases",
+  fogbugzIssueCandidates: "fogbugz.issue-candidates",
   fogbugzCaseContext: "fogbugz.case-context",
   fogbugzThread: "fogbugz.thread",
   fogbugzThreadCases: "fogbugz.thread-cases",
@@ -2658,6 +2659,11 @@ export const WsRpcGroup = RpcGroup.make(
       fogbugzAreaId: Schema.optionalKey(Schema.NullOr(FogBugzId)),
     }),
     success: Schema.Void,
+    error: FogBugzError,
+  }),
+  Rpc.make(WS_METHODS.fogbugzIssueCandidates, {
+    payload: Schema.Struct({ projectId: ProjectId }),
+    success: IssueCandidates,
     error: FogBugzError,
   }),
   Rpc.make(WS_METHODS.fogbugzCases, {

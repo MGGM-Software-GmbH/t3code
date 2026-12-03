@@ -402,12 +402,14 @@ const make = Effect.gen(function* () {
       excludeProjectIds: input.excludeProjectIds,
     });
     const host = input.host?.trim().toLowerCase();
+    const hosts = input.hosts && new Set(input.hosts.map((value) => value.toLowerCase()));
     const limit = input.limit ?? DEFAULT_LIST_LIMIT;
     // Worktrees of one repository are separate projects, and every repository of an Azure
     // DevOps project shares its work items; read each scope once.
     const scopes = new Map<string, SupportedProject>();
     for (const project of supported) {
-      if (host !== undefined && project.host !== host) continue;
+      if ((hosts && !hosts.has(project.host)) || (host !== undefined && project.host !== host))
+        continue;
       const key = listCursorKey(project);
       if (!scopes.has(key)) scopes.set(key, project);
     }

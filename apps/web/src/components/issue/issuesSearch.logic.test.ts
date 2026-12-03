@@ -6,6 +6,16 @@ import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { issueFilterProjects, issueListTargets, issuesSearchFromUrl } from "./issuesSearch.logic";
 
 describe("issuesSearchFromUrl", () => {
+  it("accepts tracker subsets, an empty selection and legacy tracker links", () => {
+    expect(issuesSearchFromUrl({ host: "github.com" }).hosts).toEqual(["github.com"]);
+    expect(
+      issuesSearchFromUrl({ hosts: ["forgejo.local", "fogbugz:https://fb/", "forgejo.local"] })
+        .hosts,
+    ).toEqual(["forgejo.local", "fogbugz:https://fb/"]);
+    expect(issuesSearchFromUrl({ hosts: [], host: "github.com" }).hosts).toEqual([]);
+    expect(issuesSearchFromUrl({}).hosts).toBeUndefined();
+  });
+
   it("replaces a malformed filter instead of letting the raw value through", () => {
     // The router lays the validated keys over the raw search, so a key left out keeps its raw value.
     const raw = { label: true, order: "oldest", assignee: "   ", host: true };

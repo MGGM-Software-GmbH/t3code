@@ -13484,5 +13484,13 @@
     },
     ": weekly limit unavailable"
   ],
-  "0e4537e499b33191": "Outer ring: weekly allowance remaining. Inner segments: seven days elapsed. +N: banked resets."
+  "0e4537e499b33191": "Outer ring: weekly allowance remaining. Inner segments: seven days elapsed. +N: banked resets.",
+  "bec5afb92367b555": "{count, plural, one {{count} sistema} other {{count} sistemas}}",
+  "043ed931475cebd1": "Voltar à lista de issues",
+  "dee82fdabed40f5b": "Selecione um sistema para exibir as issues.",
+  "ccbeda7327cdc5e1": "Atualizar caso",
+  "e6843bb7f7942888": "Este caso não está disponível para a conta ou o projeto atual do FogBugz.",
+  "e29aa628f19225cf": "Abertura",
+  "e74a14ffc15ecb32": "Notificação",
+  "fa1c5fb0735a6288": "Última alteração"
 }

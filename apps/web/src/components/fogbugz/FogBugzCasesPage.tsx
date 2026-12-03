@@ -1,10 +1,16 @@
 import { useGT, T } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { CommandId, EnvironmentId, ProjectId, type FogBugzCase } from "@t3tools/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  ProjectId,
+  type FogBugzCase,
+  type FogBugzCasesInput,
+} from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { BellIcon, HistoryIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
+import { BellIcon, CalendarIcon, HistoryIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { fogbugzEnvironment } from "../../state/fogbugz";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
@@ -19,6 +25,7 @@ import { useComposerDraftStore } from "../../composerDraftStore";
 import { resolveProjectDefaultProviderModelSelection } from "../../providerInstances";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { newMessageId, newThreadId } from "../../lib/utils";
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -90,16 +97,38 @@ export function FogBugzCasesPage() {
   );
 }
 
+function CaseListContainer({
+  embedded,
+  children,
+}: {
+  embedded: boolean;
+  children: React.ReactNode;
+}) {
+  return embedded ? (
+    children
+  ) : (
+    <WorkspacePageContainer width="expanded" className="gap-0 pt-0">
+      {children}
+    </WorkspacePageContainer>
+  );
+}
+
 export function FogBugzCases({
   environmentId,
   projectId: scopedProjectId,
   onCaseAction,
   canProcessCase = false,
+  issueView,
 }: {
   environmentId: EnvironmentId;
   projectId?: ProjectId;
   onCaseAction?: (action: FogBugzCaseAction, item: FogBugzCase) => Promise<void>;
   canProcessCase?: boolean;
+  issueView?: {
+    input: typeof FogBugzCasesInput.Type;
+    selectedCaseId: number | null;
+    onOpen: (item: FogBugzCase, projectId: ProjectId) => void;
+  };
 }) {
   const uebersetzen = useGT();
   const navigate = useNavigate();
@@ -122,7 +151,7 @@ export function FogBugzCases({
     status.data?.connection?.authenticated && linked.length > 0
       ? fogbugzEnvironment.cases({
           environmentId,
-          input: {
+          input: issueView?.input ?? {
             query: search,
             state,
             assignedToMe: assigned === "me",
@@ -216,123 +245,125 @@ export function FogBugzCases({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
-      <WorkspacePageContainer
-        width="expanded"
-        className="grid grid-cols-1 items-center gap-2 py-3 min-[360px]:grid-cols-2 sm:flex sm:flex-row sm:flex-wrap"
-      >
-        <form
-          className="flex min-w-0 flex-1 gap-2 min-[360px]:col-span-2 sm:basis-64"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setSearch(query);
-          }}
+    <div className={issueView ? "min-w-0" : "flex h-full min-h-0 flex-1 flex-col"}>
+      {!issueView && (
+        <WorkspacePageContainer
+          width="expanded"
+          className="grid grid-cols-1 items-center gap-2 py-3 min-[360px]:grid-cols-2 sm:flex sm:flex-row sm:flex-wrap"
         >
-          <Input
-            size="sm"
-            aria-label={uebersetzen("Search cases")}
-            value={query}
-            placeholder={uebersetzen("Search cases")}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <Button size="sm" variant="outline" type="submit">
-            <T>Search</T>
-          </Button>
-        </form>
-        <div className="min-w-0 sm:w-36">
-          <Select
-            value={state}
-            onValueChange={(value) => {
-              if (value === "open" || value === "closed" || value === "all") setState(value);
+          <form
+            className="flex min-w-0 flex-1 gap-2 min-[360px]:col-span-2 sm:basis-64"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSearch(query);
             }}
           >
-            <SelectTrigger size="sm" aria-label={uebersetzen("Case status")}>
-              <SelectValue>
-                {state === "open"
-                  ? uebersetzen("Open")
-                  : state === "closed"
-                    ? uebersetzen("Closed")
-                    : uebersetzen("All statuses")}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="open">
-                <T>Open</T>
-              </SelectItem>
-              <SelectItem value="closed">
-                <T>Closed</T>
-              </SelectItem>
-              <SelectItem value="all">
-                <T>All statuses</T>
-              </SelectItem>
-            </SelectPopup>
-          </Select>
-        </div>
-        <div className="min-w-0 sm:w-40">
-          <Select
-            value={assigned}
-            onValueChange={(value) => {
-              if (value) setAssigned(value);
-            }}
-          >
-            <SelectTrigger size="sm" aria-label={uebersetzen("Assignee")}>
-              <SelectValue>
-                {assigned === "me" ? uebersetzen("Assigned to me") : uebersetzen("All assignees")}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="me">
-                <T>Assigned to me</T>
-              </SelectItem>
-              <SelectItem value="all">
-                <T>All assignees</T>
-              </SelectItem>
-            </SelectPopup>
-          </Select>
-        </div>
-        <div className="flex min-w-0 gap-2 min-[360px]:col-span-2 sm:contents">
-          {scopedProjectId === undefined ? (
-            <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
-              <Select
-                value={projectId}
-                onValueChange={(value) => {
-                  if (value) setProjectId(value);
-                }}
-              >
-                <SelectTrigger size="sm" aria-label={uebersetzen("T3 project")}>
-                  <SelectValue>
-                    {projects.find((item) => item.id === projectId)?.title ??
-                      uebersetzen("All linked projects")}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="all">
-                    <T>All linked projects</T>
-                  </SelectItem>
-                  {projects
-                    .filter((item) => linked.some((link) => link.projectId === item.id))
-                    .map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {item.title}
-                      </SelectItem>
-                    ))}
-                </SelectPopup>
-              </Select>
-            </div>
-          ) : null}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={cases.isPending}
-            onClick={() => {
-              status.refresh();
-              cases.refresh();
-            }}
-          >
-            <T>Refresh</T>
-          </Button>
-        </div>
-      </WorkspacePageContainer>
+            <Input
+              size="sm"
+              aria-label={uebersetzen("Search cases")}
+              value={query}
+              placeholder={uebersetzen("Search cases")}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <Button size="sm" variant="outline" type="submit">
+              <T>Search</T>
+            </Button>
+          </form>
+          <div className="min-w-0 sm:w-36">
+            <Select
+              value={state}
+              onValueChange={(value) => {
+                if (value === "open" || value === "closed" || value === "all") setState(value);
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={uebersetzen("Case status")}>
+                <SelectValue>
+                  {state === "open"
+                    ? uebersetzen("Open")
+                    : state === "closed"
+                      ? uebersetzen("Closed")
+                      : uebersetzen("All statuses")}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="open">
+                  <T>Open</T>
+                </SelectItem>
+                <SelectItem value="closed">
+                  <T>Closed</T>
+                </SelectItem>
+                <SelectItem value="all">
+                  <T>All statuses</T>
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+          </div>
+          <div className="min-w-0 sm:w-40">
+            <Select
+              value={assigned}
+              onValueChange={(value) => {
+                if (value) setAssigned(value);
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={uebersetzen("Assignee")}>
+                <SelectValue>
+                  {assigned === "me" ? uebersetzen("Assigned to me") : uebersetzen("All assignees")}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="me">
+                  <T>Assigned to me</T>
+                </SelectItem>
+                <SelectItem value="all">
+                  <T>All assignees</T>
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+          </div>
+          <div className="flex min-w-0 gap-2 min-[360px]:col-span-2 sm:contents">
+            {scopedProjectId === undefined ? (
+              <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
+                <Select
+                  value={projectId}
+                  onValueChange={(value) => {
+                    if (value) setProjectId(value);
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label={uebersetzen("T3 project")}>
+                    <SelectValue>
+                      {projects.find((item) => item.id === projectId)?.title ??
+                        uebersetzen("All linked projects")}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value="all">
+                      <T>All linked projects</T>
+                    </SelectItem>
+                    {projects
+                      .filter((item) => linked.some((link) => link.projectId === item.id))
+                      .map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.title}
+                        </SelectItem>
+                      ))}
+                  </SelectPopup>
+                </Select>
+              </div>
+            ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={cases.isPending}
+              onClick={() => {
+                status.refresh();
+                cases.refresh();
+              }}
+            >
+              <T>Refresh</T>
+            </Button>
+          </div>
+        </WorkspacePageContainer>
+      )}
       {status.error || cases.error || error ? (
         <p role="alert" className="p-4 text-destructive">
           {error ?? cases.error ?? status.error}
@@ -384,8 +415,8 @@ export function FogBugzCases({
           </EmptyHeader>
         </Empty>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-auto">
-        <WorkspacePageContainer width="expanded" className="gap-0 pt-0">
+      <div className={issueView ? "min-w-0 px-3" : "min-h-0 flex-1 overflow-auto"}>
+        <CaseListContainer embedded={!!issueView}>
           {cases.data?.cases.map((item) => {
             const targets = projects.filter((project) =>
               cases.data?.projects.some(
@@ -396,9 +427,14 @@ export function FogBugzCases({
                   (projectId === "all" || link.projectId === projectId),
               ),
             );
-            const caseDate = item.notifiedAt ?? item.updatedAt;
-            const dateLabel = item.notifiedAt ? "Notified" : "Last modified";
-            const DateIcon = item.notifiedAt ? BellIcon : HistoryIcon;
+            const showOpened = issueView?.input.issueFilters?.sort === "created";
+            const showNotified = !issueView && !!item.notifiedAt;
+            const caseDate = showOpened
+              ? item.openedAt
+              : showNotified
+                ? item.notifiedAt
+                : item.updatedAt;
+            const DateIcon = showOpened ? CalendarIcon : showNotified ? BellIcon : HistoryIcon;
             const actionItems = (target?: ProjectId) =>
               fogbugzCaseActions.map(([action, label]) => (
                 <MenuItem key={action} onClick={() => void processCase(action, item, target)}>
@@ -408,13 +444,17 @@ export function FogBugzCases({
             return (
               <article
                 key={item.id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b py-3"
+                className={cn(
+                  "relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b py-3",
+                  issueView && "rounded-md px-2 hover:bg-accent/60",
+                  issueView?.selectedCaseId === item.id && "bg-accent",
+                )}
               >
                 <div className="min-w-0">
                   <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:gap-2">
                     <span className="inline-flex shrink-0 items-center gap-2">
                       <FogBugzCategoryIcon item={item} />
-                      {status.data?.connection ? (
+                      {status.data?.connection && !issueView ? (
                         <a
                           href={
                             new URL(`default.asp?${item.id}`, status.data.connection.baseUrl).href
@@ -430,7 +470,19 @@ export function FogBugzCases({
                       )}
                     </span>
                     <h2 className="min-w-0 flex-1 break-words font-medium text-foreground/80">
-                      {item.title}
+                      {issueView && targets[0] ? (
+                        <button
+                          type="button"
+                          className="cursor-pointer text-start after:absolute after:inset-0 focus-visible:underline"
+                          aria-label={`#${item.id} ${item.title}`}
+                          aria-current={issueView.selectedCaseId === item.id || undefined}
+                          onClick={() => issueView.onOpen(item, targets[0]!.id)}
+                        >
+                          {item.title}
+                        </button>
+                      ) : (
+                        item.title
+                      )}
                     </h2>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:mt-1 sm:text-sm">
@@ -463,7 +515,15 @@ export function FogBugzCases({
                     {caseDate && (
                       <span className="inline-flex max-w-full items-center gap-1">
                         <DateIcon aria-hidden className="size-3.5 shrink-0" />
-                        <span>{dateLabel}</span>
+                        <span>
+                          {showOpened ? (
+                            <T>Opened</T>
+                          ) : showNotified ? (
+                            <T>Notified</T>
+                          ) : (
+                            <T>Last modified</T>
+                          )}
+                        </span>
                         <time dateTime={caseDate}>
                           {formatGermanTimestamp(caseDate, { includeWeekday: false })}
                         </time>
@@ -476,7 +536,7 @@ export function FogBugzCases({
                       .map((thread) => (
                         <Link
                           key={thread.threadId}
-                          className="inline-flex min-w-0 items-center gap-1.5 text-xs text-foreground underline underline-offset-4 hover:text-muted-foreground sm:text-sm"
+                          className="relative inline-flex min-w-0 items-center gap-1.5 text-xs text-foreground underline underline-offset-4 hover:text-muted-foreground sm:text-sm"
                           title={thread.title}
                           to="/$environmentId/$threadId"
                           params={buildThreadRouteParams(
@@ -494,6 +554,7 @@ export function FogBugzCases({
                     render={
                       <Button
                         variant="outline"
+                        className="relative"
                         size="icon"
                         aria-label={uebersetzen("Case actions for #{wert1}", { wert1: item.id })}
                         disabled={
@@ -525,7 +586,7 @@ export function FogBugzCases({
               </article>
             );
           })}
-        </WorkspacePageContainer>
+        </CaseListContainer>
       </div>
       {cases.data?.truncated ? (
         <p className="px-5 py-2 text-xs text-muted-foreground sm:px-6 sm:text-sm">

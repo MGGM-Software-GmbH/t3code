@@ -40,6 +40,22 @@ describe("saved issue views", () => {
     expect(issueViewMatches(view, { ...preferences, hideProjects: undefined })).toBe(false);
   });
 
+  it("restores tracker subsets and matches a legacy single-host view", () => {
+    expect(issueViewMatches(view, { ...preferences, host: undefined, hosts: ["github.com"] })).toBe(
+      true,
+    );
+    const subset = { ...preferences, hosts: ["github.com", "forgejo.local"] };
+    expect(
+      issueViewMatches(
+        { ...view, preferences: subset },
+        { ...subset, hosts: subset.hosts.toReversed() },
+      ),
+    ).toBe(true);
+    expect(issueViewMatches({ ...view, preferences: subset }, { ...subset, hosts: [] })).toBe(
+      false,
+    );
+  });
+
   it("keeps a selection of every project within what it reads back", () => {
     const many = Array.from(
       { length: 1_001 },

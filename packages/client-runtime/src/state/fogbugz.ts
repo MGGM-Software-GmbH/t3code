@@ -1,8 +1,13 @@
-import { WS_METHODS, type EnvironmentId } from "@t3tools/contracts";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import { WS_METHODS, type EnvironmentId, type ProjectId } from "@t3tools/contracts";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
+import { EnvironmentSupervisor } from "../connection/supervisor.ts";
+import {
+  createEnvironmentQueryAtomFamily,
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+} from "./runtime.ts";
 
 export function createFogBugzEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -14,6 +19,10 @@ export function createFogBugzEnvironmentAtoms<R, E>(
     { environmentId }: { environmentId: EnvironmentId },
     registry: AtomRegistry.AtomRegistry,
   ) => Effect.sync(() => registry.update(revisions(environmentId), (revision) => revision + 1));
+  const caseContext = createEnvironmentRpcCommand(runtime, {
+    label: "fogbugz:case-context",
+    tag: WS_METHODS.fogbugzCaseContext,
+  });
   return {
     manageCaseGit: createEnvironmentRpcCommand(runtime, {
       label: "fogbugz:manage-case-git",
@@ -33,10 +42,31 @@ export function createFogBugzEnvironmentAtoms<R, E>(
       refreshTrigger,
       refreshIntervalMs: 30_000,
     }),
-    caseContext: createEnvironmentRpcCommand(runtime, {
-      label: "fogbugz:case-context",
-      tag: WS_METHODS.fogbugzCaseContext,
+    issueCandidates: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "fogbugz:issue-candidates",
+      tag: WS_METHODS.fogbugzIssueCandidates,
+      refreshTrigger,
     }),
+    issueDetail: createEnvironmentQueryAtomFamily(runtime, {
+      label: "fogbugz:issue-detail",
+      execute: Effect.fn("FogBugz.issueDetail")(function* ({
+        projectId,
+        caseId,
+      }: {
+        projectId: ProjectId;
+        caseId: number;
+        connectionId: string;
+        personId: number;
+      }) {
+        const { target } = yield* EnvironmentSupervisor;
+        return yield* caseContext.run(yield* AtomRegistry.AtomRegistry, {
+          environmentId: target.environmentId,
+          input: { projectId, caseId },
+        });
+      }),
+      refreshTrigger,
+    }),
+    caseContext,
     openCase: createEnvironmentRpcCommand(runtime, {
       label: "fogbugz:open-case",
       tag: WS_METHODS.fogbugzOpenCase,

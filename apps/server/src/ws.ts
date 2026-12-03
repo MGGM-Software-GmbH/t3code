@@ -2823,6 +2823,7 @@ export const layerWsRpc = (
         [WS_METHODS.fogbugzAreas]: (input) => fogbugz.areas(input.fogbugzProjectId),
         [WS_METHODS.fogbugzLinkProject]: (input) => fogbugz.linkProject(input),
         [WS_METHODS.fogbugzCases]: (input) => fogbugz.cases(input),
+        [WS_METHODS.fogbugzIssueCandidates]: (input) => fogbugz.issueCandidates(input.projectId),
         [WS_METHODS.fogbugzCaseContext]: (input) => fogbugz.caseContext(input),
         [WS_METHODS.fogbugzThread]: (input) => fogbugz.thread(input.threadId),
         [WS_METHODS.fogbugzLinkThread]: (input) => fogbugz.linkThread(input),

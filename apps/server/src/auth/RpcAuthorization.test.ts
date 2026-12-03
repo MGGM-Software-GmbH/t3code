@@ -83,6 +83,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.fogbugzProjects,
       WS_METHODS.fogbugzAreas,
       WS_METHODS.fogbugzCases,
+      WS_METHODS.fogbugzIssueCandidates,
       WS_METHODS.fogbugzCaseContext,
       WS_METHODS.fogbugzThread,
       WS_METHODS.fogbugzThreadCases,

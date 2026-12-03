@@ -16,13 +16,23 @@ import type {
   IssueListInput,
   IssueListSort,
   IssueListState,
+  FogBugzCasesInput,
   IssueTrackerKind,
   IssueTrackerSummary,
   ProjectId,
 } from "@t3tools/contracts";
+import { IssueTrackerKind as TrackerKind } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
+import { fogbugzEnvironment } from "~/state/fogbugz";
+import { environmentAtomList, environmentIdsKey } from "~/state/environmentAtomList";
+import { formatEnvironmentQueryError } from "~/state/query";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { FogBugzCases } from "../fogbugz/FogBugzCasesPage";
+import { FogBugzIssueDetail } from "../fogbugz/FogBugzIssueDetail";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowDownUpIcon,
+  ArrowLeftIcon,
   AtSignIcon,
   CalendarArrowDownIcon,
   CircleCheckIcon,
@@ -76,7 +86,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
-import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuPopup, MenuCheckboxItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
@@ -98,6 +108,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { useProjects } from "~/state/entities";
 import { useEnvironments, useIssuesSupported } from "~/state/environments";
 import { issueEnvironment, useIssueList } from "~/state/issues";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useDebouncedValue } from "~/state/queries";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
@@ -152,7 +163,7 @@ function getShortcutContext() {
 
 function hostOptionsFor(
   trackers: ReadonlyArray<IssueTrackerSummary>,
-  chosen: string | undefined,
+  chosen: ReadonlyArray<string> | undefined,
   resolve: MessageResolver,
 ) {
   const hosts = new Map<string, IssueTrackerSummary>();
@@ -167,15 +178,15 @@ function hostOptionsFor(
   return [
     { value: "", label: resolve(msg("All", { $context: "issue filter" })), Icon: Plug2Icon },
     // A remembered host no project is on any more stays listed, so the filter can be taken off.
-    ...(chosen !== undefined && !hosts.has(chosen)
-      ? [{ value: chosen, label: chosen, Icon: Plug2Icon }]
-      : []),
+    ...(chosen ?? [])
+      .filter((host) => !hosts.has(host))
+      .map((host) => ({ value: host, label: host, Icon: Plug2Icon })),
     ...[...hosts.values()].map((tracker) => ({
       value: tracker.host,
       label:
         hosts.size > 1 && issueTrackerPresentation(tracker.tracker).providerName === tracker.host
           ? tracker.host
-          : `${issueTrackerPresentation(tracker.tracker).providerName} (${tracker.host})`,
+          : `${issueTrackerPresentation(tracker.tracker).providerName} (${tracker.host.replace(/^fogbugz:/, "")})`,
       Icon: issueTrackerPresentation(tracker.tracker).Icon,
       ...(tracker.configured
         ? {}
@@ -189,6 +200,12 @@ function hostOptionsFor(
   ];
 }
 
+const fogbugzStatuses = environmentAtomList("issue-list:fogbugz", (environmentId) =>
+  fogbugzEnvironment.status({ environmentId, input: {} }),
+);
+const fogbugzKind = TrackerKind.make("fogbugz");
+const fogbugzPresentation = issueTrackerPresentation(fogbugzKind);
+
 export function IssuesPage() {
   const gt = useGT();
   const resolve = useMessages();
@@ -197,6 +214,7 @@ export function IssuesPage() {
   const { environments } = useEnvironments();
   const projects = useProjects();
   const issuesSupported = useIssuesSupported();
+  const narrow = useMediaQuery("max-md");
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
 
   const capableEnvironments = environments.filter(
@@ -212,11 +230,54 @@ export function IssuesPage() {
   const hiddenProjects = issueProjectKeys(search.hideProjects);
 
   const debouncedQuery = useDebouncedValue(search.q ?? "", 300);
+  const fogbugzIds = capableEnvironments
+    .filter((env) => env.serverConfig?.environment.capabilities.fogbugzIssues)
+    .map((env) => env.environmentId);
+  const statuses = useAtomValue(fogbugzStatuses(environmentIdsKey(fogbugzIds)));
+  const fogbugzSources = statuses.flatMap((result, index) => {
+    const status = AsyncResult.getOrElse(result, () => null);
+    if (!status?.connection || !status.projects.length) return [];
+    const environmentId = fogbugzIds[index]!;
+    const host = "fogbugz:" + status.connection.baseUrl;
+    const projectIds = status.projects
+      .map((link) => link.projectId)
+      .filter((id) => !hiddenProjects.has(pullRequestProjectKey({ environmentId, id })));
+    const input: typeof FogBugzCasesInput.Type = {
+      query: debouncedQuery,
+      state: search.status,
+      assignedToMe: search.who === "assigned",
+      issueFilters: {
+        involvement: search.who,
+        sort: search.order ?? "updated",
+        labels: search.label,
+        assignee: search.assignee,
+        excludeProjectIds: search.hideProjects
+          ?.filter(([env]) => env === environmentId)
+          .map(([, id]) => id),
+      },
+    };
+    return [
+      {
+        environmentId,
+        host,
+        projectIds,
+        input,
+        connection: status.connection,
+        count: status.projects.length,
+      },
+    ];
+  });
+  const selectedHosts = search.hosts;
+  const visibleFogBugz = fogbugzSources.filter(
+    (source) => source.projectIds.length && (!selectedHosts || selectedHosts.includes(source.host)),
+  );
   const listInput: IssueListInput = {
     state: search.status,
     involvement: search.who,
     limit: PAGE_SIZE,
-    ...(search.host ? { host: search.host } : {}),
+    ...(selectedHosts
+      ? { hosts: selectedHosts, ...(selectedHosts.length === 1 ? { host: selectedHosts[0] } : {}) }
+      : {}),
     ...(debouncedQuery ? { query: debouncedQuery } : {}),
     ...(search.label?.length ? { labels: search.label } : {}),
     ...(search.assignee ? { assignee: search.assignee } : {}),
@@ -234,10 +295,17 @@ export function IssuesPage() {
         listInput,
       );
   const list = useIssueList(targets);
+  const refreshFogBugz = () => {
+    for (const environmentId of fogbugzIds)
+      appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId, input: {} }));
+    for (const { environmentId, input } of visibleFogBugz)
+      appAtomRegistry.refresh(fogbugzEnvironment.cases({ environmentId, input }));
+  };
   // Refreshing a list still loading would cancel it and start over, losing the scopes already read.
   useLiveRefresh(
     () => {
       if (!list.isPending) list.reload();
+      refreshFogBugz();
     },
     { key: JSON.stringify(targets) },
   );
@@ -278,11 +346,11 @@ export function IssuesPage() {
 
   // Rows grouped per tracker account, so a tracker that cannot be read says so where its rows
   // would be, and each tracker's rows carry on from their own cursors.
-  // The server names every tracker so the menu can switch hosts, but reads only the chosen one.
-  const chosenHost = search.host?.toLowerCase();
+  // Keep all reported trackers in the menu while limiting rows to the selected hosts.
+  const chosenHosts = selectedHosts && new Set(selectedHosts.map((host) => host.toLowerCase()));
   // A server older than `excludeProjectIds` still answers for hidden projects.
   const shown =
-    chosenHost || hiddenProjects.size > 0
+    chosenHosts || hiddenProjects.size > 0
       ? new Map(
           [...held].map(([environmentId, page]) => [
             environmentId,
@@ -308,9 +376,9 @@ export function IssuesPage() {
                       pullRequestProjectKey({ environmentId, id: scope.projectId }),
                     ),
                 ),
-                trackers: chosenHost
-                  ? page.answer.trackers.filter(
-                      (tracker) => tracker.host.toLowerCase() === chosenHost,
+                trackers: chosenHosts
+                  ? page.answer.trackers.filter((tracker) =>
+                      chosenHosts.has(tracker.host.toLowerCase()),
                     )
                   : page.answer.trackers,
               },
@@ -319,14 +387,33 @@ export function IssuesPage() {
         )
       : held;
   const groups = groupIssues(shown, debouncedQuery, projects, search.order ?? "updated");
-  const filterScopes = issueFilterScopes(
-    shown,
-    projects.filter((project) => !hiddenProjects.has(pullRequestProjectKey(project))),
-  );
-
+  const filterScopes = [
+    ...issueFilterScopes(
+      shown,
+      projects.filter((project) => !hiddenProjects.has(pullRequestProjectKey(project))),
+    ),
+    ...visibleFogBugz
+      .filter((source) => source.connection.authenticated)
+      .flatMap((source) =>
+        source.projectIds.map((projectId) => ({
+          environmentId: source.environmentId,
+          input: { projectId, host: source.host, tracker: fogbugzKind, scope: projectId },
+        })),
+      ),
+  ];
   const hostOptions = hostOptionsFor(
-    [...held.values()].flatMap((page) => page.answer.trackers),
-    search.host,
+    [
+      ...[...held.values()].flatMap((page) => page.answer.trackers),
+      ...fogbugzSources.map((source) => ({
+        host: source.host,
+        tracker: fogbugzKind,
+        projectCount: source.count,
+        configured: source.connection.authenticated,
+        capabilities: null,
+        detail: null,
+      })),
+    ],
+    selectedHosts,
     resolve,
   );
 
@@ -336,7 +423,7 @@ export function IssuesPage() {
       who: merged.who ?? search.who,
       status: merged.status ?? search.status,
       ...(merged.hideProjects?.length ? { hideProjects: merged.hideProjects } : {}),
-      ...(merged.host ? { host: merged.host } : {}),
+      ...(merged.hosts ? { hosts: merged.hosts } : {}),
       q: merged.q || undefined,
       ...(merged.label?.length ? { label: merged.label } : {}),
       ...(merged.assignee ? { assignee: merged.assignee } : {}),
@@ -536,7 +623,13 @@ export function IssuesPage() {
         </Button>
       </EmptyContent>
     </Empty>
-  ) : groups.length === 0 ? (
+  ) : groups.length === 0 && !visibleFogBugz.length && selectedHosts?.length === 0 ? (
+    <p className="p-3 text-sm text-muted-foreground">
+      <T>Select a tracker to show issues.</T>
+    </p>
+  ) : groups.length === 0 &&
+    !visibleFogBugz.length &&
+    statuses.every((result) => !result.waiting && result._tag !== "Failure") ? (
     <Empty>
       <EmptyMedia variant="icon">
         <IssueGlyph.issue />
@@ -664,7 +757,13 @@ export function IssuesPage() {
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="relative flex min-h-0 flex-1">
-        <div className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
+        <div
+          className={
+            narrow && rightPanelState.isOpen && renderedSurface
+              ? "hidden"
+              : "@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background"
+          }
+        >
           <WorkspacePageHeader
             electron={isElectron}
             reserveNativeControls={!rightPanelState.isOpen}
@@ -754,7 +853,7 @@ export function IssuesPage() {
                       who: view.who,
                       status: view.status,
                       hideProjects: view.hideProjects,
-                      host: view.host,
+                      hosts: view.hosts,
                       q: view.q,
                       label: view.label,
                       assignee: view.assignee,
@@ -765,22 +864,68 @@ export function IssuesPage() {
                 {hostOptions.length > 1 ? (
                   <FilterMenu
                     label={gt("Filter by tracker")}
-                    value={search.host ?? ""}
+                    value={selectedHosts}
                     options={hostOptions}
-                    onChange={(host) => updateSearch({ host: host || undefined })}
+                    onChange={(hosts) => updateSearch({ hosts })}
                   />
                 ) : null}
                 <Button
                   size="icon"
                   variant="outline"
                   aria-label={gt("Refresh issues")}
-                  onClick={list.refresh}
+                  onClick={() => {
+                    list.refresh();
+                    refreshFogBugz();
+                  }}
                   disabled={list.isPending}
                 >
                   <RefreshIcon size="md" refreshing={list.isPending} />
                 </Button>
               </div>
+              {statuses.map(
+                (status, index) =>
+                  status._tag === "Failure" && (
+                    <p key={fogbugzIds[index]} role="alert" className="text-sm text-destructive">
+                      {fogbugzPresentation.providerName} ·{" "}
+                      {environmentLabels.get(fogbugzIds[index]!)}:{" "}
+                      {formatEnvironmentQueryError(status.cause)}
+                    </p>
+                  ),
+              )}
               {listBody}
+              {visibleFogBugz.map((source) => (
+                <section key={source.environmentId} className="min-w-0">
+                  <h2 className="flex items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground">
+                    <fogbugzPresentation.Icon aria-hidden className="size-3.5" />
+                    {fogbugzPresentation.providerName} · {new URL(source.connection.baseUrl).host}
+                    {fogbugzSources.length > 1 &&
+                      ` · ${environmentLabels.get(source.environmentId)}`}
+                  </h2>
+                  <FogBugzCases
+                    environmentId={source.environmentId}
+                    issueView={{
+                      input: source.input,
+                      selectedCaseId:
+                        renderedSurface?.kind === "issue" &&
+                        renderedSurface.tracker === "fogbugz" &&
+                        renderedSurface.host === source.host &&
+                        renderedSurface.environmentId === source.environmentId
+                          ? Number(renderedSurface.key)
+                          : null,
+                      onOpen: (item, projectId) =>
+                        selectEntry({
+                          environmentId: source.environmentId,
+                          projectId,
+                          tracker: fogbugzKind,
+                          scope: String(item.projectId),
+                          host: source.host,
+                          key: String(item.id),
+                          url: new URL(`default.asp?${item.id}`, source.connection.baseUrl).href,
+                        }),
+                    }}
+                  />
+                </section>
+              ))}
             </WorkspacePageContainer>
           </div>
         </div>
@@ -791,6 +936,19 @@ export function IssuesPage() {
         rightPanelRef !== null ? (
           <RightPanelTabs
             mode="inline"
+            maximized={narrow}
+            layoutControls={
+              narrow && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={gt("Back to issue list")}
+                  onClick={toggleRightPanel}
+                >
+                  <ArrowLeftIcon aria-hidden="true" />
+                </Button>
+              )
+            }
             open={rightPanelState.isOpen}
             keybindings={keybindings}
             getShortcutContext={getShortcutContext}
@@ -846,7 +1004,15 @@ export function IssuesPage() {
             deviceAvailable={false}
           >
             <PullRequestMarkdownPanelContext value={rightPanelRef}>
-              {renderedSurface.kind === "issue" ? (
+              {renderedSurface.kind === "issue" && renderedSurface.tracker === "fogbugz" ? (
+                <FogBugzIssueDetail
+                  key={`${panelEnvironmentId}:${renderedSurface.id}`}
+                  environmentId={panelEnvironmentId}
+                  projectId={renderedSurface.projectId as ProjectId}
+                  caseId={Number(renderedSurface.key)}
+                  host={renderedSurface.host}
+                />
+              ) : renderedSurface.kind === "issue" ? (
                 <IssueDetailPanel
                   key={`${panelEnvironmentId}:${renderedSurface.id}`}
                   environmentId={panelEnvironmentId}
@@ -899,40 +1065,62 @@ export function IssuesPage() {
   );
 }
 
-function FilterMenu<Value extends string>({
+function FilterMenu({
   label,
   value,
   options,
   onChange,
 }: {
   label: string;
-  value: Value;
-  options: ReadonlyArray<PullRequestFilterOption<Value>>;
-  onChange: (value: Value) => void;
+  value: ReadonlyArray<string> | undefined;
+  options: ReadonlyArray<PullRequestFilterOption<string>>;
+  onChange: (value: ReadonlyArray<string> | undefined) => void;
 }) {
-  const current = options.find((option) => option.value === value) ?? options[0];
-  if (!current) return null;
+  const gt = useGT();
+  const [all, ...trackers] = options;
+  if (!all) return null;
+  const available = trackers.filter((option) => !option.unavailable).map((option) => option.value);
+  const selected = new Set(value ?? available);
+  const current = value?.length === 1 ? trackers.find((option) => option.value === value[0]) : all;
+  const summary =
+    value === undefined || value.length === 1
+      ? current?.label
+      : gt("{count, plural, one {{count} tracker} other {{count} trackers}}", {
+          count: value.length,
+        });
   return (
     <Menu>
-      <MenuTrigger aria-label={`${label}: ${current.label}`} render={<Button variant="outline" />}>
-        <PullRequestFilterOptionIcon option={current} />
-        <span className="truncate">{current.label}</span>
+      <MenuTrigger aria-label={`${label}: ${summary}`} render={<Button variant="outline" />}>
+        {current && <PullRequestFilterOptionIcon option={current} />}
+        <span className="truncate">{summary}</span>
       </MenuTrigger>
       <MenuPopup align="start">
-        <MenuRadioGroup value={value} onValueChange={(next) => onChange(next as Value)}>
-          {options.map((option) => (
-            <MenuRadioItem
-              key={option.value}
-              value={option.value}
-              disabled={option.unavailable !== undefined}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <PullRequestFilterOptionIcon option={option} />
-                <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              </span>
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
+        <MenuCheckboxItem checked={value === undefined} onCheckedChange={() => onChange(undefined)}>
+          {all.label}
+        </MenuCheckboxItem>
+        {trackers.map((option) => (
+          <MenuCheckboxItem
+            key={option.value}
+            closeOnClick={false}
+            checked={selected.has(option.value)}
+            disabled={!!option.unavailable && !selected.has(option.value)}
+            onCheckedChange={(checked) => {
+              const next = new Set(selected);
+              if (checked) next.add(option.value);
+              else next.delete(option.value);
+              onChange(
+                next.size === available.length && available.every((host) => next.has(host))
+                  ? undefined
+                  : [...next].sort(),
+              );
+            }}
+          >
+            <span className="flex items-center gap-2">
+              <PullRequestFilterOptionIcon option={option} />
+              {option.label}
+            </span>
+          </MenuCheckboxItem>
+        ))}
       </MenuPopup>
     </Menu>
   );

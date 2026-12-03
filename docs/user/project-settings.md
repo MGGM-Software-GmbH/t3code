@@ -12,6 +12,10 @@ For a directly linked FogBugz project, optionally choose a **FogBugz area**. **A
 
 Open **Fogbugz Cases** from the sidebar menu or command palette to see open cases assigned to that account in linked projects. Search, filter, or refresh the list. The **+** menu processes a case in a new linked thread. When several T3 projects match, choose the destination project first. Existing threads appear as direct links.
 
+The **Issues** page includes mapped FogBugz cases alongside the other trackers. Select any combination of trackers in **Filter by tracker**, or choose **All**. Click a case title to open its details and history in a tab beside the list. You can keep several cases open and switch between them.
+
+The issue filters use the FogBugz open/closed state, assignee, opening user, case labels and linked projects or areas. **Mentioning me** uses personal FogBugz case notifications. Search accepts text and case numbers such as `#42`. Sorting uses the opening date or the last edit date.
+
 In an existing thread, choose **Link FogBugz case** in thread details and enter the number of any case your connected account can read. This works across projects and areas, including when the T3 project has no FogBugz mapping. Use **Unlink FogBugz case** in the same panel to remove the association.
 
 You can also ask the agent to link the current thread to a FogBugz case by number. Each thread has one FogBugz case link. Linking another case replaces that link and leaves both cases unchanged.
@@ -26,7 +30,7 @@ If the FogBugz project has file storage disabled or your account cannot access i
 
 When case file storage is available, linked threads store planning artifacts, including INITIAL.md, PRP.md and prototypes, in the case checkout. Instructions that name the project's `docs/prp/` directory are redirected there. T3 gives the agent the checkout path and the server's file-size limits before each turn. The agent creates local checkpoint commits; T3 uploads those commits to the case repository after the turn. T3 checks for remote changes when opening the checkout and before a turn, and applies fast-forwards or conflict-free merges. Uncommitted changes and conflicts are preserved and reported for your decision. Synchronization does not change files while the agent is running.
 
-In either list, **Add to Context** adds a case reference to the composer without starting an agent run. **Create PRP** starts planning; **Implement** starts implementation. The side panel uses the current thread, including a new thread before its first message. These actions pass the case number and instructions to read it through the FogBugz MCP, rather than copying the case history into the prompt. The agent needs access to that MCP.
+In the case lists, **Add to Context** adds a case reference to the composer without starting an agent run. **Create PRP** starts planning; **Implement** starts implementation. The side panel uses the current thread, including a new thread before its first message. These actions pass the case number and instructions to read it through the FogBugz MCP, rather than copying the case history into the prompt. The agent needs access to that MCP.
 
 Cases show category, status, priority, assignee and your latest notification time, or the last update when there is no notification. The list sorts by that displayed date, then by the last case update.
 
@@ -38,7 +42,7 @@ Configure **Auto-Settle on**, **Auto-Unsettle On reactivate**, and **Auto-Analyz
 
 For a later assignment, the analysis focuses on what you are expected to contribute now. It uses the assignment event and discussion to identify the requested review, decision, clarification, investigation, test, or implementation task, distinguishes explicit requests from inferred expectations, and flags missing information. New cases retain the initial requirements analysis.
 
-Click a case number to open it in a new browser tab using your existing FogBugz browser session. This link does not pass an API token.
+In the dedicated case lists, click a case number to open it in a new browser tab using your existing FogBugz browser session. In an **Issues** detail tab, the project name and case number above the title provide the same link. This link does not pass an API token.
 
 Creating a linked thread from the case list opens the case in the Browser panel using the selected browser profile. Switching between existing threads preserves your panel selection, including a closed panel. Use **Open FogBugz case** in thread details to open it again. T3 exchanges the stored API token for a browser session without another password prompt. This requires the MGGM FogBugz browser-session API. Changing the base URL for the same account preserves its sign-in and existing links. Changing the account or disconnecting removes the affected links while preserving T3 threads and FogBugz cases. FogBugz comment editing is not included.
 

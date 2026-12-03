@@ -55,6 +55,7 @@ import {
   MessagesSquare,
   Plus,
   TerminalSquare,
+  TicketIcon,
   Volume2Icon,
   VolumeOffIcon,
 } from "lucide-react";
@@ -758,7 +759,11 @@ function SurfaceIcon({
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
     case "issue":
-      return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
+      return surface.tracker === "fogbugz" ? (
+        <TicketIcon className="size-3 shrink-0" />
+      ) : (
+        <IssueSurfaceIcon surface={surface} environmentId={environmentId} />
+      );
     case "fogbugz-cases":
       return <Hash className="size-3 shrink-0" />;
     case "fogbugz-case-git":

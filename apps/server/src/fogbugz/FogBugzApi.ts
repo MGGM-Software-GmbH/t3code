@@ -302,7 +302,7 @@ export class FogBugzApi {
           q: abfrage,
           max: "201",
           includeReadNotifications: "1",
-          cols: "ixBug,sTitle,ixProject,ixArea,sProject,sStatus,fOpen,ixPersonAssignedTo,sPersonAssignedTo,ixPriority,sPriority,ixCategory,sCategory,dtCaseNotified,dtLastUpdated",
+          cols: "ixBug,sTitle,ixProject,ixArea,sProject,sStatus,fOpen,ixPersonAssignedTo,sPersonAssignedTo,ixPriority,sPriority,ixCategory,sCategory,dtOpened,dtCaseNotified,dtLastUpdated",
         }),
       ),
     );
@@ -330,12 +330,42 @@ export class FogBugzApi {
         categoryIconType: Number(
           value(childCategory(categories, value(item, "ixCategory")), "nIconType"),
         ),
+        openedAt: timestamp(item.children.find((node) => node.name === "dtOpened")?.text ?? ""),
         notifiedAt: timestamp(
           item.children.find((node) => node.name === "dtCaseNotified")?.text ?? "",
         ),
         updatedAt: timestamp(value(item, "dtLastUpdated")),
       }),
     );
+  }
+
+  async issueLabels(token: string, projectId: number) {
+    const labels = child(
+      await this.request({ cmd: "listLabels", token, ixProject: String(projectId) }),
+      "labels",
+    );
+    return labels.children
+      .filter((node) => node.name === "label")
+      .map(({ attributes }) => {
+        if (!attributes.name) throw new FogBugzError({ code: "response" });
+        return {
+          name: attributes.name,
+          description: attributes.description || null,
+          color: attributes.color || null,
+        };
+      });
+  }
+
+  async issueAssignees(token: string) {
+    const people = child(await this.request({ cmd: "listPeople", token }), "people");
+    return people.children
+      .filter((node) => node.name === "person")
+      .map((person) => ({
+        login: value(person, "sFullName"),
+        name: null,
+        id: String(id(value(person, "ixPerson"))),
+        avatarUrl: null,
+      }));
   }
 
   async caseEvents(token: string, caseId: number) {
@@ -357,12 +387,18 @@ export class FogBugzApi {
     if (!item) throw new FogBugzError({ code: "access" });
     return child(item, "events")
       .children.filter((node) => node.name === "event")
-      .map((event) => ({
-        id: id(value(event, "ixBugEvent")),
-        author: value(event, "sPerson"),
-        createdAt: timestamp(value(event, "dt")),
-        text: value(event, "s"),
-      }));
+      .map((event) => {
+        const verb = event.children.find((field) => field.name === "sVerb")?.text;
+        const changes = event.children.find((field) => field.name === "sChanges")?.text;
+        return {
+          id: id(value(event, "ixBugEvent")),
+          author: value(event, "sPerson"),
+          createdAt: timestamp(value(event, "dt")),
+          text: value(event, "s"),
+          ...(verb ? { verb } : {}),
+          ...(changes ? { changes } : {}),
+        };
+      });
   }
 
   async caseStates(token: string, query: string) {

@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { CommandId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { IssueInvolvement, IssueListSort, IssueListInput } from "./issue.ts";
 
 export const FogBugzId = Schema.Int.check(Schema.isGreaterThan(0));
 export const FogBugzProjectGroup = Schema.Struct({ id: FogBugzId, name: Schema.String });
@@ -51,6 +52,7 @@ export const FogBugzCase = Schema.Struct({
   categoryId: Schema.Int,
   categoryName: Schema.String,
   categoryIconType: Schema.Int,
+  openedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   notifiedAt: Schema.NullOr(Schema.String),
   updatedAt: Schema.NullOr(Schema.String),
 });
@@ -60,6 +62,8 @@ export const FogBugzCaseEvent = Schema.Struct({
   author: Schema.String,
   createdAt: Schema.NullOr(Schema.String),
   text: Schema.String,
+  verb: Schema.optionalKey(Schema.String),
+  changes: Schema.optionalKey(Schema.String),
 });
 export const FogBugzCaseContext = Schema.Struct({
   case: FogBugzCase,
@@ -144,6 +148,15 @@ export const FogBugzCasesInput = Schema.Struct({
   query: Schema.String.check(Schema.isMaxLength(200)),
   state: Schema.Literals(["open", "closed", "all"]),
   assignedToMe: Schema.Boolean,
+  issueFilters: Schema.optionalKey(
+    Schema.Struct({
+      involvement: IssueInvolvement,
+      sort: IssueListSort,
+      labels: IssueListInput.fields.labels,
+      assignee: IssueListInput.fields.assignee,
+      excludeProjectIds: IssueListInput.fields.excludeProjectIds,
+    }),
+  ),
   projectId: Schema.optionalKey(ProjectId),
 });
 export const FogBugzLinkThreadInput = Schema.Struct({

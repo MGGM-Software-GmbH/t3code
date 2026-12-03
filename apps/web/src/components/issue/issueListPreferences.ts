@@ -20,6 +20,7 @@ export interface IssueListPreferences {
   /** Projects left out of the list, so a project added later shows. */
   readonly hideProjects?: ReadonlyArray<readonly [EnvironmentId, ProjectId]> | undefined;
   readonly host?: string | undefined;
+  readonly hosts?: ReadonlyArray<string> | undefined;
   readonly q?: string | undefined;
   /** `label`, `assignee` and `order` for the same reason: the pull-request page has `labels` and `sort`. */
   readonly label?: ReadonlyArray<string> | undefined;
@@ -44,6 +45,7 @@ export const IssueListPreferencesSchema = Schema.Struct({
     ),
   ),
   host: Schema.optional(BoundedPreference),
+  hosts: Schema.optional(Schema.Array(BoundedPreference)),
   q: Schema.optional(BoundedPreference),
   label: Schema.optional(Schema.Array(BoundedPreference).check(Schema.isMaxLength(20))),
   assignee: Schema.optional(BoundedPreference),
@@ -58,23 +60,18 @@ function storage(): PreferenceStorage | undefined {
 }
 
 /** Only list controls are remembered. The selected issue remains a URL and right-panel concern. */
-export function issueListPreferences(search: {
-  readonly who: IssueInvolvement;
-  readonly status: IssueListState;
-  readonly hideProjects?: ReadonlyArray<readonly [EnvironmentId, ProjectId]> | undefined;
-  readonly host?: string | undefined;
-  readonly q?: string | undefined;
-  readonly label?: ReadonlyArray<string> | undefined;
-  readonly assignee?: string | undefined;
-  readonly order?: "created" | undefined;
-}): IssueListPreferences {
+export function issueListPreferences(search: IssueListPreferences): IssueListPreferences {
   return {
     who: search.who,
     status: search.status,
     ...(search.hideProjects?.length
       ? { hideProjects: search.hideProjects.slice(0, ISSUE_LIST_MAX_EXCLUDED_PROJECTS) }
       : {}),
-    ...(search.host ? { host: search.host } : {}),
+    ...(search.hosts !== undefined
+      ? { hosts: [...new Set(search.hosts)].sort() }
+      : search.host
+        ? { hosts: [search.host] }
+        : {}),
     ...(search.q ? { q: search.q } : {}),
     ...(search.label?.length ? { label: search.label } : {}),
     ...(search.assignee ? { assignee: search.assignee } : {}),

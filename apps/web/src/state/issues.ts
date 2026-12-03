@@ -12,6 +12,7 @@ import type { EnvironmentId, IssueState, ThreadIssueLink } from "@t3tools/contra
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { fogbugzEnvironment } from "./fogbugz";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useServerConfigs } from "./entities";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "./query";
@@ -97,8 +98,14 @@ export function refreshIssueLists(environmentId: EnvironmentId) {
   mergedIssueLists.refreshEnvironment(appAtomRegistry, environmentId);
 }
 
-const mergedIssueCandidates = createMergedIssueCandidatesAtoms(
-  issueEnvironment.candidates,
+const mergedIssueCandidates = createMergedIssueCandidatesAtoms<unknown>(
+  (target) =>
+    target.input.tracker === "fogbugz"
+      ? fogbugzEnvironment.issueCandidates({
+          environmentId: target.environmentId,
+          input: { projectId: target.input.projectId },
+        })
+      : issueEnvironment.candidates(target),
   formatEnvironmentQueryError,
 );
 
