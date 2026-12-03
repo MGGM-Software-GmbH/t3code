@@ -334,6 +334,7 @@ function SidebarProviderStack(props: {
 
 function SidebarThreadTooltip({
   thread,
+  title,
   project,
   projectDisplayName,
   environmentLabel,
@@ -348,6 +349,7 @@ function SidebarThreadTooltip({
   terminalProcessCount,
 }: {
   thread: SidebarThreadSummary;
+  title: string;
   project: ProjectFaviconProject | null;
   projectDisplayName: string | null;
   environmentLabel: string | null;
@@ -375,7 +377,7 @@ function SidebarThreadTooltip({
   return (
     <>
       <ThreadHoverCard
-        title={thread.title}
+        title={title}
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -795,6 +797,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   );
   const fogbugzCase = fogbugzCases.data?.find((item) => item.threadId === thread.id)?.case;
   const fogbugzMeta = fogbugzCase ? <FogBugzThreadMetadata item={fogbugzCase} /> : null;
+  const displayTitle = fogbugzCase?.title ?? thread.title;
   const activityTimestamp = useThreadTimeTimestamp(thread);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
@@ -816,7 +819,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       releaseLease?.();
     };
   };
-  const isRegeneratingTitle = thread.titleRegeneration != null;
+  const isRegeneratingTitle = !fogbugzCase && thread.titleRegeneration != null;
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const isSelected = useThreadSelectionStore((state) => state.selectedThreadKeys.has(threadKey));
@@ -971,6 +974,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const detailsTooltip = (
     <SidebarThreadTooltip
       thread={checkoutThread}
+      title={displayTitle}
       project={props.project}
       projectDisplayName={props.projectDisplayName}
       environmentLabel={props.environmentLabel}
@@ -1165,7 +1169,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: displayTitle,
     statusLabel: pendingSync ? gt("Pending") : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
@@ -1206,11 +1210,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       : "text-secondary-label/70",
               ),
       )}
-      dir={textDirection(thread.title)}
+      dir={textDirection(displayTitle)}
     >
-      {thread.title}
+      {displayTitle}
       {isRegeneratingTitle ? (
-        <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+        <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
       ) : null}
     </span>
   );
@@ -1413,7 +1417,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
 
   const inProjectGroup = variant === "project-card";
   if (variant !== "card" && !inProjectGroup) {
-    const multiline = variant === "folder-multiline" || fogbugzCase !== undefined;
+    const multiline = variant === "folder-multiline";
     const inFolder = variant === "folder" || variant === "folder-multiline";
     return (
       <li
@@ -1625,12 +1629,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {fogbugzCase ? (
+          {multiline && fogbugzCase ? (
             <span className="mt-0.5 truncate text-xs text-secondary-label">
               {fogbugzCase.projectName}
             </span>
           ) : null}
-          {fogbugzMeta}
+          {multiline ? fogbugzMeta : null}
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
       </li>
@@ -1926,8 +1930,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     fogbugzEnvironment.threadCases({ environmentId: thread.environmentId, input: {} }),
   );
   const fogbugzCase = fogbugzCases.data?.find((item) => item.threadId === thread.id)?.case;
+  const displayTitle = fogbugzCase?.title ?? thread.title;
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: displayTitle,
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
@@ -1940,7 +1945,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const { leaseLiveStatus, rowRef: leaseRowRef } = useSidebarRowSubscriptionLease(
     props.isHighlighted || props.isRouteActive,
   );
-  const isRegeneratingTitle = thread.titleRegeneration != null;
+  const isRegeneratingTitle = !fogbugzCase && thread.titleRegeneration != null;
   const rowRef = (row: HTMLElement | null) => {
     setDragNodeRef(row);
     return leaseRowRef(row);
@@ -2007,6 +2012,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         card={
           <SidebarThreadTooltip
             thread={checkoutThread}
+            title={displayTitle}
             project={props.project}
             projectDisplayName={props.projectDisplayName}
             environmentLabel={props.environmentLabel}
@@ -2079,6 +2085,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           <span className="flex min-w-0 items-center gap-2.5">
             <span
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
+              dir={textDirection(displayTitle)}
               className={cn(
                 "min-w-0 flex-1 truncate",
                 props.isSettled ? "font-normal" : "font-medium",
@@ -2089,9 +2096,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                     : "text-foreground",
               )}
             >
-              {thread.title}
+              {displayTitle}
               {isRegeneratingTitle ? (
-                <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+                <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
               ) : null}
             </span>
             <span id={`${props.resultId}-pr`} className="contents">
@@ -2106,7 +2113,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               <RelativeTimeLabel timestamp={activityTimestamp} />
             </span>
           </span>
-          {fogbugzCase ? (
+          {fogbugzCase && !props.isSettled ? (
             <>
               <span className="truncate text-xs text-secondary-label">
                 {fogbugzCase.projectName}

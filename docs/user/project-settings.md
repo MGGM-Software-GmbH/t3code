@@ -30,7 +30,7 @@ In either list, **Add to Context** adds a case reference to the composer without
 
 Cases show category, status, priority, assignee and your latest notification time, or the last update when there is no notification. The list sorts by that displayed date, then by the last case update.
 
-Linked threads show the case number immediately after the category icon in the thread list. The row also shows the FogBugz project name, priority, and status.
+The sidebar shows a linked thread under its FogBugz case title, with the case number immediately after the category icon. Detailed rows include the FogBugz project, priority, and status. Compact rows, including those under **Settled**, keep the case number and title on one line.
 
 Configure **Auto-Settle on**, **Auto-Unsettle On reactivate**, and **Auto-Analyze New Cases** in **Settings > MGGM**, or override them for a project in **Settings > Projects**. All three start disabled. The server checks linked projects every 30 seconds, even when the client is closed. Settling waits for active agent work to finish; reactivation shows the thread again without starting a turn.
 

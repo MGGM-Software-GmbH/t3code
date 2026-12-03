@@ -437,9 +437,13 @@ export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors
     return (standardDarkThemeColors ??= decodeThemeColors({
       ...T3_CODE_DARK_THEME_COLORS,
       canvas: "#000000",
+      sidebarRowActive: "#34363a",
     }));
   }
-  return (standardLightThemeColors ??= decodeThemeColors(T3_CODE_LIGHT_THEME_COLORS));
+  return (standardLightThemeColors ??= decodeThemeColors({
+    ...T3_CODE_LIGHT_THEME_COLORS,
+    sidebarRowActive: "#dedfe2",
+  }));
 }
 
 // index.css paints the light bubble a step darker than the shared palette mobile uses.

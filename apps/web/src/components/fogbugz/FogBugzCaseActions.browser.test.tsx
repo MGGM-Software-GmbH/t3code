@@ -146,7 +146,7 @@ it("shows case metadata and acknowledges reactivated threads on wide and narrow 
   };
   const item: FogBugzCase = {
     id: 12345,
-    title: "Analyze notification handling",
+    title: "Missing notifications after reopening a case",
     projectId: 12,
     projectName: "OPS MGGM",
     status: "1 ToDo",
@@ -172,8 +172,16 @@ it("shows case metadata and acknowledges reactivated threads on wide and narrow 
     },
   };
   const visits: { threadId: ThreadId; visitedAt: string }[] = [];
-  using _environment = installFakeEnvironment([thread, reactivatedThread], {
-    [WS_METHODS.fogbugzThreadCases]: () => Effect.succeed([{ threadId: thread.id, case: item }]),
+  const lifecycle = { settledAt: reactivatedAt, settledOverride: "settled" as const };
+  const linked = { ...threadWithHistory("settled-case", 1), lifecycle };
+  const ordinary = { ...threadWithHistory("settled-thread", 1), lifecycle };
+  const settledCase = { ...item, id: 12346, title: "Incorrect delivery date" };
+  using _environment = installFakeEnvironment([thread, reactivatedThread, linked, ordinary], {
+    [WS_METHODS.fogbugzThreadCases]: () =>
+      Effect.succeed([
+        { threadId: thread.id, case: item },
+        { threadId: linked.id, case: settledCase },
+      ]),
     [WS_METHODS.fogbugzThread]: () => Effect.succeed(null),
     [WS_METHODS.fogbugzStatus]: () => Effect.succeed({ connection: null, projects: [] }),
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (input: {
@@ -218,6 +226,19 @@ it("shows case metadata and acknowledges reactivated threads on wide and narrow 
   await expect.element(screen.getByText("ToDo", { exact: true })).toBeVisible();
   await expect.element(screen.getByLabelText("Bug", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("# 12345", { exact: true })).toBeVisible();
+  const activeRow = screen.getByRole("button", { name: new RegExp(item.title) });
+  await expect.element(activeRow.getByText(item.title, { exact: true })).toBeVisible();
+  const settledShelf = screen.getByTestId("sidebar-settled-shelf-toggle");
+  if (settledShelf.element().getAttribute("aria-expanded") === "false") {
+    await userEvent.click(settledShelf);
+  }
+  const caseRow = screen.getByRole("button", { name: new RegExp(settledCase.title) });
+  const ordinaryRow = screen.getByRole("button", { name: new RegExp(ordinary.title) });
+  await expect.element(caseRow.getByText("# 12346", { exact: true })).toBeVisible();
+  await expect.element(caseRow.getByText(settledCase.title, { exact: true })).toBeVisible();
+  expect(caseRow.element().getBoundingClientRect().height).toBe(
+    ordinaryRow.element().getBoundingClientRect().height,
+  );
   await userEvent.click(screen.getByTestId("sidebar-idle-projects-shelf-toggle"));
   await userEvent.click(screen.getByTestId("sidebar-idle-project-toggle"));
   await expect.element(screen.getByText("Reactivated", { exact: true })).toBeVisible();

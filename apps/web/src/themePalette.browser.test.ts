@@ -22,7 +22,7 @@ function paintedChannels(variable: string, canvas: readonly number[] = [0, 0, 0]
 }
 
 describe("standard painted theme colors", () => {
-  it("match the chip surfaces index.css paints", () => {
+  it("match the chip and active sidebar surfaces index.css paints", () => {
     const root = document.documentElement;
     try {
       for (const appearance of ["light", "dark"] as const) {
@@ -34,6 +34,7 @@ describe("standard painted theme colors", () => {
           ["--card", "surface"],
           ["--surface-raised", "surfaceRaised"],
           ["--message-surface", "messageSurface"],
+          ["--sidebar-row-active", "sidebarRowActive"],
         ] as const) {
           const expected = toRgb(colors[role])!;
           const painted = paintedChannels(variable, canvas);
