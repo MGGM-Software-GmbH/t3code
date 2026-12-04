@@ -521,6 +521,9 @@ export class FogBugzApi {
       .children.filter((node) => node.name === "event")
       .map((event) => {
         const verb = event.children.find((field) => field.name === "sVerb")?.text;
+        const evtDescription = event.children.find(
+          (field) => field.name === "evtDescription",
+        )?.text;
         const changes = event.children.find((field) => field.name === "sChanges")?.text;
         return {
           id: id(value(event, "ixBugEvent")),
@@ -528,6 +531,7 @@ export class FogBugzApi {
           createdAt: timestamp(value(event, "dt")),
           text: value(event, "s"),
           ...(verb ? { verb } : {}),
+          ...(evtDescription ? { evtDescription } : {}),
           ...(changes ? { changes } : {}),
         };
       });

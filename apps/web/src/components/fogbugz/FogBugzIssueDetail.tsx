@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { ChevronDownIcon } from "lucide-react";
+import { decodeHTML } from "entities";
 import type {
   EnvironmentId,
   ProjectId,
@@ -304,24 +305,38 @@ function ConnectedCase({
                 {error}
               </p>
             )}
-            <ol className="mt-4 divide-y divide-border border-y">
+            <ol className="mt-4 space-y-2.5">
               {context.events.map((event) => (
-                <li key={event.id} className="py-3">
-                  <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                    <strong>{event.author}</strong>
-                    {event.verb}
-                    <span className="text-xs text-muted-foreground">
-                      {event.createdAt &&
-                        formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
-                    </span>
+                <li
+                  key={event.id}
+                  className="rounded-sm border border-fogbugz-event-border bg-fogbugz-event-header text-foreground"
+                >
+                  <div className="px-3 py-2">
+                    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                      <strong className="wrap-anywhere text-sm font-semibold">
+                        {event.evtDescription
+                          ? decodeHTML(event.evtDescription)
+                          : [event.verb, event.author].filter(Boolean).join(" · ")}
+                      </strong>
+                      {event.createdAt && (
+                        <time
+                          dateTime={event.createdAt}
+                          className="text-xs text-foreground/75 tabular-nums"
+                        >
+                          {formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
+                        </time>
+                      )}
+                    </div>
+                    {event.changes && (
+                      <p className="mt-1 whitespace-pre-wrap wrap-anywhere text-xs leading-relaxed text-foreground/85">
+                        {event.changes}
+                      </p>
+                    )}
                   </div>
-                  {event.changes && (
-                    <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">
-                      {event.changes}
-                    </p>
-                  )}
                   {event.text && (
-                    <p className="mt-2 whitespace-pre-wrap break-words text-sm">{event.text}</p>
+                    <p className="rounded-b-sm border-t border-dotted border-fogbugz-event-border bg-fogbugz-event-body px-3 py-2.5 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed">
+                      {event.text}
+                    </p>
                   )}
                 </li>
               ))}

@@ -158,9 +158,26 @@ function issueFixture(authenticated = true) {
         url: baseUrl + "default.asp?" + caseId,
         events: [
           {
+            id: 499,
+            author: "Robin Tester",
+            verb: "Opened",
+            evtDescription: "Opened by Robin Tester",
+            createdAt: "2026-10-28T08:00:00Z",
+            text: "Notifications are missing after a project transfer.\n\nThe original project still appears in the delivery report.",
+          },
+          {
+            id: 500,
+            author: "Robin Tester",
+            verb: "Assigned",
+            evtDescription: "Assigned to Research &amp; Support by Robin Tester",
+            createdAt: "2026-10-28T08:15:00Z",
+            changes: "Priority changed from Normal to High.",
+            text: "",
+          },
+          {
             id: 501,
             author: "Alex Developer",
-            verb: "Opened",
+            verb: "Edited",
             createdAt: "2026-10-29T10:00:00Z",
             text: "Case history for #" + caseId,
           },
@@ -298,6 +315,44 @@ it("allows removing an expired FogBugz connection from All and clearing the rema
   await userEvent.click(tracker(/^All$/));
   await expect.element(tracker(/^All$/)).toBeChecked();
   await expect.element(tracker(/FogBugz/i)).toBeChecked();
+});
+
+it("keeps assignment details and field changes together between the two case notes", async () => {
+  const { environment } = issueFixture();
+  using _environment = environment;
+  await using screen = await mountIssues();
+  await userEvent.click(screen.getByRole("button", { name: "#42 Restore project notifications" }));
+  const note = screen.getByText("Case history for #42");
+  await expect.element(note).toBeVisible();
+  const history = note.element().closest("ol")!;
+  const entries = history.querySelectorAll("li");
+  expect(entries).toHaveLength(3);
+  expect(entries[0]?.textContent).toContain("The original project");
+  expect(entries[1]?.textContent).toContain("Assigned to Research & Support by Robin Tester");
+  expect(entries[1]?.textContent).toContain("Priority changed from Normal to High.");
+  expect(entries[1]?.querySelector("time")?.dateTime).toBe("2026-10-28T08:15:00Z");
+  expect(entries[2]?.textContent).toContain("Alex Developer");
+  const root = document.documentElement;
+  using cleanup = new DisposableStack();
+  const wasDark = root.classList.contains("dark");
+  cleanup.defer(() => root.classList.toggle("dark", wasDark));
+  for (const [width, dark] of [
+    [1440, false],
+    [1440, true],
+    [390, true],
+  ] as const) {
+    await page.viewport(width, 900);
+    root.classList.toggle("dark", dark);
+    const entry = entries[0]!;
+    const frame = getComputedStyle(entry);
+    expect(frame.borderTopWidth).toBe("1px");
+    expect(frame.backgroundColor).not.toBe(getComputedStyle(note.element()).backgroundColor);
+    expect(entries[1]!.getBoundingClientRect().top).toBeGreaterThan(
+      entry.getBoundingClientRect().bottom,
+    );
+    expect(history.scrollWidth).toBeLessThanOrEqual(history.clientWidth);
+    await page.screenshot({ path: `.t3/fogbugz-history-${width}-${dark ? "dark" : "light"}.png` });
+  }
 });
 
 it("posts comments and changes workflow and assignment in a native FogBugz tab", async () => {

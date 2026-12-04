@@ -261,6 +261,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-ring: var(--ring);
   --color-input: var(--contrast-input);
   --color-border: var(--contrast-border);
+  /* The native FogBugz history separates compact event headers from note bodies. */
+  --color-fogbugz-event-header: light-dark(#eff1f3, #192430);
+  --color-fogbugz-event-body: light-dark(#fff, #213140);
+  --color-fogbugz-event-border: light-dark(#99a6b2, #52687d);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--contrast-accent-foreground);
   --color-accent: var(--accent);

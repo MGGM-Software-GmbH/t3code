@@ -111,6 +111,7 @@ export const FogBugzCaseEvent = Schema.Struct({
   createdAt: Schema.NullOr(Schema.String),
   text: Schema.String,
   verb: Schema.optionalKey(Schema.String),
+  evtDescription: Schema.optionalKey(Schema.String),
   changes: Schema.optionalKey(Schema.String),
 });
 export const FogBugzCaseContext = Schema.Struct({

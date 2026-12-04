@@ -132,7 +132,7 @@ describe("FogBugz API", () => {
       .fn<typeof globalThis.fetch>()
       .mockResolvedValue(
         new Response(
-          "<response><cases><case><ixBug>42</ixBug><events><event><ixBugEvent>501</ixBugEvent><sPerson>Test &amp; User</sPerson><dt>2026-10-29T08:00:00Z</dt><s><![CDATA[Requirements <with markup>\nSecond line]]></s></event></events></case></cases></response>",
+          "<response><cases><case><ixBug>42</ixBug><events><event><ixBugEvent>501</ixBugEvent><sPerson>Test &amp; User</sPerson><evtDescription><![CDATA[Assigned to Support by Test &amp; User]]></evtDescription><dt>2026-10-29T08:00:00Z</dt><s><![CDATA[Requirements <with markup>\nSecond line]]></s></event></events></case></cases></response>",
         ),
       );
     const api = new FogBugzApi("https://fogbugz.example/", fetch);
@@ -140,6 +140,7 @@ describe("FogBugz API", () => {
       {
         id: 501,
         author: "Test & User",
+        evtDescription: "Assigned to Support by Test &amp; User",
         createdAt: "2026-10-29T08:00:00.000Z",
         text: "Requirements <with markup>\nSecond line",
       },
