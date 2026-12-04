@@ -51,6 +51,9 @@ import {
   FogBugzCaseList,
   FogBugzCaseContext,
   FogBugzCaseContextInput,
+  FogBugzOptionsInput,
+  FogBugzUpdateInput,
+  FogBugzOption,
   FogBugzThreadLink,
   FogBugzThreadCase,
   FogBugzCaseGitCheckout,
@@ -568,6 +571,8 @@ export const WS_METHODS = {
   fogbugzLinkProject: "fogbugz.link-project",
   fogbugzCases: "fogbugz.cases",
   fogbugzIssueCandidates: "fogbugz.issue-candidates",
+  fogbugzCaseOptions: "fogbugz.case-options",
+  fogbugzUpdateCase: "fogbugz.update-case",
   fogbugzCaseContext: "fogbugz.case-context",
   fogbugzThread: "fogbugz.thread",
   fogbugzThreadCases: "fogbugz.thread-cases",
@@ -2669,6 +2674,16 @@ export const WsRpcGroup = RpcGroup.make(
   Rpc.make(WS_METHODS.fogbugzCases, {
     payload: FogBugzCasesInput,
     success: FogBugzCaseList,
+    error: FogBugzError,
+  }),
+  Rpc.make(WS_METHODS.fogbugzCaseOptions, {
+    payload: FogBugzOptionsInput,
+    success: Schema.Array(FogBugzOption),
+    error: FogBugzError,
+  }),
+  Rpc.make(WS_METHODS.fogbugzUpdateCase, {
+    payload: FogBugzUpdateInput,
+    success: Schema.Void,
     error: FogBugzError,
   }),
   Rpc.make(WS_METHODS.fogbugzCaseContext, {

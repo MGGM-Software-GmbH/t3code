@@ -1,4 +1,4 @@
-import { WS_METHODS, type EnvironmentId, type ProjectId } from "@t3tools/contracts";
+import { WS_METHODS, type EnvironmentId, type FogBugzEditTarget } from "@t3tools/contracts";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -24,6 +24,16 @@ export function createFogBugzEnvironmentAtoms<R, E>(
     tag: WS_METHODS.fogbugzCaseContext,
   });
   return {
+    caseOptions: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "fogbugz:case-options",
+      tag: WS_METHODS.fogbugzCaseOptions,
+      refreshTrigger,
+    }),
+    updateCase: createEnvironmentRpcCommand(runtime, {
+      label: "fogbugz:update-case",
+      tag: WS_METHODS.fogbugzUpdateCase,
+      onSuccess,
+    }),
     manageCaseGit: createEnvironmentRpcCommand(runtime, {
       label: "fogbugz:manage-case-git",
       tag: WS_METHODS.fogbugzManageCaseGit,
@@ -52,12 +62,7 @@ export function createFogBugzEnvironmentAtoms<R, E>(
       execute: Effect.fn("FogBugz.issueDetail")(function* ({
         projectId,
         caseId,
-      }: {
-        projectId: ProjectId;
-        caseId: number;
-        connectionId: string;
-        personId: number;
-      }) {
+      }: typeof FogBugzEditTarget.Type) {
         const { target } = yield* EnvironmentSupervisor;
         return yield* caseContext.run(yield* AtomRegistry.AtomRegistry, {
           environmentId: target.environmentId,

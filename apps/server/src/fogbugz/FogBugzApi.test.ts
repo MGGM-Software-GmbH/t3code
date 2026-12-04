@@ -211,6 +211,7 @@ describe("FogBugz API", () => {
         categoryId: 1,
         categoryName: "Bug",
         categoryIconType: 1,
+        openedAt: null,
         notifiedAt: "2026-10-29T08:00:00.000Z",
         updatedAt: null,
       },

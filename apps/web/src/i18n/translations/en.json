@@ -1,4 +1,9 @@
 {
+  "640a0e6d9323b687": "Please wait",
+  "e8280e9009a855ce": "No options available",
+  "04366bd061d7984a": "Close case",
+  "8d842817e650c802": "Assigned to {name}",
+  "ed55acd3d552ce42": "Reopen case",
   "6c6e16b9488f8b91": "Scroll to read all of it.",
   "035aab5e99159bd8": "{count, plural, one {… {hidden} character in the middle is not shown.} other {… {hidden} characters in the middle are not shown.}} The text ends with:",
   "011b1ef726fa9928": "Scroll each part to read all of it.",

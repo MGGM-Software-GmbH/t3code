@@ -1,5 +1,8 @@
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, IssueRef } from "@t3tools/contracts";
+import {
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, IssueRef, ProjectId } from "@t3tools/contracts";
 import { msg, useGT } from "gt-react";
 import { ArrowUpIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -25,16 +28,44 @@ export function IssueCommentComposer({
   /** Why the viewer cannot comment here; null when they can. */
   blocked: string | null;
 }) {
+  const post = useAtomCommand(issueEnvironment.comment, { reportFailure: false });
+  return (
+    <IssueCommentForm
+      environmentId={environmentId}
+      projectId={reference.projectId}
+      ownerKey={JSON.stringify(["issue-comment", environmentId, reference])}
+      blocked={blocked}
+      floating
+      post={(body) => post({ environmentId, input: { ...reference, body } })}
+    />
+  );
+}
+
+export function IssueCommentForm({
+  environmentId,
+  projectId,
+  ownerKey,
+  blocked,
+  post,
+  floating = false,
+}: {
+  environmentId: EnvironmentId;
+  projectId: ProjectId;
+  ownerKey: string;
+  blocked: string | null;
+  floating?: boolean;
+  post: (body: string) => Promise<AtomCommandResult<unknown, unknown>>;
+}) {
   const gt = useGT();
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const comment = useAtomCommand(issueEnvironment.comment, { reportFailure: false });
+
   const locked = blocked !== null || submitting;
   const speech = useTextFieldSpeech({
     environmentId,
-    projectId: reference.projectId,
-    ownerKey: JSON.stringify(["issue-comment", environmentId, reference]),
+    projectId,
+    ownerKey,
     text: body,
     textareaRef,
     onTextChange: setBody,
@@ -44,7 +75,7 @@ export function IssueCommentComposer({
   const submit = async (text: string) => {
     if (text.trim().length === 0 || locked) return;
     setSubmitting(true);
-    const result = await comment({ environmentId, input: { ...reference, body: text } });
+    const result = await post(text);
     setSubmitting(false);
     if (result._tag === "Failure") {
       toastManager.add({
@@ -64,7 +95,11 @@ export function IssueCommentComposer({
     speech.preparing || (body.trim().length === 0 && !speech.blocksSubmission) || locked;
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-3">
+    <div
+      className={
+        floating ? "pointer-events-none absolute inset-x-0 bottom-0 z-10 px-3" : "shrink-0 px-3"
+      }
+    >
       <ComposerSurface.Shell className="pointer-events-auto">
         <ComposerSurface.Host>
           <form

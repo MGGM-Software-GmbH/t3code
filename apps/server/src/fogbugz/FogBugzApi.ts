@@ -1,5 +1,8 @@
 import {
   FogBugzArea,
+  FogBugzOperation,
+  type FogBugzOptionsInput,
+  type FogBugzOption,
   FogBugzCase,
   FogBugzError,
   FogBugzId,
@@ -57,6 +60,8 @@ const Assignment = Schema.Struct({
 const decodeAssignment = Schema.decodeSync(Assignment);
 
 function responseError(code: string | undefined) {
+  if (code === "9") return new FogBugzError({ code: "case_conflict" });
+  if (code === "6") return new FogBugzError({ code: "case_action" });
   return new FogBugzError({
     code:
       code === "27"
@@ -107,6 +112,20 @@ function boolean(text: string): boolean {
   if (text === "1" || text.toLowerCase() === "true") return true;
   if (text === "0" || text.toLowerCase() === "false") return false;
   throw new FogBugzError({ code: "response" });
+}
+
+function caseEditing(item: XmlNode): Pick<FogBugzCase, "editing"> {
+  const operations = item.attributes.operations;
+  const latest = item.children.find((field) => field.name === "ixBugEventLatest");
+  const status = item.children.find((field) => field.name === "ixStatus");
+  if (operations === undefined || !latest || !status) return {};
+  return {
+    editing: {
+      operations: operations.split(",").filter(Schema.is(FogBugzOperation)),
+      latestEventId: id(latest.text),
+      statusId: id(status.text),
+    },
+  };
 }
 
 export function normalizeFogBugzUrl(input: string): string {
@@ -302,7 +321,9 @@ export class FogBugzApi {
           q: abfrage,
           max: "201",
           includeReadNotifications: "1",
-          cols: "ixBug,sTitle,ixProject,ixArea,sProject,sStatus,fOpen,ixPersonAssignedTo,sPersonAssignedTo,ixPriority,sPriority,ixCategory,sCategory,dtOpened,dtCaseNotified,dtLastUpdated",
+          cols:
+            (/^\d+$/.test(abfrage) ? "ixBugEventLatest,ixStatus," : "") +
+            "ixBug,sTitle,ixProject,ixArea,sProject,sStatus,fOpen,ixPersonAssignedTo,sPersonAssignedTo,ixPriority,sPriority,ixCategory,sCategory,dtOpened,dtCaseNotified,dtLastUpdated",
         }),
       ),
     );
@@ -315,6 +336,7 @@ export class FogBugzApi {
     return Array.from(faelle, ([fallnummer, item]) =>
       decodeCase({
         id: fallnummer,
+        ...caseEditing(item),
         title: value(item, "sTitle"),
         projectId: id(value(item, "ixProject")),
         areaId: id(value(item, "ixArea")),
@@ -337,6 +359,77 @@ export class FogBugzApi {
         updatedAt: timestamp(value(item, "dtLastUpdated")),
       }),
     );
+  }
+
+  async caseOptions(
+    token: string,
+    item: FogBugzCase,
+    field: typeof FogBugzOptionsInput.Type.field,
+  ): Promise<ReadonlyArray<typeof FogBugzOption.Type>> {
+    const actions = item.editing?.operations;
+    if (!item.open || !actions?.includes(field === "assignee" ? "assign" : "edit")) {
+      throw new FogBugzError({ code: "case_action" });
+    }
+    if (field === "assignee") {
+      const result = await this.request({
+        cmd: "listEligiblePeople",
+        token,
+        ixBug: String(item.id),
+        ixProject: String(item.projectId),
+        purpose: "assign",
+      });
+      return child(result, "people")
+        .children.filter((node) => node.name === "person")
+        .map((person) => ({ id: id(value(person, "ixPerson")), name: value(person, "sFullName") }));
+    }
+    const result = await this.request({
+      cmd: "listStatuses",
+      token,
+      ixCategory: String(item.categoryId),
+    });
+    return child(result, "statuses")
+      .children.filter(
+        (node) =>
+          node.name === "status" &&
+          !boolean(value(node, "fDeleted")) &&
+          Number(value(node, "ixCategory")) === item.categoryId,
+      )
+      .map((status) => ({
+        id: id(value(status, "ixStatus")),
+        name: value(status, "sStatus"),
+        resolved: boolean(value(status, "fResolved")),
+      }))
+      .filter((status) => !status.resolved || actions.includes("resolve"));
+  }
+
+  async writeCase(
+    token: string,
+    item: FogBugzCase,
+    latestEventId: number,
+    operation: typeof FogBugzOperation.Type,
+    fields: Record<string, string>,
+  ) {
+    if (!item.editing?.operations.includes(operation))
+      throw new FogBugzError({ code: "case_action" });
+    const result = await this.request({
+      cmd: operation,
+      token,
+      ixBug: String(item.id),
+      ixBugEvent: String(latestEventId),
+      cols: "ixBug,ixStatus,ixPersonAssignedTo,fOpen",
+      ...fields,
+    });
+    const updated = child(result, "case");
+    if (id(value(updated, "ixBug")) !== item.id) throw new FogBugzError({ code: "response" });
+    // FogBugz can accept an edit while ignoring an assignee its user cannot change.
+    if (
+      (fields.ixPersonAssignedTo &&
+        value(updated, "ixPersonAssignedTo") !== fields.ixPersonAssignedTo) ||
+      (fields.ixStatus && value(updated, "ixStatus") !== fields.ixStatus) ||
+      (operation === "close" && boolean(value(updated, "fOpen"))) ||
+      (operation === "reopen" && !boolean(value(updated, "fOpen")))
+    )
+      throw new FogBugzError({ code: "case_action" });
   }
 
   async issueLabels(token: string, projectId: number) {

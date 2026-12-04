@@ -5,6 +5,9 @@ import {
   type FogBugzCase,
   type FogBugzCaseContextInput,
   type FogBugzCasesInput,
+  type FogBugzUpdateInput,
+  type FogBugzOptionsInput,
+  FogBugzError,
   type IssueListInput,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -36,11 +39,11 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
-it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", async () => {
+function issueFixture() {
   const projectId = ProjectId.make("project-render");
   const projectLinks = [{ projectId, fogbugzProjectId: 12, fogbugzProjectGroupId: null }];
   const baseUrl = "https://fogbugz.example/";
-  const item: FogBugzCase = {
+  let item: FogBugzCase = {
     id: 42,
     title: "Restore project notifications",
     projectId: 12,
@@ -59,9 +62,15 @@ it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", a
     updatedAt: "2026-10-29T10:00:00Z",
   };
   const second = { ...item, id: 43, title: "Show delivery status" };
+  item = {
+    ...item,
+    editing: { latestEventId: 501, statusId: 1, operations: ["edit", "assign", "resolve"] },
+  };
+  const comments: string[] = [];
+  const writes: (typeof FogBugzUpdateInput.Type)[] = [];
   const requests: IssueListInput[] = [];
   const caseRequests: (typeof FogBugzCasesInput.Type)[] = [];
-  using _environment = installFakeEnvironment([], {
+  const environment = installFakeEnvironment([], {
     fogbugzIssues: true,
     [WS_METHODS.fogbugzStatus]: () =>
       Effect.succeed({
@@ -90,6 +99,43 @@ it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", a
         assignees: [{ login: "Alex Developer", name: null, id: "7", avatarUrl: null }],
         truncated: false,
       }),
+    [WS_METHODS.fogbugzCaseOptions]: ({ field }: typeof FogBugzOptionsInput.Type) =>
+      Effect.succeed(
+        field === "assignee"
+          ? [{ id: 8, name: "Robin Tester" }]
+          : [{ id: 2, name: "Resolved (Fixed)", resolved: true }],
+      ),
+    [WS_METHODS.fogbugzUpdateCase]: (input: typeof FogBugzUpdateInput.Type) => {
+      writes.push(input);
+      if (input.latestEventId !== item.editing?.latestEventId)
+        return Effect.fail(new FogBugzError({ code: "case_conflict" }));
+      const { change } = input;
+      if (change.kind === "comment") comments.push(change.body);
+      if (change.kind === "assign")
+        item = { ...item, assignedTo: change.personId, assignedToName: "Robin Tester" };
+      if (change.kind === "status")
+        item = {
+          ...item,
+          status: "Resolved (Fixed)",
+          editing: {
+            statusId: 2,
+            latestEventId: input.latestEventId,
+            operations: ["edit", "assign", "reactivate", "close"],
+          },
+        };
+      if (change.kind === "close" || change.kind === "reopen")
+        item = {
+          ...item,
+          open: change.kind === "reopen",
+          editing: {
+            ...item.editing!,
+            operations:
+              change.kind === "close" ? ["edit", "reopen"] : ["edit", "assign", "resolve"],
+          },
+        };
+      item = { ...item, editing: { ...item.editing!, latestEventId: input.latestEventId + 1 } };
+      return Effect.void;
+    },
     [WS_METHODS.fogbugzCaseContext]: ({ caseId }: typeof FogBugzCaseContextInput.Type) =>
       Effect.succeed({
         case: caseId === 42 ? item : second,
@@ -102,6 +148,15 @@ it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", a
             createdAt: "2026-10-29T10:00:00Z",
             text: "Case history for #" + caseId,
           },
+          ...(caseId === 42
+            ? comments.map((text, index) => ({
+                id: 502 + index,
+                author: "Alex Developer",
+                verb: "Edited",
+                createdAt: "2026-10-30T12:15:00Z",
+                text,
+              }))
+            : []),
         ],
       }),
     [WS_METHODS.issuesList]: (input: IssueListInput) => {
@@ -123,6 +178,23 @@ it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", a
       });
     },
   });
+  return {
+    environment,
+    baseUrl,
+    requests,
+    caseRequests,
+    item,
+    writes,
+    externalEdit: () => {
+      item = {
+        ...item,
+        editing: { ...item.editing!, latestEventId: item.editing!.latestEventId + 1 },
+      };
+    },
+  };
+}
+
+async function mountIssues() {
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -132,7 +204,13 @@ it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", a
   const router = getRouter(createMemoryHistory({ initialEntries: ["/issues"] }));
   await router.load();
   // AppRoot owns the real router and the native issue panel.
-  await using screen = await render(<AppRoot router={router} />, { router: false });
+  return await render(<AppRoot router={router} />, { router: false });
+}
+
+it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", async () => {
+  const { environment, baseUrl, item, requests, caseRequests } = issueFixture();
+  using _environment = environment;
+  await using screen = await mountIssues();
   const firstRow = screen.getByRole("button", { name: "#42 Restore project notifications" });
   await expect.element(firstRow).toBeVisible();
   const timestamp = page.elementLocator(
@@ -170,4 +248,63 @@ it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", a
   await userEvent.hover(page.getByRole("menuitem", { name: /Labels/ }));
   await userEvent.click(page.getByRole("menuitemcheckbox", { name: "Support" }));
   await vi.waitFor(() => expect(caseRequests.at(-1)?.issueFilters?.labels).toEqual(["Support"]));
+});
+
+it("posts comments and changes workflow and assignment in a native FogBugz tab", async () => {
+  const { environment, externalEdit, writes } = issueFixture();
+  using _environment = environment;
+  await using screen = await mountIssues();
+  await userEvent.click(screen.getByRole("button", { name: "#42 Restore project notifications" }));
+  const history = screen.getByText("Case history for #42");
+  await expect.element(history).toBeVisible();
+  const comment = screen.getByRole("textbox", { name: "Add a comment" });
+  await expect.element(comment).toBeEnabled();
+  await userEvent.fill(comment, "Verified the notification fix.");
+  externalEdit();
+  await userEvent.click(screen.getByRole("button", { name: "Comment", exact: true }));
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  await expect.element(page.getByText("The comment could not be posted")).toBeVisible();
+  await expect
+    .element(page.getByText("The case has changed. Refresh it before submitting again."))
+    .toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Dismiss notification" }));
+  await expect.element(comment).toHaveValue("Verified the notification fix.");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh case" }));
+  await expect.element(comment).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Comment", exact: true }));
+  await expect
+    .element(screen.getByText("Verified the notification fix.", { exact: true }))
+    .toBeVisible();
+  await expect.element(comment).toHaveValue("");
+  await userEvent.click(screen.getByRole("button", { name: "Assigned to Alex Developer" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Robin Tester" }));
+  await expect
+    .element(screen.getByRole("button", { name: "Assigned to Robin Tester" }))
+    .toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "1 ToDo", exact: true }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Resolved (Fixed)" }));
+  await expect.element(screen.getByRole("button", { name: "Close case" })).toBeVisible();
+  await vi.waitFor(() => {
+    const row = screen
+      .getByRole("button", { name: "#42 Restore project notifications" })
+      .element()
+      .closest("article");
+    expect(row?.textContent).toContain("Resolved (Fixed)");
+    expect(row?.textContent).toContain("Robin Tester");
+  });
+  await page.screenshot({ path: ".t3/fogbugz-case-actions-wide.png" });
+  await userEvent.click(screen.getByRole("button", { name: "Close case" }));
+  await expect.element(screen.getByRole("button", { name: "Reopen case" })).toBeVisible();
+  await page.viewport(390, 844);
+  await expect.element(comment).toBeVisible();
+  await page.screenshot({ path: ".t3/fogbugz-case-actions-narrow.png" });
+  await userEvent.click(screen.getByRole("button", { name: "Reopen case" }));
+  await expect
+    .element(screen.getByRole("button", { name: "Assigned to Robin Tester" }))
+    .toBeVisible();
+  expect(writes.map((input) => input.latestEventId)).toEqual([501, 502, 503, 504, 505, 506]);
+  await userEvent.click(screen.getByRole("button", { name: "Back to issue list" }));
+  await userEvent.click(screen.getByRole("button", { name: "#43 Show delivery status" }));
+  await expect.element(screen.getByText("Case history for #43")).toBeVisible();
+  await expect.element(comment).not.toBeInTheDocument();
 });

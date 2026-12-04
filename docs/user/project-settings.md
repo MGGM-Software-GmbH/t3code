@@ -14,6 +14,8 @@ Open **Fogbugz Cases** from the sidebar menu or command palette to see open case
 
 The **Issues** page includes mapped FogBugz cases alongside the other trackers. Select any combination of trackers in **Filter by tracker**, or choose **All**. Click a case title to open its details and history in a tab beside the list. You can keep several cases open and switch between them.
 
+In the case tab, post a comment, change the status, or assign the case to someone eligible for that case. Comments are regular FogBugz case events visible to readers of the case. Choose a resolved status to resolve a case, or an active status to reactivate it. Resolved cases can be closed and closed cases can be reopened. Available actions depend on your T3 and FogBugz permissions. If someone updates the case while you are editing, refresh its history before sending your change again.
+
 The issue filters use the FogBugz open/closed state, assignee, opening user, case labels and linked projects or areas. **Mentioning me** uses personal FogBugz case notifications. Search accepts text and case numbers such as `#42`. Sorting uses the opening date or the last edit date.
 
 In an existing thread, choose **Link FogBugz case** in thread details and enter the number of any case your connected account can read. This works across projects and areas, including when the T3 project has no FogBugz mapping. Use **Unlink FogBugz case** in the same panel to remove the association.
@@ -44,7 +46,7 @@ For a later assignment, the analysis focuses on what you are expected to contrib
 
 In the dedicated case lists, click a case number to open it in a new browser tab using your existing FogBugz browser session. In an **Issues** detail tab, the project name and case number above the title provide the same link. This link does not pass an API token.
 
-Creating a linked thread from the case list opens the case in the Browser panel using the selected browser profile. Switching between existing threads preserves your panel selection, including a closed panel. Use **Open FogBugz case** in thread details to open it again. T3 exchanges the stored API token for a browser session without another password prompt. This requires the MGGM FogBugz browser-session API. Changing the base URL for the same account preserves its sign-in and existing links. Changing the account or disconnecting removes the affected links while preserving T3 threads and FogBugz cases. FogBugz comment editing is not included.
+Creating a linked thread from the case list opens the case in the Browser panel using the selected browser profile. Switching between existing threads preserves your panel selection, including a closed panel. Use **Open FogBugz case** in thread details to open it again. T3 exchanges the stored API token for a browser session without another password prompt. This requires the MGGM FogBugz browser-session API. Changing the base URL for the same account preserves its sign-in and existing links. Changing the account or disconnecting removes the affected links while preserving T3 threads and FogBugz cases.
 
 T3 Code separates **device preferences** (saved locally per browser/device, like Appearance and Confirmations) from **server settings** (stored on each environment, like Threads, Worktrees, and Source control).
 

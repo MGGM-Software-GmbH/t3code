@@ -64,6 +64,9 @@ describe("RPC authorization scopes", () => {
   });
 
   it("guards FogBugz credentials separately from case reads and thread mutations", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.fogbugzUpdateCase)).toBe(
+      AuthSourceControlWriteScope,
+    );
     expect(requiredScopeForRpcMethod(WS_METHODS.fogbugzManageCaseGit)).toBe(
       AuthSourceControlWriteScope,
     );
@@ -84,6 +87,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.fogbugzAreas,
       WS_METHODS.fogbugzCases,
       WS_METHODS.fogbugzIssueCandidates,
+      WS_METHODS.fogbugzCaseOptions,
       WS_METHODS.fogbugzCaseContext,
       WS_METHODS.fogbugzThread,
       WS_METHODS.fogbugzThreadCases,

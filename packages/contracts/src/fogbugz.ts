@@ -37,6 +37,43 @@ export const FogBugzStatus = Schema.Struct({
   projects: Schema.Array(FogBugzProjectLink),
   compatibilityError: Schema.optionalKey(Schema.String),
 });
+export const FogBugzOperation = Schema.Literals([
+  "edit",
+  "assign",
+  "resolve",
+  "reactivate",
+  "close",
+  "reopen",
+]);
+export const FogBugzEditTarget = Schema.Struct({
+  projectId: ProjectId,
+  caseId: FogBugzId,
+  connectionId: Schema.String,
+  baseUrl: Schema.String,
+  personId: FogBugzId,
+});
+export const FogBugzOptionsInput = Schema.Struct({
+  ...FogBugzEditTarget.fields,
+  field: Schema.Literals(["status", "assignee"]),
+});
+export const FogBugzOption = Schema.Struct({
+  id: FogBugzId,
+  name: Schema.String,
+  resolved: Schema.optionalKey(Schema.Boolean),
+});
+export const FogBugzUpdateInput = Schema.Struct({
+  ...FogBugzEditTarget.fields,
+  latestEventId: FogBugzId,
+  change: Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("comment"),
+      body: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(65_536)),
+    }),
+    Schema.Struct({ kind: Schema.Literal("assign"), personId: FogBugzId }),
+    Schema.Struct({ kind: Schema.Literal("status"), statusId: FogBugzId }),
+    Schema.Struct({ kind: Schema.Literals(["close", "reopen"]) }),
+  ]),
+});
 export const FogBugzCase = Schema.Struct({
   id: FogBugzId,
   title: Schema.String,
@@ -44,6 +81,13 @@ export const FogBugzCase = Schema.Struct({
   areaId: Schema.optionalKey(FogBugzId),
   projectName: Schema.String,
   status: Schema.String,
+  editing: Schema.optionalKey(
+    Schema.Struct({
+      operations: Schema.Array(FogBugzOperation),
+      latestEventId: FogBugzId,
+      statusId: FogBugzId,
+    }),
+  ),
   open: Schema.Boolean,
   assignedTo: Schema.Int,
   assignedToName: Schema.String,
@@ -172,6 +216,8 @@ export const FogBugzCreateThreadInput = Schema.Struct({
 });
 
 const messages = {
+  case_conflict: "The case has changed. Refresh it before submitting again.",
+  case_action: "This action or selection is unavailable for this case.",
   unsupported:
     "This FogBugz version does not support this integration feature. Check Settings > MGGM for details.",
   project_groups_unsupported:

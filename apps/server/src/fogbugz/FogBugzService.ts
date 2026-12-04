@@ -13,6 +13,10 @@ import {
   type FogBugzCase,
   type FogBugzCaseContext,
   type FogBugzCaseContextInput,
+  type FogBugzEditTarget,
+  type FogBugzUpdateInput,
+  type FogBugzOptionsInput,
+  type FogBugzOption,
   type IssueCandidates,
   type ProjectId,
   type ThreadId,
@@ -78,6 +82,10 @@ export class FogBugzService extends Context.Service<
       fogbugzProjectGroupId?: number | null;
       fogbugzAreaId?: number | null;
     }) => Effect.Effect<void, FogBugzError>;
+    caseOptions: (
+      input: typeof FogBugzOptionsInput.Type,
+    ) => Effect.Effect<ReadonlyArray<typeof FogBugzOption.Type>, FogBugzError>;
+    updateCase: (input: typeof FogBugzUpdateInput.Type) => Effect.Effect<void, FogBugzError>;
     issueCandidates: (projectId: ProjectId) => Effect.Effect<IssueCandidates, FogBugzError>;
     cases: (
       input: typeof FogBugzCasesInput.Type,
@@ -297,6 +305,18 @@ export const layer = Layer.effect(
       if (!links.some((link) => matchesCase(link, item)))
         return yield* new FogBugzError({ code: "case_area" });
       return item;
+    });
+    const editTarget = Effect.fn("FogBugz.editTarget")(function* (
+      input: typeof FogBugzEditTarget.Type,
+    ) {
+      const { current } = yield* authenticated();
+      if (
+        current.id !== input.connectionId ||
+        current.baseUrl !== input.baseUrl ||
+        current.personId !== input.personId
+      )
+        return yield* new FogBugzError({ code: "case_conflict" });
+      return yield* caseForProject(input.projectId, input.caseId);
     });
     const writeThreadLink = Effect.fn("FogBugz.writeThreadLink")(function* (
       threadId: ThreadId,
@@ -639,6 +659,67 @@ export const layer = Layer.effect(
                 }),
               )
               .pipe(Effect.mapError(storageError));
+          }),
+        );
+      }),
+      caseOptions: Effect.fn("FogBugz.caseOptions")(function* (input) {
+        return yield* lock.withPermit(
+          Effect.gen(function* () {
+            const item = yield* editTarget(input);
+            return yield* call((api, token) => api.caseOptions(token, item, input.field));
+          }),
+        );
+      }),
+      updateCase: Effect.fn("FogBugz.updateCase")(function* (input) {
+        return yield* lock.withPermit(
+          Effect.gen(function* () {
+            const item = yield* editTarget(input);
+            if (!item.editing) return yield* new FogBugzError({ code: "case_action" });
+            if (item.editing.latestEventId !== input.latestEventId)
+              return yield* new FogBugzError({ code: "case_conflict" });
+            const { change } = input;
+            switch (change.kind) {
+              case "comment":
+                if (!change.body.trim()) return yield* new FogBugzError({ code: "case_action" });
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, input.latestEventId, "edit", { sEvent: change.body }),
+                );
+              case "assign": {
+                const people = yield* call((api, token) =>
+                  api.caseOptions(token, item, "assignee"),
+                );
+                if (!people.some((person) => person.id === change.personId))
+                  return yield* new FogBugzError({ code: "case_action" });
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, input.latestEventId, "assign", {
+                    ixPersonAssignedTo: String(change.personId),
+                  }),
+                );
+              }
+              case "status": {
+                const statuses = yield* call((api, token) =>
+                  api.caseOptions(token, item, "status"),
+                );
+                const status = statuses.find((option) => option.id === change.statusId);
+                if (!status || status.id === item.editing.statusId)
+                  return yield* new FogBugzError({ code: "case_action" });
+                const operation = status.resolved
+                  ? "resolve"
+                  : item.editing.operations.includes("reactivate")
+                    ? "reactivate"
+                    : "edit";
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, input.latestEventId, operation, {
+                    ixStatus: String(status.id),
+                  }),
+                );
+              }
+              case "close":
+              case "reopen":
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, input.latestEventId, change.kind, {}),
+                );
+            }
           }),
         );
       }),

@@ -1,12 +1,79 @@
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
+import { useState } from "react";
+import { ChevronDownIcon } from "lucide-react";
+import type {
+  EnvironmentId,
+  ProjectId,
+  FogBugzEditTarget,
+  FogBugzOptionsInput,
+  FogBugzUpdateInput,
+} from "@t3tools/contracts";
+import { T, Var, useGT } from "gt-react";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { Button } from "../ui/button";
-import { useEnvironmentQuery } from "~/state/query";
+import { useEnvironmentQuery, formatEnvironmentQueryError } from "~/state/query";
 import { fogbugzEnvironment } from "~/state/fogbugz";
 import { formatGermanTimestamp } from "~/timestampFormat";
 import { FogBugzCategoryIcon } from "./FogBugzCategoryIcon";
-import { FogBugzThreadMetadata } from "./FogBugzThreadMetadata";
+import { IssueCommentForm } from "../issue/IssueCommentComposer";
+import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
+import { useAtomCommand } from "~/state/use-atom-command";
+
+function CaseField({
+  environmentId,
+  target,
+  field,
+  label,
+  current,
+  disabled,
+  select,
+}: {
+  environmentId: EnvironmentId;
+  target: typeof FogBugzEditTarget.Type;
+  field: typeof FogBugzOptionsInput.Type.field;
+  label: string;
+  current: number;
+  disabled: boolean;
+  select: (id: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const options = useEnvironmentQuery(
+    open ? fogbugzEnvironment.caseOptions({ environmentId, input: { ...target, field } }) : null,
+  );
+  return (
+    <Menu open={open} onOpenChange={setOpen}>
+      <MenuTrigger disabled={disabled} render={<Button size="sm" variant="outline" />}>
+        {label}
+        <ChevronDownIcon aria-hidden className="size-3" />
+      </MenuTrigger>
+      <MenuPopup align="start">
+        {options.error ? (
+          <MenuItem closeOnClick={false} onClick={options.refresh}>
+            {options.error} · <T>Retry</T>
+          </MenuItem>
+        ) : options.isPending && !options.data ? (
+          <MenuItem disabled>
+            <T>Loading…</T>
+          </MenuItem>
+        ) : null}
+        {options.data?.length === 0 && (
+          <MenuItem disabled>
+            <T>No options available</T>
+          </MenuItem>
+        )}
+        {options.data?.map((option) => (
+          <MenuItem
+            key={option.id}
+            disabled={current === option.id}
+            onClick={() => select(option.id)}
+          >
+            {option.name}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+}
 
 export function FogBugzIssueDetail({
   environmentId,
@@ -20,6 +87,10 @@ export function FogBugzIssueDetail({
   host: string | undefined;
 }) {
   const gt = useGT();
+  const canWrite = useAtomValue(fogbugzEnvironment.updateCase.permissionAtom(environmentId));
+  const update = useAtomCommand(fogbugzEnvironment.updateCase, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const status = useEnvironmentQuery(fogbugzEnvironment.status({ environmentId, input: {} }));
   const connection = status.data?.connection;
   const accessible =
@@ -28,13 +99,17 @@ export function FogBugzIssueDetail({
     status.data?.projects.some((link) => link.projectId === projectId) &&
     Number.isSafeInteger(caseId) &&
     caseId > 0;
+  const target = accessible
+    ? {
+        projectId,
+        caseId,
+        connectionId: connection.id,
+        baseUrl: connection.baseUrl,
+        personId: connection.personId,
+      }
+    : null;
   const detail = useEnvironmentQuery(
-    accessible
-      ? fogbugzEnvironment.issueDetail({
-          environmentId,
-          input: { projectId, caseId, connectionId: connection.id, personId: connection.personId },
-        })
-      : null,
+    target ? fogbugzEnvironment.issueDetail({ environmentId, input: target }) : null,
   );
   if (!status.data && status.isPending)
     return (
@@ -48,80 +123,178 @@ export function FogBugzIssueDetail({
         {status.error}
       </p>
     );
-  if (!accessible)
+  if (!target)
     return (
       <p className="p-4 text-sm">
         <T>This case is unavailable for the current FogBugz account or project.</T>
       </p>
     );
   const context = detail.data;
+  const editing = context?.case.editing;
+  const operations = canWrite ? (editing?.operations ?? []) : [];
+  const locked = busy || detail.isPending || !!detail.error;
+  const submit = async (latestEventId: number, change: typeof FogBugzUpdateInput.Type.change) => {
+    setBusy(true);
+    setError(null);
+    try {
+      return await update({
+        environmentId,
+        input: { ...target, latestEventId, change },
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const changeField = async (change: typeof FogBugzUpdateInput.Type.change) => {
+    if (!editing) return;
+    const result = await submit(editing.latestEventId, change);
+    if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause));
+  };
   return (
-    <section className="min-h-0 flex-1 overflow-y-auto p-4">
-      <div className="flex items-center justify-between gap-2">
-        {context && (
-          <a
-            className="text-sm text-muted-foreground hover:underline"
-            href={context.url}
-            target="_blank"
-            rel="noopener noreferrer"
+    <>
+      <section className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="flex items-center justify-between gap-2">
+          {context && (
+            <a
+              className="text-sm text-muted-foreground hover:underline"
+              href={context.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {context.case.projectName} #{caseId}
+            </a>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={gt("Refresh case")}
+            onClick={() => {
+              setError(null);
+              detail.refresh();
+            }}
+            disabled={detail.isPending}
           >
-            {context.case.projectName} #{caseId}
-          </a>
-        )}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={gt("Refresh case")}
-          onClick={detail.refresh}
-          disabled={detail.isPending}
-        >
-          <RefreshIcon size="sm" refreshing={detail.isPending} />
-        </Button>
-      </div>
-      {detail.error && (
-        <p role="alert" className="text-sm text-destructive">
-          {detail.error}
-        </p>
-      )}
-      {!context && detail.isPending && (
-        <p role="status">
-          <T>Loading case…</T>
-        </p>
-      )}
-      {context && (
-        <>
-          <h2 className="mt-2 flex items-start gap-2 text-base font-semibold">
-            <FogBugzCategoryIcon item={context.case} />
-            {context.case.title}
-          </h2>
-          <FogBugzThreadMetadata item={context.case} />
-          <p className="mt-2 text-sm text-muted-foreground">
-            <T>Assigned to</T> · {context.case.assignedToName}
+            <RefreshIcon size="sm" refreshing={detail.isPending} />
+          </Button>
+        </div>
+        {detail.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {detail.error}
           </p>
-          <ol className="mt-4 divide-y divide-border border-y">
-            {context.events.map((event) => (
-              <li key={event.id} className="py-3">
-                <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                  <strong>{event.author}</strong>
-                  {event.verb}
-                  <span className="text-xs text-muted-foreground">
-                    {event.createdAt &&
-                      formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
-                  </span>
-                </div>
-                {event.changes && (
-                  <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">
-                    {event.changes}
-                  </p>
-                )}
-                {event.text && (
-                  <p className="mt-2 whitespace-pre-wrap break-words text-sm">{event.text}</p>
-                )}
-              </li>
-            ))}
-          </ol>
-        </>
+        )}
+        {!context && detail.isPending && (
+          <p role="status">
+            <T>Loading case…</T>
+          </p>
+        )}
+        {context && (
+          <>
+            <h2 className="mt-2 flex items-start gap-2 text-base font-semibold">
+              <FogBugzCategoryIcon item={context.case} />
+              {context.case.title}
+            </h2>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+              {context.case.priorityId !== undefined && (
+                <span className="text-muted-foreground">
+                  <T>
+                    Prio <Var>{context.case.priorityId}</Var>
+                  </T>
+                </span>
+              )}
+              {context.case.open && operations.includes("edit") && editing ? (
+                <CaseField
+                  environmentId={environmentId}
+                  target={target}
+                  field="status"
+                  label={context.case.status}
+                  current={editing.statusId}
+                  disabled={locked}
+                  select={(statusId) => void changeField({ kind: "status", statusId })}
+                />
+              ) : (
+                <span>{context.case.status}</span>
+              )}
+              {!context.case.open && (
+                <span>
+                  <T>Closed</T>
+                </span>
+              )}
+              {operations.includes("assign") ? (
+                <CaseField
+                  environmentId={environmentId}
+                  target={target}
+                  field="assignee"
+                  label={gt("Assigned to {name}", { name: context.case.assignedToName })}
+                  current={context.case.assignedTo}
+                  disabled={locked}
+                  select={(personId) => void changeField({ kind: "assign", personId })}
+                />
+              ) : (
+                <span className="text-muted-foreground">
+                  <T>Assigned to</T> · {context.case.assignedToName}
+                </span>
+              )}
+              {operations.includes("close") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={locked}
+                  onClick={() => void changeField({ kind: "close" })}
+                >
+                  <T>Close case</T>
+                </Button>
+              )}
+              {operations.includes("reopen") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={locked}
+                  onClick={() => void changeField({ kind: "reopen" })}
+                >
+                  <T>Reopen case</T>
+                </Button>
+              )}
+            </div>
+            {error && (
+              <p role="alert" className="mt-2 text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <ol className="mt-4 divide-y divide-border border-y">
+              {context.events.map((event) => (
+                <li key={event.id} className="py-3">
+                  <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                    <strong>{event.author}</strong>
+                    {event.verb}
+                    <span className="text-xs text-muted-foreground">
+                      {event.createdAt &&
+                        formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
+                    </span>
+                  </div>
+                  {event.changes && (
+                    <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                      {event.changes}
+                    </p>
+                  )}
+                  {event.text && (
+                    <p className="mt-2 whitespace-pre-wrap break-words text-sm">{event.text}</p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </section>
+      {editing && operations.includes("edit") && (
+        <IssueCommentForm
+          key={JSON.stringify(target)}
+          environmentId={environmentId}
+          projectId={projectId}
+          ownerKey={JSON.stringify(["fogbugz-comment", environmentId, target])}
+          blocked={detail.error ?? (locked ? gt("Please wait") : null)}
+          post={(body) => submit(editing.latestEventId, { kind: "comment", body })}
+        />
       )}
-    </section>
+    </>
   );
 }

@@ -104,6 +104,177 @@ const seed = Effect.gen(function* () {
 
 describe("FogBugz integration persistence and access", () => {
   it.effect(
+    "writes native case actions against the displayed revision and checks access and workflow",
+    () => {
+      const test = fixture();
+      let revision = 501;
+      let statusId = 1;
+      let assignee = 7;
+      let open = true;
+      let writable = true;
+      let project = 12;
+      let remoteConflict = false;
+      let ignoreAssignment = false;
+      const writes: string[] = [];
+      const statuses = [
+        { id: 1, name: "To do" },
+        { id: 2, name: "Testing" },
+        { id: 3, name: "Fixed", resolved: true },
+        { id: 4, name: "Obsolete", deleted: true },
+        { id: 5, name: "Other workflow", category: 2 },
+      ];
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+          const params = new URLSearchParams(String(init?.body));
+          const cmd = params.get("cmd");
+          const response = (xml: string) => new Response("<response>" + xml + "</response>");
+          if (
+            cmd === "search" &&
+            params.get("q") === "42" &&
+            params.get("cols") !== "ixBug,events"
+          ) {
+            expect(params.get("cols")).toContain("ixBugEventLatest");
+            const actions = writable
+              ? open
+                ? "edit,assign,resolve," + (statusId === 3 ? "reactivate,close," : "")
+                : "edit,reopen,"
+              : "";
+            return response(
+              "<cases>" +
+                caseXml(42, project, assignee)
+                  .replace("<case ", '<case operations="' + actions + 'remind" ')
+                  .replace("<fOpen>true", "<fOpen>" + open)
+                  .replace(
+                    "</case>",
+                    `<ixBugEventLatest>${revision}</ixBugEventLatest><ixStatus>${statusId}</ixStatus></case>`,
+                  ) +
+                "</cases>",
+            );
+          }
+          if (cmd === "listStatuses") {
+            expect(params.get("ixCategory")).toBe("1");
+            return response(
+              "<statuses>" +
+                statuses
+                  .map(
+                    (status) =>
+                      `<status><ixStatus>${status.id}</ixStatus><sStatus>${status.name}</sStatus><ixCategory>${status.category ?? 1}</ixCategory><fDeleted>${!!status.deleted}</fDeleted><fResolved>${!!status.resolved}</fResolved></status>`,
+                  )
+                  .join("") +
+                "</statuses>",
+            );
+          }
+          if (cmd === "listEligiblePeople") {
+            expect([params.get("ixBug"), params.get("ixProject"), params.get("purpose")]).toEqual([
+              "42",
+              "12",
+              "assign",
+            ]);
+            return response(
+              "<people><person><ixPerson>8</ixPerson><sFullName>Reviewer</sFullName></person></people>",
+            );
+          }
+          if (cmd && ["edit", "assign", "resolve", "reactivate", "close", "reopen"].includes(cmd)) {
+            writes.push(cmd);
+            expect(params.get("ixBugEvent")).toBe(String(revision));
+            expect(params.get("ixBug")).toBe("42");
+            if (remoteConflict) return response('<error code="9">Case changed</error>');
+            if (params.has("sEvent")) expect(params.get("sEvent")).toBe("Reviewed & verified.");
+            if (params.has("ixStatus")) statusId = Number(params.get("ixStatus"));
+            if (params.has("ixPersonAssignedTo") && !ignoreAssignment)
+              assignee = Number(params.get("ixPersonAssignedTo"));
+            if (cmd === "close" || cmd === "reopen") open = cmd === "reopen";
+            revision++;
+            return response(
+              `<case><ixBug>42</ixBug><ixStatus>${statusId}</ixStatus><ixPersonAssignedTo>${assignee}</ixPersonAssignedTo><fOpen>${open}</fOpen></case>`,
+            );
+          }
+          return test.fetch(url, init);
+        });
+        yield* seed;
+        const service = yield* FogBugzService;
+        const connection = yield* service.connect(credentials);
+        yield* service.linkProject({ projectId, fogbugzProjectId: 12 });
+        const target = {
+          projectId,
+          caseId: 42,
+          connectionId: connection.id,
+          baseUrl: connection.baseUrl,
+          personId: 7,
+        };
+        const comment = { kind: "comment", body: "Reviewed & verified." } as const;
+        const update = (change: Parameters<typeof service.updateCase>[0]["change"]) =>
+          service.updateCase({ ...target, latestEventId: revision, change });
+        expect(
+          (yield* service.caseOptions({ ...target, field: "status" })).map((status) => status.name),
+        ).toEqual(["To do", "Testing", "Fixed"]);
+        for (const mismatch of [
+          { latestEventId: 500 },
+          { connectionId: "other" },
+          { personId: 8 },
+          { baseUrl: "https://another.example/" },
+        ]) {
+          expect(
+            (yield* service
+              .updateCase({ ...target, latestEventId: revision, change: comment, ...mismatch })
+              .pipe(Effect.flip)).code,
+          ).toBe("case_conflict");
+        }
+        project = 99;
+        expect((yield* update(comment).pipe(Effect.flip)).code).toBe("project");
+        project = 12;
+        writable = false;
+        expect(
+          (yield* service.caseOptions({ ...target, field: "assignee" }).pipe(Effect.flip)).code,
+        ).toBe("case_action");
+        expect((yield* update(comment).pipe(Effect.flip)).code).toBe("case_action");
+        writable = true;
+        for (const change of [
+          { kind: "assign", personId: 9 },
+          { kind: "status", statusId: 4 },
+          { kind: "status", statusId: 5 },
+          { kind: "close" },
+          { kind: "comment", body: "   " },
+        ] as const) {
+          expect((yield* update(change).pipe(Effect.flip)).code).toBe("case_action");
+        }
+        expect(writes).toEqual([]);
+        remoteConflict = true;
+        expect((yield* update(comment).pipe(Effect.flip)).code).toBe("case_conflict");
+        remoteConflict = false;
+        ignoreAssignment = true;
+        expect((yield* update({ kind: "assign", personId: 8 }).pipe(Effect.flip)).code).toBe(
+          "case_action",
+        );
+        ignoreAssignment = false;
+        yield* update(comment);
+        yield* update({ kind: "assign", personId: 8 });
+        yield* update({ kind: "status", statusId: 2 });
+        yield* update({ kind: "status", statusId: 3 });
+        yield* update({ kind: "status", statusId: 1 });
+        yield* update({ kind: "status", statusId: 3 });
+        yield* update({ kind: "close" });
+        expect((yield* update({ kind: "status", statusId: 1 }).pipe(Effect.flip)).code).toBe(
+          "case_action",
+        );
+        yield* update({ kind: "reopen" });
+        expect(writes).toEqual([
+          "edit",
+          "assign",
+          "edit",
+          "assign",
+          "edit",
+          "resolve",
+          "reactivate",
+          "resolve",
+          "close",
+          "reopen",
+        ]);
+      }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+    },
+  );
+
+  it.effect(
     "restricts direct project links to a validated area across case access and automation",
     () => {
       const test = fixture();
@@ -133,7 +304,7 @@ describe("FogBugz integration persistence and access", () => {
             return new Response("<response><statuses/></response>");
           if (parameters.get("cmd") === "search" && parameters.get("cols") !== "ixBug,events") {
             queries.push(parameters.get("q")!);
-            const content = parameters.get("cols")?.includes("ixBugEventLatest")
+            const content = parameters.get("cols")?.startsWith("ixBug,ixProject,ixArea,ixStatus,")
               ? [42, 45]
                   .map(
                     (id) =>
@@ -368,7 +539,7 @@ describe("FogBugz integration persistence and access", () => {
           return new Response(
             "<response><statuses><status><ixStatus>9</ixStatus></status></statuses></response>",
           );
-        if (parameters.get("cols")?.includes("ixBugEventLatest")) {
+        if (parameters.get("cols")?.startsWith("ixBug,ixProject,ixArea,ixStatus,")) {
           const query = parameters.get("q")!;
           queries.push(query);
           const ids = query.includes("case:1..300")
