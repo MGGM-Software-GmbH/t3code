@@ -177,19 +177,16 @@ function ConnectedCase({
   const submit = async (latestEventId: number, change: typeof FogBugzUpdateInput.Type.change) => {
     setBusy(true);
     setError(null);
-    try {
-      const result = await update({
-        environmentId,
-        input: { ...target, latestEventId, change },
-      });
-      if (result._tag === "Failure") {
-        refreshStatus();
-        detail.refresh();
-      }
-      return result;
-    } finally {
-      setBusy(false);
+    const result = await update({
+      environmentId,
+      input: { ...target, latestEventId, change },
+    });
+    setBusy(false);
+    if (result._tag === "Failure") {
+      refreshStatus();
+      detail.refresh();
     }
+    return result;
   };
   const changeField = async (change: typeof FogBugzUpdateInput.Type.change) => {
     if (!editing) return;

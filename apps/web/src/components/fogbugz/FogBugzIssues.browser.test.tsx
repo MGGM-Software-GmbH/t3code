@@ -296,7 +296,7 @@ it("allows removing an expired FogBugz connection from All and clearing the rema
   await userEvent.click(tracker(/GitHub/i));
   await expect.element(screen.getByText("Select a tracker to show issues.")).toBeVisible();
   await userEvent.click(tracker(/^All$/));
-  await userEvent.click(screen.getByRole("button", { name: /Filter by tracker/ }));
+  await expect.element(tracker(/^All$/)).toBeChecked();
   await expect.element(tracker(/FogBugz/i)).toBeChecked();
 });
 
