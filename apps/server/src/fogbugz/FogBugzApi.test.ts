@@ -151,7 +151,7 @@ describe("FogBugz API", () => {
     const body = new URLSearchParams(String(fetch.mock.calls[0]?.[1]?.body));
     expect(Object.fromEntries(body)).toMatchObject({
       q: "42",
-      cols: expect.stringContaining("case-billing-infos"),
+      cols: expect.stringContaining("fallaufwand"),
       eventsOrder: "asc",
       eventsLimit: "0",
     });
@@ -173,9 +173,9 @@ describe("FogBugz API", () => {
       "https://fogbugz.example/",
       async () =>
         new Response(
-          "<response><cases><case><ixBug>12</ixBug><events/><ixFixFor>1</ixFixFor><sFixFor>Undecided</sFixFor><sArea>Backend</sArea><labels><label name='OPS' color='009900'/></labels><fInternal>true</fInternal><case-billing-infos>" +
+          "<response><cases><case><ixBug>12</ixBug><events/><ixFixFor>1</ixFixFor><sFixFor>Undecided</sFixFor><sArea>Backend</sArea><labels><label name='OPS' color='009900'/></labels><fInternal>true</fInternal><fallaufwand>" +
             xml +
-            "</case-billing-infos></case></cases></response>",
+            "</fallaufwand></case></cases></response>",
         ),
     );
     expect(await api.caseDetails("test", 12)).toEqual({

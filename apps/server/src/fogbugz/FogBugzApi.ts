@@ -116,7 +116,7 @@ const feld = (node: XmlNode, name: string) =>
   node.children.find((field) => field.name === name)?.text;
 
 function fallAufwand(item: XmlNode) {
-  const daten = item.children.find((node) => node.name === "case-billing-infos");
+  const daten = item.children.find((node) => node.name === "fallaufwand");
   if (!daten) return undefined;
   const stunden = (name: string) => {
     const text = value(daten, name).trim();
@@ -532,7 +532,7 @@ export class FogBugzApi {
         token,
         q: String(caseId),
         cols: mitFallkopf
-          ? "ixBug,events,sArea,ixFixFor,sFixFor,labels,fInternal,noticeCount,dtCaseNotified,dtCaseNotifiedFirst,case-billing-infos"
+          ? "ixBug,events,sArea,ixFixFor,sFixFor,labels,fInternal,noticeCount,dtCaseNotified,dtCaseNotifiedFirst,fallaufwand"
           : "ixBug,events",
         max: "1",
         eventsOrder: "asc",
