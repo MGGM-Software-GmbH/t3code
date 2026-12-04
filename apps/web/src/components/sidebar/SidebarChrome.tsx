@@ -5,7 +5,7 @@ import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { useClientSettings, useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
@@ -281,6 +281,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  const falllistenSymbolAnzeigen = useClientSettings(
+    (settings) => settings.mggmFogBugzFalllistenSymbolAnzeigen,
+  );
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -342,14 +345,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
-          <SidebarUtilityItem
-            icon={<span aria-hidden>#</span>}
-            label={uebersetzen("Fogbugz Cases")}
-            onClick={() => {
-              closeMobileSidebar();
-              void navigate({ to: "/cases" });
-            }}
-          />
+          {falllistenSymbolAnzeigen ? (
+            <SidebarUtilityItem
+              icon={<span aria-hidden>#</span>}
+              label={uebersetzen("Fogbugz Cases")}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/cases" });
+              }}
+            />
+          ) : null}
         </>
       )}
       <PdSecretsControl />

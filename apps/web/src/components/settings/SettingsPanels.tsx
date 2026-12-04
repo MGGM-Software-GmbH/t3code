@@ -500,6 +500,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
 
   const changedSettingLabels = [
+    ...(settings.mggmFogBugzFalllistenSymbolAnzeigen ? [gt("Fogbugz global case list")] : []),
     ...(settings.pdSecretsBrowserSignInEnabled !==
     DEFAULT_UNIFIED_SETTINGS.pdSecretsBrowserSignInEnabled
       ? ["Allow browser sign-in via pd-secrets"]
@@ -774,6 +775,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       mggmCodexAutoRedeemExpiringResets: DEFAULT_UNIFIED_SETTINGS.mggmCodexAutoRedeemExpiringResets,
       pdSecretsBrowserSignInEnabled: DEFAULT_UNIFIED_SETTINGS.pdSecretsBrowserSignInEnabled,
+      mggmFogBugzFalllistenSymbolAnzeigen:
+        DEFAULT_UNIFIED_SETTINGS.mggmFogBugzFalllistenSymbolAnzeigen,
       mggmCodexAutoRedeemAtWeeklyLimit: DEFAULT_UNIFIED_SETTINGS.mggmCodexAutoRedeemAtWeeklyLimit,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
       keepAwakeWhileAgentsWork: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork,

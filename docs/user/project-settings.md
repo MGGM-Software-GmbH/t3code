@@ -10,7 +10,7 @@ In **Settings > Projects**, select a T3 project and choose a **FogBugz project o
 
 For a directly linked FogBugz project, optionally choose a **FogBugz area**. **All areas** includes the entire project. A selected area restricts case lists, thread creation from those lists, and automation to cases in that area. Project groups cannot have an area restriction. Changing or clearing the project, group, or area preserves thread-case links and resets automation tracking.
 
-Open **Fogbugz Cases** from the sidebar menu or command palette to see open cases assigned to that account in linked projects. Search, filter, or refresh the list. The **+** menu processes a case in a new linked thread. When several T3 projects match, choose the destination project first. Existing threads appear as direct links.
+Open **Fogbugz Cases** from the command palette to see open cases assigned to that account in linked projects. To show its **#** shortcut below the thread list, enable **Settings > MGGM > Layout > Fogbugz global case list**. The shortcut is off by default. Search, filter, or refresh the list. The **+** menu processes a case in a new linked thread. When several T3 projects match, choose the destination project first. Existing threads appear as direct links.
 
 The **Issues** page includes mapped FogBugz cases alongside the other trackers. Select any combination of trackers in **Filter by tracker**, or choose **All**. Click a case title to open its details and history in a tab beside the list. You can keep several cases open and switch between them.
 

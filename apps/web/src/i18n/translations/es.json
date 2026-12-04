@@ -13291,6 +13291,8 @@
   "78c310c8df8e0b96": "Group idle threads by activity and project, with compact project cards and group separators.",
   "ece7e79a4074098c": "Reset MGGM thread layout to default",
   "6072c915b4477ebb": "MGGM thread layout",
+  "49f140aff6a00b3d": "Lista global de casos de FogBugz",
+  "72be593692663630": "Muestra un acceso directo a la lista de casos de FogBugz debajo de la lista de hilos.",
   "14fdec436d8cd0f8": "Bash script on this environment, run after successful sign-in. Use an absolute path or ~/; leave empty to skip.",
   "7116efc4de391dc6": "Reset pd-secrets post-login script to default",
   "f9b3e1850f2ff5fd": "Post-login script",

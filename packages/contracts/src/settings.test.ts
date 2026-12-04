@@ -34,6 +34,20 @@ const decodeStoredClientSettings = Schema.decodeUnknownSync(StoredClientSettings
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 
 describe("MGGM thread sidebar settings", () => {
+  it("hides the global FogBugz shortcut in existing settings and persists an explicit opt-in", () => {
+    expect(decodeClientSettings({}).mggmFogBugzFalllistenSymbolAnzeigen).toBe(false);
+    expect(
+      decodeStoredClientSettings({ mggmThreadSidebarEnabled: true })
+        .mggmFogBugzFalllistenSymbolAnzeigen,
+    ).toBe(false);
+    const enabled = decodeClientSettings(
+      decodeClientSettingsPatch({ mggmFogBugzFalllistenSymbolAnzeigen: true }),
+    );
+    expect(
+      decodeStoredClientSettings(encodeClientSettings(enabled)).mggmFogBugzFalllistenSymbolAnzeigen,
+    ).toBe(true);
+  });
+
   it("enables the layout for new and stored settings and preserves an explicit opt-out", () => {
     expect(decodeClientSettings({}).mggmThreadSidebarEnabled).toBe(true);
     expect(decodeStoredClientSettings({}).mggmThreadSidebarEnabled).toBe(true);

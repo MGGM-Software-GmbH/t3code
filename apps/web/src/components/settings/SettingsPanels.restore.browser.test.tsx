@@ -170,6 +170,14 @@ describe("restoring V2 settings", () => {
     await screen.getByRole("button", { name: "Reset MGGM thread layout to default" }).click();
     expect(state.update).toHaveBeenLastCalledWith({ mggmThreadSidebarEnabled: true });
   });
+  it("can restore the global FogBugz shortcut as the only changed setting", async () => {
+    setup();
+    state.settings = { ...DEFAULT_UNIFIED_SETTINGS, mggmFogBugzFalllistenSymbolAnzeigen: true };
+    await using screen = await renderRestore();
+    expect(screen.restore.changedSettingLabels).toEqual(["Fogbugz global case list"]);
+    await act(() => screen.restore.restoreDefaults());
+    expect(state.update.mock.calls[0]?.[0].mggmFogBugzFalllistenSymbolAnzeigen).toBe(false);
+  });
   it("restores model capacity retries after disabling them", async () => {
     setup();
     state.settings = { ...DEFAULT_UNIFIED_SETTINGS, modelCapacityRetryDelayMinutes: 0 };

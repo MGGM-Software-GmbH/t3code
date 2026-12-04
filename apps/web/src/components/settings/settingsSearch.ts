@@ -490,6 +490,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["sidebar idle 24h projects groups pinned compact activity separators"],
   },
   {
+    id: "mggm-fogbugz-global-case-list",
+    title: msg("Fogbugz global case list"),
+    to: "/settings/mggm",
+    searchTerms: ["fogbugz sidebar shortcut icon thread list issues fallliste symbol"],
+  },
+  {
     id: "mggm-auto-svn-update",
     title: msg("Auto-SVN-Update ~/.claude/"),
     to: "/settings/mggm",

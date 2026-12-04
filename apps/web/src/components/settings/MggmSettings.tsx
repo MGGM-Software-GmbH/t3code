@@ -23,6 +23,7 @@ export function MggmSettingsPanel() {
   const uebersetzen = useGT();
   const browserSignInHelpId = useId();
   const searchableSetting = useSearchableSetting();
+  const falllistenSymbol = searchableSetting("mggm-fogbugz-global-case-list");
   const { target, connectedEnvironments } = useSettingsScope();
   const svnAvailable =
     connectedEnvironments.length > 0 &&
@@ -159,6 +160,29 @@ export function MggmSettingsPanel() {
               checked={enabled}
               onCheckedChange={(checked) => updateSettings({ mggmThreadSidebarEnabled: checked })}
               aria-label={uebersetzen("MGGM thread layout")}
+            />
+          }
+        />
+        <SettingsRow
+          {...falllistenSymbol}
+          description={uebersetzen(
+            "Show a shortcut to the FogBugz case list below the thread list.",
+          )}
+          resetAction={
+            settings.mggmFogBugzFalllistenSymbolAnzeigen ? (
+              <SettingResetButton
+                ariaLabel={uebersetzen("Reset to default")}
+                onClick={() => updateSettings({ mggmFogBugzFalllistenSymbolAnzeigen: false })}
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              aria-label={falllistenSymbol.title}
+              checked={settings.mggmFogBugzFalllistenSymbolAnzeigen}
+              onCheckedChange={(checked) =>
+                updateSettings({ mggmFogBugzFalllistenSymbolAnzeigen: checked })
+              }
             />
           }
         />
