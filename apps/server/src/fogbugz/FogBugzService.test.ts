@@ -68,15 +68,17 @@ function fixture() {
               ? "<token>private-token</token>"
               : command === "viewPerson"
                 ? "<person><ixPerson>7</ixPerson><sFullName>Test Person</sFullName></person>"
-                : command === "listProjects"
-                  ? "<projects><project><ixProject>12</ixProject><sProject>Project 12</sProject></project></projects><projectGroups><membership><ixProject>12</ixProject><ixProjectGroup>3</ixProjectGroup><sProjectGroup>MGGM</sProjectGroup></membership></projectGroups>"
-                  : command === "listCategories"
-                    ? "<categories><category><ixCategory>1</ixCategory><nIconType>1</nIconType></category></categories>"
-                    : command === "search"
-                      ? params.get("cols") === "ixBug,events"
-                        ? "<cases><case><ixBug>42</ixBug><events><event><ixBugEvent>501</ixBugEvent><sPerson>Test Person</sPerson><dt>2026-10-29T10:00:00Z</dt><s>Required behavior</s><sVerb>Edited</sVerb><sChanges>Priority changed</sChanges></event></events></case></cases>"
-                        : `<cases>${params.get("q") === "42" ? caseXml(42, 12) : caseXml(42, 12) + caseXml(43, 99) + caseXml(44, 12, 8)}</cases>`
-                      : "";
+                : command === "listCaseReleases"
+                  ? "<releaseResult><internal>true</internal></releaseResult>"
+                  : command === "listProjects"
+                    ? "<projects><project><ixProject>12</ixProject><sProject>Project 12</sProject></project></projects><projectGroups><membership><ixProject>12</ixProject><ixProjectGroup>3</ixProjectGroup><sProjectGroup>MGGM</sProjectGroup></membership></projectGroups>"
+                    : command === "listCategories"
+                      ? "<categories><category><ixCategory>1</ixCategory><nIconType>1</nIconType></category></categories>"
+                      : command === "search"
+                        ? params.get("cols")?.split(",").includes("events")
+                          ? "<cases><case><ixBug>42</ixBug><events><event><ixBugEvent>501</ixBugEvent><sPerson>Test Person</sPerson><dt>2026-10-29T10:00:00Z</dt><s>Required behavior</s><sVerb>Edited</sVerb><sChanges>Priority changed</sChanges></event></events></case></cases>"
+                          : `<cases>${params.get("q") === "42" ? caseXml(42, 12) : caseXml(42, 12) + caseXml(43, 99) + caseXml(44, 12, 8)}</cases>`
+                        : "";
     return new Response(`<response>${content}</response>`, {
       headers:
         command === "browserSession" && params.has("token")
@@ -134,7 +136,7 @@ describe("FogBugz integration persistence and access", () => {
           if (
             cmd === "search" &&
             params.get("q") === "42" &&
-            params.get("cols") !== "ixBug,events"
+            !params.get("cols")?.split(",").includes("events")
           ) {
             expect(params.get("cols")).toContain("ixBugEventLatest");
             const actions = writable
@@ -380,7 +382,10 @@ describe("FogBugz integration persistence and access", () => {
           }
           if (parameters.get("cmd") === "listStatuses")
             return new Response("<response><statuses/></response>");
-          if (parameters.get("cmd") === "search" && parameters.get("cols") !== "ixBug,events") {
+          if (
+            parameters.get("cmd") === "search" &&
+            !parameters.get("cols")?.split(",").includes("events")
+          ) {
             queries.push(parameters.get("q")!);
             const content = parameters.get("cols")?.startsWith("ixBug,ixProject,ixArea,ixStatus,")
               ? [42, 45]
@@ -727,7 +732,8 @@ describe("FogBugz integration persistence and access", () => {
         ]);
         expect(yield* service.thread(threadId)).toBeNull();
         const eventRequests = () =>
-          test.requests.filter((request) => request.get("cols") === "ixBug,events").length;
+          test.requests.filter((request) => request.get("cols")?.split(",").includes("events"))
+            .length;
         expect(eventRequests()).toBe(1);
         expect((yield* Effect.flip(service.caseContext({ threadId, caseId: 43 }))).code).toBe(
           "project",

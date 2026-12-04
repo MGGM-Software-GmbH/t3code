@@ -476,11 +476,26 @@ export const layer = Layer.effect(
           item = yield* caseForProject(input.projectId, input.caseId);
         }
         const current = yield* authenticated();
-        const events = yield* call((api, token) => api.caseEvents(token, item.id));
+        const mitFallkopf = "mitFallkopf" in input && input.mitFallkopf === true;
+        const [details, releaseKopf] = yield* Effect.all(
+          [
+            call((api, token) => api.caseDetails(token, item.id, mitFallkopf)),
+            mitFallkopf
+              ? call((api, token) => api.fallReleases(token, item.id)).pipe(
+                  Effect.match({
+                    onSuccess: (releases) => (releases.length ? { releases } : {}),
+                    onFailure: () => ({ releaseFehler: true }),
+                  }),
+                )
+              : Effect.succeed({}),
+          ],
+          { concurrency: "unbounded" },
+        );
         return {
           case: item,
           url: new URL(`default.asp?${item.id}`, current.current.baseUrl).href,
-          events,
+          ...details,
+          ...releaseKopf,
         };
       }, lock.withPermit),
       status: Effect.fn("FogBugz.status")(function* () {

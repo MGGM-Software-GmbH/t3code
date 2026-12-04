@@ -1,5 +1,6 @@
 import {
   FogBugzArea,
+  type FogBugzAufwand,
   FogBugzOperation,
   type FogBugzOptionsInput,
   type FogBugzOption,
@@ -111,6 +112,30 @@ function child(node: XmlNode, name: string): XmlNode {
   return found;
 }
 const value = (node: XmlNode, name: string) => child(node, name).text;
+const feld = (node: XmlNode, name: string) =>
+  node.children.find((field) => field.name === name)?.text;
+
+function fallAufwand(item: XmlNode) {
+  const daten = item.children.find((node) => node.name === "case-billing-infos");
+  if (!daten) return undefined;
+  const stunden = (name: string) => {
+    const text = value(daten, name).trim();
+    const zahl = Number(text);
+    if (!text || !Number.isFinite(zahl)) throw new FogBugzError({ code: "response" });
+    return zahl;
+  };
+  return {
+    hrsBillableEst: stunden("hrsBillableEst"),
+    hrsCurrEst: stunden("hrsCurrEst"),
+    hrsXtTotal: stunden("hrsXtTotal"),
+    hrsXtBillable: stunden("hrsXtBillable"),
+    hrsXtCurrentMonthTotal: stunden("hrsXtCurrentMonthTotal"),
+    hrsXtCurrentMonthBillable: stunden("hrsXtCurrentMonthBillable"),
+    ...(feld(daten, "sAbrechnungsregeln")
+      ? { sAbrechnungsregeln: value(daten, "sAbrechnungsregeln") }
+      : {}),
+  } satisfies typeof FogBugzAufwand.Type;
+}
 const id = (text: string) => decodeId(Number(text));
 function boolean(text: string): boolean {
   if (text === "1" || text.toLowerCase() === "true") return true;
@@ -500,13 +525,15 @@ export class FogBugzApi {
       }));
   }
 
-  async caseEvents(token: string, caseId: number) {
+  async caseDetails(token: string, caseId: number, mitFallkopf = true) {
     const cases = child(
       await this.request({
         cmd: "search",
         token,
         q: String(caseId),
-        cols: "ixBug,events",
+        cols: mitFallkopf
+          ? "ixBug,events,sArea,ixFixFor,sFixFor,labels,fInternal,noticeCount,dtCaseNotified,dtCaseNotifiedFirst,case-billing-infos"
+          : "ixBug,events",
         max: "1",
         eventsOrder: "asc",
         eventsLimit: "0",
@@ -517,7 +544,7 @@ export class FogBugzApi {
       (node) => node.name === "case" && id(value(node, "ixBug")) === caseId,
     );
     if (!item) throw new FogBugzError({ code: "access" });
-    return child(item, "events")
+    const events = child(item, "events")
       .children.filter((node) => node.name === "event")
       .map((event) => {
         const verb = event.children.find((field) => field.name === "sVerb")?.text;
@@ -533,8 +560,86 @@ export class FogBugzApi {
           ...(verb ? { verb } : {}),
           ...(evtDescription ? { evtDescription } : {}),
           ...(changes ? { changes } : {}),
+          ...(feld(event, "fInternal") && boolean(value(event, "fInternal"))
+            ? { intern: true }
+            : {}),
+          ...(feld(event, "fPinned") && boolean(value(event, "fPinned"))
+            ? { angepinnt: true }
+            : {}),
+          ...(feld(event, "fSuppressNotificationEmails") &&
+          boolean(value(event, "fSuppressNotificationEmails"))
+            ? { ohneMail: true }
+            : {}),
         };
       });
+    const aufwand = fallAufwand(item);
+    const labels = item.children
+      .find((node) => node.name === "labels")
+      ?.children.filter((node) => node.name === "label" && node.attributes.name)
+      .map((node) => ({ name: node.attributes.name!, color: node.attributes.color ?? "" }));
+    const anzahl = Number(feld(item, "noticeCount"));
+    const datum = timestamp(feld(item, "dtCaseNotified") ?? "");
+    return {
+      events,
+      ...(feld(item, "sArea") ? { bereich: value(item, "sArea") } : {}),
+      ...(Number(feld(item, "ixFixFor")) > 1 && feld(item, "sFixFor")
+        ? { teilprojekt: value(item, "sFixFor") }
+        : {}),
+      ...(feld(item, "fInternal") && boolean(value(item, "fInternal")) ? { intern: true } : {}),
+      ...(labels?.length ? { labels } : {}),
+      ...(anzahl > 0 && datum
+        ? {
+            benachrichtigung: {
+              anzahl,
+              datum,
+              seit: timestamp(feld(item, "dtCaseNotifiedFirst") ?? ""),
+            },
+          }
+        : {}),
+      ...(aufwand ? { aufwand } : {}),
+    };
+  }
+
+  async fallReleases(token: string, caseId: number) {
+    const response = await this.request(
+      { cmd: "listCaseReleases", token, ixBug: String(caseId) },
+      undefined,
+      true,
+    );
+    const error = response.children.find((node) => node.name === "error");
+    if (error) {
+      if (
+        error.attributes.code === "27" ||
+        ["RELEASE_DISABLED", "RELEASE_ACCESS_DENIED", "RELEASE_PROJECT_DISABLED"].includes(
+          error.attributes.type ?? "",
+        )
+      )
+        return [];
+      throw responseError(error.attributes.code);
+    }
+    const result = child(response, "releaseResult");
+    const intern = boolean(value(result, "internal"));
+    return result.children
+      .filter((node) => node.name === "releases" && node.children.length > 0)
+      .map((node) => ({
+        name: value(node, "sName"),
+        testDatum: value(node, "dtTestReleasePlannedLabel"),
+        live: intern
+          ? value(
+              node,
+              feld(node, "dtLiveReleased") ? "dtLiveReleasedLabel" : "dtLiveReleasePlannedLabel",
+            )
+          : (feld(node, "sCustomerLiveWeek") ?? ""),
+        ...(intern
+          ? {
+              intern: {
+                risiko: Number(value(node, "nrisk")),
+                teststand: Number(value(node, "nteststate")),
+                verantwortlich: value(node, "sTestOwner"),
+              },
+            }
+          : {}),
+      }));
   }
 
   async caseStates(token: string, query: string) {

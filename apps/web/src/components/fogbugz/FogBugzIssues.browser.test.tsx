@@ -155,6 +155,30 @@ function issueFixture(authenticated = true) {
       const { caseId } = input;
       return Effect.succeed({
         case: caseId === 42 ? item : second,
+        ...(caseId === 42 && input.mitFallkopf
+          ? {
+              bereich: "Operations",
+              teilprojekt: "Winter delivery",
+              intern: true,
+              labels: [{ name: "Regression", color: "#c06050" }],
+              releases: [
+                {
+                  name: "December update",
+                  testDatum: "05.12.2026",
+                  live: "08.12.2026",
+                  intern: { risiko: 2, teststand: 1, verantwortlich: "Robin Tester" },
+                },
+              ],
+              aufwand: {
+                hrsBillableEst: 16,
+                hrsCurrEst: 30,
+                hrsXtTotal: 24,
+                hrsXtBillable: 18,
+                hrsXtCurrentMonthTotal: 8,
+                hrsXtCurrentMonthBillable: 6,
+              },
+            }
+          : {}),
         url: baseUrl + "default.asp?" + caseId,
         events: [
           {
@@ -267,6 +291,7 @@ it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", a
   await expect.element(screen.getByText("Case history for #42")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "#43 Show delivery status" }));
   await expect.element(screen.getByText("Case history for #43")).toBeVisible();
+  expect(screen.getByText("Customer approval", { exact: true }).elements()).toHaveLength(0);
   await userEvent.click(
     page
       .elementLocator(screen.container.querySelector("[data-right-panel-tab-list]")!)
@@ -325,6 +350,25 @@ it("keeps assignment details and field changes together between the two case not
   const note = screen.getByText("Case history for #42");
   await expect.element(note).toBeVisible();
   const history = note.element().closest("ol")!;
+  await expect.element(screen.getByText("Area: Operations")).toBeVisible();
+  await expect.element(screen.getByText("Milestone: Winter delivery")).toBeVisible();
+  await userEvent.click(screen.getByText("Release: December update"));
+  await expect.element(screen.getByText("Risk: Medium")).toBeVisible();
+  await userEvent.click(screen.getByText("Release: December update"));
+  const budget = screen.getByText("Customer approval", { exact: true }).first();
+  await userEvent.hover(budget);
+  await vi.waitFor(() => {
+    const popup = document.querySelector('[data-slot="tooltip-popup"]');
+    expect(popup?.textContent).toContain("Billable share");
+    expect(getComputedStyle(popup!).opacity).toBe("1");
+  });
+  await page.screenshot({ path: ".t3/fogbugz-aufwand-tooltip.png" });
+  await userEvent.click(budget);
+  const zahlen = budget.element().closest("details")!.querySelector("dl")!;
+  expect(zahlen.textContent).toContain("Over target2 h");
+  expect(zahlen.textContent).toContain("Of which this month6 h");
+  expect(zahlen.textContent).toContain("Billable share75%");
+  await userEvent.click(budget);
   const entries = history.querySelectorAll("li");
   expect(entries).toHaveLength(3);
   expect(entries[0]?.textContent).toContain("The original project");

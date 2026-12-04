@@ -16,6 +16,8 @@ import { useEnvironmentQuery, formatEnvironmentQueryError } from "~/state/query"
 import { fogbugzEnvironment } from "~/state/fogbugz";
 import { formatGermanTimestamp } from "~/timestampFormat";
 import { FogBugzCategoryIcon } from "./FogBugzCategoryIcon";
+import { FogBugzAufwand } from "./FogBugzAufwand";
+import { pullRequestLabelColor } from "../pullRequest/pullRequestList.logic";
 import { IssueCommentForm } from "../issue/IssueCommentComposer";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -234,12 +236,98 @@ function ConnectedCase({
               <FogBugzCategoryIcon item={context.case} />
               {context.case.title}
             </h2>
+            {context.bereich || context.teilprojekt || context.intern || context.labels?.length ? (
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                {context.bereich && <span>{gt("Area: {area}", { area: context.bereich })}</span>}
+                {context.teilprojekt && (
+                  <span>{gt("Milestone: {milestone}", { milestone: context.teilprojekt })}</span>
+                )}
+                {context.intern && <strong>{gt("Internal case")}</strong>}
+                {context.labels?.map((label) => (
+                  <span
+                    key={label.name}
+                    className="inline-flex items-center gap-1 rounded-sm border px-1.5 text-foreground"
+                  >
+                    <span
+                      className="size-2 rounded-full"
+                      style={{ backgroundColor: pullRequestLabelColor(label.color) ?? undefined }}
+                    />
+                    {label.name}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {context.releases?.map((release) => (
+              <details key={release.name} className="mt-1 text-xs text-muted-foreground">
+                <summary className="w-fit cursor-pointer font-medium">
+                  {gt("Release: {name}", { name: release.name })}
+                </summary>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                  <span>{gt("Test release: {date}", { date: release.testDatum })}</span>
+                  <span>
+                    {gt("Live release: {date}", { date: release.live || gt("Unpublished") })}
+                  </span>
+                  {release.intern && (
+                    <>
+                      <span>
+                        {gt("Risk: {risk}", {
+                          risk:
+                            [gt("Unrated"), gt("Low"), gt("Medium"), gt("High"), gt("Critical")][
+                              release.intern.risiko
+                            ] ?? release.intern.risiko,
+                        })}
+                      </span>
+                      <span>
+                        {gt("Test status: {status}", {
+                          status:
+                            [
+                              gt("Untested"),
+                              gt("In testing"),
+                              gt("Passed"),
+                              gt("Failed"),
+                              gt("Intentionally untested"),
+                            ][release.intern.teststand] ?? release.intern.teststand,
+                        })}
+                      </span>
+                      <span>
+                        {gt("Test owner: {name}", {
+                          name: release.intern.verantwortlich || gt("Unassigned"),
+                        })}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </details>
+            ))}
+            {context.releaseFehler && (
+              <p className="mt-1 text-xs text-destructive">
+                {gt("Release details could not be loaded.")}
+              </p>
+            )}
+            {context.benachrichtigung && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {gt("Unread notifications: {count} · {date}", {
+                  count: context.benachrichtigung.anzahl,
+                  date: formatGermanTimestamp(context.benachrichtigung.datum),
+                })}
+                {context.benachrichtigung.anzahl > 1 && context.benachrichtigung.seit && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    {gt("Since {date}", {
+                      date: formatGermanTimestamp(context.benachrichtigung.seit),
+                    })}
+                  </>
+                )}
+              </p>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
               {context.case.priorityId !== undefined && (
                 <span className="text-muted-foreground">
                   <T>
                     Prio <Var>{context.case.priorityId}</Var>
                   </T>
+                  {context.case.priority && <> · {context.case.priority}</>}
                 </span>
               )}
               {context.case.open && operations.includes("edit") && editing ? (
@@ -300,6 +388,7 @@ function ConnectedCase({
                 </Button>
               )}
             </div>
+            {context.aufwand && <FogBugzAufwand aufwand={context.aufwand} />}
             {error && (
               <p role="alert" className="mt-2 text-sm text-destructive">
                 {error}
@@ -313,6 +402,7 @@ function ConnectedCase({
                 >
                   <div className="px-3 py-2">
                     <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                      {event.intern && <span className="font-medium">{gt("Internal")}</span>}
                       <strong className="wrap-anywhere text-sm font-semibold">
                         {event.evtDescription
                           ? decodeHTML(event.evtDescription)
@@ -326,6 +416,8 @@ function ConnectedCase({
                           {formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
                         </time>
                       )}
+                      {event.ohneMail && <span className="text-xs">{gt("No email")}</span>}
+                      {event.angepinnt && <span className="text-xs">{gt("Pinned")}</span>}
                     </div>
                     {event.changes && (
                       <p className="mt-1 whitespace-pre-wrap wrap-anywhere text-xs leading-relaxed text-foreground/85">

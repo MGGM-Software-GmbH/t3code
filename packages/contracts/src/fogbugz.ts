@@ -113,11 +113,50 @@ export const FogBugzCaseEvent = Schema.Struct({
   verb: Schema.optionalKey(Schema.String),
   evtDescription: Schema.optionalKey(Schema.String),
   changes: Schema.optionalKey(Schema.String),
+  intern: Schema.optionalKey(Schema.Boolean),
+  ohneMail: Schema.optionalKey(Schema.Boolean),
+  angepinnt: Schema.optionalKey(Schema.Boolean),
+});
+export const FogBugzAufwand = Schema.Struct({
+  hrsBillableEst: Schema.Finite,
+  hrsCurrEst: Schema.Finite,
+  hrsXtTotal: Schema.Finite,
+  hrsXtBillable: Schema.Finite,
+  hrsXtCurrentMonthTotal: Schema.Finite,
+  hrsXtCurrentMonthBillable: Schema.Finite,
+  sAbrechnungsregeln: Schema.optionalKey(Schema.String),
 });
 export const FogBugzCaseContext = Schema.Struct({
   case: FogBugzCase,
   url: Schema.String,
   events: Schema.Array(FogBugzCaseEvent),
+  bereich: Schema.optionalKey(Schema.String),
+  teilprojekt: Schema.optionalKey(Schema.String),
+  intern: Schema.optionalKey(Schema.Boolean),
+  labels: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ name: Schema.String, color: Schema.String })),
+  ),
+  benachrichtigung: Schema.optionalKey(
+    Schema.Struct({ anzahl: Schema.Int, datum: Schema.String, seit: Schema.NullOr(Schema.String) }),
+  ),
+  aufwand: Schema.optionalKey(FogBugzAufwand),
+  releases: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        testDatum: Schema.String,
+        live: Schema.String,
+        intern: Schema.optionalKey(
+          Schema.Struct({
+            risiko: Schema.Int,
+            teststand: Schema.Int,
+            verantwortlich: Schema.String,
+          }),
+        ),
+      }),
+    ),
+  ),
+  releaseFehler: Schema.optionalKey(Schema.Boolean),
 });
 export type FogBugzCaseContext = typeof FogBugzCaseContext.Type;
 export const FogBugzCaseContextInput = Schema.Union([
@@ -126,6 +165,7 @@ export const FogBugzCaseContextInput = Schema.Union([
     projectId: ProjectId,
     caseId: FogBugzId,
     account: Schema.optionalKey(FogBugzAccount),
+    mitFallkopf: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export const FogBugzThreadLink = Schema.Struct({

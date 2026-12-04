@@ -7,7 +7,9 @@ describe("FogBugz API", () => {
       "https://fogbugz.example/",
       async () => new Response('<response><error code="10">Invalid input</error></response>'),
     );
-    await expect(api.caseEvents("test-token", 42)).rejects.toMatchObject({ code: "invalid_query" });
+    await expect(api.caseDetails("test-token", 42)).rejects.toMatchObject({
+      code: "invalid_query",
+    });
     await expect(api.areas("test-token", 12)).rejects.toMatchObject({ code: "access" });
   });
 
@@ -136,7 +138,7 @@ describe("FogBugz API", () => {
         ),
       );
     const api = new FogBugzApi("https://fogbugz.example/", fetch);
-    expect(await api.caseEvents("private-token", 42)).toEqual([
+    expect((await api.caseDetails("private-token", 42)).events).toEqual([
       {
         id: 501,
         author: "Test & User",
@@ -149,7 +151,7 @@ describe("FogBugz API", () => {
     const body = new URLSearchParams(String(fetch.mock.calls[0]?.[1]?.body));
     expect(Object.fromEntries(body)).toMatchObject({
       q: "42",
-      cols: "ixBug,events",
+      cols: expect.stringContaining("case-billing-infos"),
       eventsOrder: "asc",
       eventsLimit: "0",
     });
@@ -157,11 +159,56 @@ describe("FogBugz API", () => {
     fetch.mockResolvedValue(
       new Response("<response><cases><case><ixBug>43</ixBug><events/></case></cases></response>"),
     );
-    await expect(api.caseEvents("private-token", 42)).rejects.toMatchObject({ code: "access" });
+    await expect(api.caseDetails("private-token", 42)).rejects.toMatchObject({ code: "access" });
     fetch.mockResolvedValue(
       new Response("<response><cases><case><ixBug>42</ixBug><events/></case></cases></response>"),
     );
-    expect(await api.caseEvents("private-token", 42)).toEqual([]);
+    expect(await api.caseDetails("private-token", 42)).toEqual({ events: [] });
+  });
+  it("keeps zero, fractional and over-budget hours distinct from an absent or incomplete billing block", async () => {
+    const daten =
+      "<hrsBillableEst>4.5</hrsBillableEst><hrsCurrEst>8</hrsCurrEst><hrsXtTotal>9</hrsXtTotal><hrsXtBillable>5</hrsXtBillable><hrsXtCurrentMonthTotal>1</hrsXtCurrentMonthTotal><hrsXtCurrentMonthBillable>0</hrsXtCurrentMonthBillable>";
+    let xml = daten;
+    const api = new FogBugzApi(
+      "https://fogbugz.example/",
+      async () =>
+        new Response(
+          "<response><cases><case><ixBug>12</ixBug><events/><ixFixFor>1</ixFixFor><sFixFor>Undecided</sFixFor><sArea>Backend</sArea><labels><label name='OPS' color='009900'/></labels><fInternal>true</fInternal><case-billing-infos>" +
+            xml +
+            "</case-billing-infos></case></cases></response>",
+        ),
+    );
+    expect(await api.caseDetails("test", 12)).toEqual({
+      events: [],
+      bereich: "Backend",
+      intern: true,
+      labels: [{ name: "OPS", color: "009900" }],
+      aufwand: {
+        hrsBillableEst: 4.5,
+        hrsCurrEst: 8,
+        hrsXtTotal: 9,
+        hrsXtBillable: 5,
+        hrsXtCurrentMonthTotal: 1,
+        hrsXtCurrentMonthBillable: 0,
+      },
+    });
+    xml = daten.replace(">0<", "><");
+    await expect(api.caseDetails("test", 12)).rejects.toMatchObject({ code: "response" });
+  });
+  it("keeps release facts within the scope of the FogBugz response", async () => {
+    let xml =
+      "<releaseResult><internal>false</internal><releases><sName>R1</sName><dtTestReleasePlannedLabel>07.12.</dtTestReleasePlannedLabel><sCustomerLiveWeek>2026-W51</sCustomerLiveWeek><sTestOwner>Private</sTestOwner></releases></releaseResult>";
+    const api = new FogBugzApi(
+      "https://fogbugz.example/",
+      async () => new Response("<response>" + xml + "</response>"),
+    );
+    expect(await api.fallReleases("test", 12)).toEqual([
+      { name: "R1", testDatum: "07.12.", live: "2026-W51" },
+    ]);
+    xml = '<error code="13" type="RELEASE_DISABLED"/>';
+    expect(await api.fallReleases("test", 12)).toEqual([]);
+    xml = '<error code="0" type="RELEASE_UNAVAILABLE"/>';
+    await expect(api.fallReleases("test", 12)).rejects.toMatchObject({ _tag: "FogBugzError" });
   });
   it("sends credentials and tokens only in POST bodies and refuses redirects", async () => {
     const fetch = vi
