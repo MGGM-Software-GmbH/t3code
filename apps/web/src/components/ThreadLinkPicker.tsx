@@ -15,11 +15,13 @@ type ThreadShell = ReturnType<typeof useVisibleThreadShells>[number];
 export function ThreadLinkPicker({
   environmentId,
   pending,
+  includeThread,
   isLinked,
   onSelect,
 }: {
   environmentId: EnvironmentId;
   pending: boolean;
+  includeThread?: (thread: ThreadShell) => boolean;
   isLinked: (thread: ThreadShell) => boolean;
   onSelect: (threadId: ThreadId) => void;
 }) {
@@ -40,6 +42,7 @@ export function ThreadLinkPicker({
       (thread) =>
         thread.environmentId === environmentId &&
         thread.archivedAt === null &&
+        (!includeThread || includeThread(thread)) &&
         matches(`${thread.title} ${projectNames.get(thread.projectId) ?? ""}`),
     )
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));

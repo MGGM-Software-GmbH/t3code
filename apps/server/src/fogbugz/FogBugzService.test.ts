@@ -106,6 +106,81 @@ const seed = Effect.gen(function* () {
 
 describe("FogBugz integration persistence and access", () => {
   it.effect(
+    "attaches active project threads from a case without replacing a concurrent link",
+    () => {
+      const test = fixture();
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const service = yield* FogBugzService;
+        const connection = yield* service.connect(credentials);
+        yield* service.linkProject({ projectId, fogbugzProjectId: 12 });
+        const account = { connectionId: connection.id, personId: 7, baseUrl: connection.baseUrl };
+        const fall = { projectId, caseId: 42, ...account };
+        const link = (id: ThreadId) => service.linkThread({ threadId: id, fall });
+        const context = () =>
+          service.caseContext({ projectId, caseId: 42, account, mitFallkopf: true });
+        expect((yield* context()).projektVerknuepfungen).toEqual([]);
+        expect(
+          (yield* service.caseContext({ projectId, caseId: 42 })).projektVerknuepfungen,
+        ).toBeUndefined();
+        expect(
+          (yield* Effect.flip(service.linkThread({ threadId, fall: { ...fall, personId: 8 } })))
+            .code,
+        ).toBe("case_conflict");
+        expect(
+          (yield* Effect.flip(service.linkThread({ threadId, fall: { ...fall, caseId: 43 } })))
+            .code,
+        ).toBe("project");
+        expect((yield* Effect.flip(link(ThreadId.make("missing")))).code).toBe(
+          "thread_link_conflict",
+        );
+        const fremdesProjekt = ProjectId.make("other-project");
+        yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at) VALUES (${fremdesProjekt}, 'Other project', '/tmp/other', '[]', '2026-01-01', '2026-01-01')`;
+        const weitere = ThreadId.make("second-thread");
+        const fremd = ThreadId.make("other-thread");
+        for (const [id, projekt] of [
+          [weitere, projectId],
+          [fremd, fremdesProjekt],
+        ] as const) {
+          yield* sql`INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json) VALUES (${id}, ${projekt}, ${id}, 'codex', 'full-access', 'default', '2026-01-01', '2026-01-01', '{}')`;
+        }
+        expect((yield* Effect.flip(link(fremd))).code).toBe("thread_link_conflict");
+        yield* service.linkThread({ threadId: fremd, caseId: 42 });
+        yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = '2026-01-02' WHERE thread_id = ${threadId}`;
+        expect((yield* Effect.flip(link(threadId))).code).toBe("thread_link_conflict");
+        yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = NULL WHERE thread_id = ${threadId}`;
+        yield* link(threadId);
+        yield* link(threadId);
+        yield* service.linkThread({ threadId: weitere, caseId: 44 });
+        expect((yield* Effect.flip(link(weitere))).code).toBe("thread_link_conflict");
+        expect((yield* service.thread(weitere))?.caseId).toBe(44);
+        expect((yield* context()).projektVerknuepfungen).toEqual([
+          { id: weitere, titel: null },
+          { id: threadId, titel: "Existing thread" },
+        ]);
+        yield* service.linkThread({ threadId: weitere, caseId: null });
+        yield* link(weitere);
+        expect((yield* context()).projektVerknuepfungen?.map((row) => row.titel)).toEqual([
+          weitere,
+          "Existing thread",
+        ]);
+        yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = '2026-01-02' WHERE thread_id = ${weitere}`;
+        expect((yield* context()).projektVerknuepfungen).toEqual([
+          { id: threadId, titel: "Existing thread" },
+        ]);
+        yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = NULL WHERE thread_id = ${weitere}`;
+        yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = '2026-01-02' WHERE thread_id = ${weitere}`;
+        expect((yield* Effect.flip(link(weitere))).code).toBe("thread_link_conflict");
+        expect((yield* context()).projektVerknuepfungen).toEqual([
+          { id: threadId, titel: "Existing thread" },
+        ]);
+      }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+    },
+  );
+
+  it.effect(
     "writes native case actions against the displayed revision and checks access and workflow",
     () => {
       const test = fixture();

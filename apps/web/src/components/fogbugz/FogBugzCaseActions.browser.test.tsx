@@ -337,6 +337,7 @@ it("links, opens and unlinks a case without a project mapping on wide and narrow
       Effect.succeed(input.threadId === thread.id ? linked : null),
     [WS_METHODS.fogbugzThreadCases]: () => Effect.succeed([]),
     [WS_METHODS.fogbugzLinkThread]: (input: typeof FogBugzLinkThreadInput.Type) => {
+      if (!("caseId" in input)) throw new Error("Expected a link from the thread settings");
       if (input.caseId === 999) {
         return Effect.fail(new FogBugzError({ code: "access" }));
       }

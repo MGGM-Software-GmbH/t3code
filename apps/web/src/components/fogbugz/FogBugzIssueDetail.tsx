@@ -17,6 +17,7 @@ import { fogbugzEnvironment } from "~/state/fogbugz";
 import { formatGermanTimestamp } from "~/timestampFormat";
 import { FogBugzCategoryIcon } from "./FogBugzCategoryIcon";
 import { FogBugzAufwand } from "./FogBugzAufwand";
+import { FogBugzFallThreads } from "./FogBugzFallThreads";
 import { pullRequestLabelColor } from "../pullRequest/pullRequestList.logic";
 import { IssueCommentForm } from "../issue/IssueCommentComposer";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
@@ -202,13 +203,21 @@ function ConnectedCase({
         <div className="flex items-center justify-between gap-2">
           {context && (
             <a
-              className="text-sm text-muted-foreground hover:underline"
+              className="min-w-0 flex-1 truncate text-sm text-muted-foreground hover:underline"
               href={context.url}
               target="_blank"
               rel="noopener noreferrer"
             >
               {context.case.projectName} #{caseId}
             </a>
+          )}
+          {context?.projektVerknuepfungen && (
+            <FogBugzFallThreads
+              environmentId={environmentId}
+              target={target}
+              verknuepfungen={context.projektVerknuepfungen}
+              refresh={refreshCase}
+            />
           )}
           <Button
             variant="ghost"

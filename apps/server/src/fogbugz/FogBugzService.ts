@@ -496,6 +496,15 @@ export const layer = Layer.effect(
           url: new URL(`default.asp?${item.id}`, current.current.baseUrl).href,
           ...details,
           ...releaseKopf,
+          ...(mitFallkopf && "projectId" in input
+            ? {
+                projektVerknuepfungen: yield* sql<{ id: ThreadId; titel: string | null }>`
+              SELECT t.thread_id AS id, CASE WHEN f.case_id = ${item.id} THEN t.title END AS titel
+              FROM orchestration_v2_projection_threads t JOIN fogbugz_threads f ON f.thread_id = t.thread_id
+              WHERE t.project_id = ${input.projectId} AND t.deleted_at IS NULL AND t.archived_at IS NULL
+              ORDER BY t.updated_at DESC, t.thread_id`.pipe(Effect.mapError(storageError)),
+              }
+            : {}),
         };
       }, lock.withPermit),
       status: Effect.fn("FogBugz.status")(function* () {
@@ -934,6 +943,22 @@ export const layer = Layer.effect(
       linkThread: Effect.fn("FogBugz.linkThread")(function* (input) {
         return yield* lock.withPermit(
           Effect.gen(function* () {
+            if ("fall" in input) {
+              const item = yield* editTarget(input.fall);
+              // Select and attach atomically. A concurrent assignment must never replace a different case.
+              const rows = yield* sql<{
+                id: ThreadId;
+              }>`INSERT INTO fogbugz_threads (thread_id, project_id, case_id, title)
+                SELECT thread_id, project_id, ${item.id}, ${item.title}
+                FROM orchestration_v2_projection_threads
+                WHERE thread_id = ${input.threadId} AND project_id = ${input.fall.projectId} AND deleted_at IS NULL AND archived_at IS NULL
+                ON CONFLICT(thread_id) DO UPDATE SET title = excluded.title, project_id = excluded.project_id
+                WHERE fogbugz_threads.case_id = excluded.case_id RETURNING thread_id AS id`.pipe(
+                Effect.mapError(storageError),
+              );
+              if (!rows.length) return yield* new FogBugzError({ code: "thread_link_conflict" });
+              return;
+            }
             if (input.caseId === null) {
               yield* sql`DELETE FROM fogbugz_threads WHERE thread_id = ${input.threadId}`.pipe(
                 Effect.mapError(storageError),

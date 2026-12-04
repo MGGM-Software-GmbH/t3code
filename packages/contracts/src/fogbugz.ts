@@ -157,6 +157,15 @@ export const FogBugzCaseContext = Schema.Struct({
     ),
   ),
   releaseFehler: Schema.optionalKey(Schema.Boolean),
+  projektVerknuepfungen: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: ThreadId,
+        // Only expose a thread title for links to the requested case.
+        titel: Schema.NullOr(Schema.String),
+      }),
+    ),
+  ),
 });
 export type FogBugzCaseContext = typeof FogBugzCaseContext.Type;
 export const FogBugzCaseContextInput = Schema.Union([
@@ -252,10 +261,10 @@ export const FogBugzCasesInput = Schema.Struct({
   ),
   projectId: Schema.optionalKey(ProjectId),
 });
-export const FogBugzLinkThreadInput = Schema.Struct({
-  threadId: ThreadId,
-  caseId: Schema.NullOr(FogBugzId),
-});
+export const FogBugzLinkThreadInput = Schema.Union([
+  Schema.Struct({ threadId: ThreadId, caseId: Schema.NullOr(FogBugzId) }),
+  Schema.Struct({ threadId: ThreadId, fall: FogBugzEditTarget }),
+]);
 export const FogBugzCreateThreadInput = Schema.Struct({
   commandId: CommandId,
   threadId: ThreadId,
@@ -294,6 +303,8 @@ const messages = {
   area: "The FogBugz area must belong to the directly linked project. Project groups cannot be restricted to an area.",
   case_area: "This case is outside the FogBugz area linked to this T3 project.",
   thread: "Could not create or load the T3 thread.",
+  thread_link_conflict:
+    "Choose an active thread in this project that is not linked to another FogBugz case.",
   case_git:
     "Could not prepare the case Git checkout. Check the case file storage, permissions, and Git connection.",
 } as const;

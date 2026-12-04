@@ -5,6 +5,8 @@ import {
   type FogBugzCase,
   type FogBugzCaseContextInput,
   type FogBugzCasesInput,
+  type FogBugzLinkThreadInput,
+  type ThreadId,
   type FogBugzUpdateInput,
   type FogBugzOptionsInput,
   FogBugzError,
@@ -26,6 +28,8 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  threadWithHistory,
+  type FakeThread,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
@@ -48,7 +52,7 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 
 let connectionSequence = 0;
 
-function issueFixture(authenticated = true) {
+function issueFixture(authenticated = true, threads: FakeThread[] = []) {
   const projectId = ProjectId.make("project-render");
   const projectLinks = [{ projectId, fogbugzProjectId: 12, fogbugzProjectGroupId: null }];
   const baseUrl = "https://fogbugz.example/FogBugz/";
@@ -80,8 +84,19 @@ function issueFixture(authenticated = true) {
   const writes: (typeof FogBugzUpdateInput.Type)[] = [];
   const requests: IssueListInput[] = [];
   const caseRequests: (typeof FogBugzCasesInput.Type)[] = [];
-  const environment = installFakeEnvironment([], {
+  const verknuepfungen = new Map<ThreadId, number>();
+  const links: (typeof FogBugzLinkThreadInput.Type)[] = [];
+  const environment = installFakeEnvironment(threads, {
     fogbugzIssues: true,
+    extraProjects: threads.some((thread) => thread.projectId === "other-project")
+      ? [{ id: ProjectId.make("other-project"), title: "Other project" }]
+      : [],
+    [WS_METHODS.fogbugzLinkThread]: (input: typeof FogBugzLinkThreadInput.Type) => {
+      if (!("fall" in input)) throw new Error("Expected a link from the case tab");
+      links.push(input);
+      verknuepfungen.set(input.threadId, input.fall.caseId);
+      return Effect.void;
+    },
     [WS_METHODS.fogbugzStatus]: () =>
       Effect.succeed({
         connection: {
@@ -155,6 +170,15 @@ function issueFixture(authenticated = true) {
       const { caseId } = input;
       return Effect.succeed({
         case: caseId === 42 ? item : second,
+        projektVerknuepfungen: threads
+          .filter(
+            (thread) =>
+              verknuepfungen.has(thread.id) && (thread.projectId ?? projectId) === projectId,
+          )
+          .map(({ id, title }) => ({
+            id,
+            titel: verknuepfungen.get(id) === caseId ? title : null,
+          })),
         ...(caseId === 42 && input.mitFallkopf
           ? {
               bereich: "Operations",
@@ -243,6 +267,9 @@ function issueFixture(authenticated = true) {
     baseUrl,
     requests,
     caseRequests,
+    links,
+    connectionId,
+    verknuepfungen,
     item,
     writes,
     reconnect: () => {
@@ -269,6 +296,54 @@ async function mountIssues() {
   // AppRoot owns the real router and the native issue panel.
   return await render(<AppRoot router={router} />, { router: false });
 }
+
+it("links an existing project thread from the case and opens its navigation menu", async () => {
+  const verfuegbar = threadWithHistory("delivery", 1);
+  const bereitsVerknuepft = threadWithHistory("notification audit", 1);
+  const belegt = threadWithHistory("unrelated case", 1);
+  const projektfremd = {
+    ...threadWithHistory("other project", 1),
+    projectId: ProjectId.make("other-project"),
+  };
+  const fixture = issueFixture(true, [verfuegbar, bereitsVerknuepft, belegt, projektfremd]);
+  fixture.verknuepfungen.set(belegt.id, 43);
+  fixture.verknuepfungen.set(bereitsVerknuepft.id, 42);
+  using _environment = fixture.environment;
+  await using screen = await mountIssues();
+  await userEvent.click(screen.getByRole("button", { name: "#42 Restore project notifications" }));
+  const oeffnen = page.getByRole("button", { name: "Link to thread", exact: true });
+  await userEvent.click(oeffnen);
+  const picker = page.getByRole("dialog", { name: "Link issue to a thread" });
+  const option = (title: string) => picker.getByRole("option", { name: new RegExp(title) });
+  await expect.element(option(verfuegbar.title)).toBeVisible();
+  await expect.element(option(bereitsVerknuepft.title)).toHaveAttribute("aria-disabled", "true");
+  expect(option(belegt.title).elements()).toHaveLength(0);
+  expect(option(projektfremd.title).elements()).toHaveLength(0);
+  await page.screenshot({ path: ".t3/fogbugz-thread-picker-wide.png" });
+  await page.viewport(390, 844);
+  await expect.element(option(verfuegbar.title)).toBeVisible();
+  await page.screenshot({ path: ".t3/fogbugz-thread-picker-narrow.png" });
+  await userEvent.fill(picker.getByPlaceholder("Search threads or projects..."), "delivery");
+  await userEvent.click(option(verfuegbar.title));
+  await userEvent.click(page.getByRole("button", { name: "Linked from 2 threads" }));
+  const threadLink = page.getByRole("menuitem", { name: verfuegbar.title });
+  await expect.element(threadLink).toHaveAttribute("href", `/${ENVIRONMENT_ID}/${verfuegbar.id}`);
+  await expect.element(page.getByRole("menuitem", { name: bereitsVerknuepft.title })).toBeVisible();
+  expect(fixture.links).toEqual([
+    {
+      threadId: verfuegbar.id,
+      fall: {
+        caseId: 42,
+        projectId: "project-render",
+        personId: 7,
+        connectionId: fixture.connectionId,
+        baseUrl: fixture.baseUrl,
+      },
+    },
+  ]);
+  await userEvent.click(threadLink);
+  await expect.element(screen.getByText("delivery: question 0", { exact: true })).toBeVisible();
+});
 
 it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", async () => {
   const { environment, baseUrl, item, requests, caseRequests } = issueFixture();
