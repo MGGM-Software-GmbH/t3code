@@ -121,6 +121,7 @@ const makeServerConfig = (
         ...descriptor.capabilities,
         issues: supportsIssues || fogbugzIssues,
         fogbugzIssues,
+        fogbugzIssueCandidateBatch: fogbugzIssues,
       },
     },
     auth,

@@ -45,16 +45,20 @@ export const FogBugzOperation = Schema.Literals([
   "close",
   "reopen",
 ]);
-export const FogBugzEditTarget = Schema.Struct({
-  projectId: ProjectId,
-  caseId: FogBugzId,
+const FogBugzAccount = Schema.Struct({
   connectionId: Schema.String,
   baseUrl: Schema.String,
   personId: FogBugzId,
 });
+export const FogBugzEditTarget = Schema.Struct({
+  projectId: ProjectId,
+  caseId: FogBugzId,
+  ...FogBugzAccount.fields,
+});
 export const FogBugzOptionsInput = Schema.Struct({
   ...FogBugzEditTarget.fields,
   field: Schema.Literals(["status", "assignee"]),
+  latestEventId: Schema.optionalKey(FogBugzId),
 });
 export const FogBugzOption = Schema.Struct({
   id: FogBugzId,
@@ -117,7 +121,11 @@ export const FogBugzCaseContext = Schema.Struct({
 export type FogBugzCaseContext = typeof FogBugzCaseContext.Type;
 export const FogBugzCaseContextInput = Schema.Union([
   Schema.Struct({ threadId: ThreadId, caseId: FogBugzId }),
-  Schema.Struct({ projectId: ProjectId, caseId: FogBugzId }),
+  Schema.Struct({
+    projectId: ProjectId,
+    caseId: FogBugzId,
+    account: Schema.optionalKey(FogBugzAccount),
+  }),
 ]);
 export const FogBugzThreadLink = Schema.Struct({
   threadId: ThreadId,
@@ -216,6 +224,7 @@ export const FogBugzCreateThreadInput = Schema.Struct({
 });
 
 const messages = {
+  invalid_query: "FogBugz cannot search for this text or label.",
   case_conflict: "The case has changed. Refresh it before submitting again.",
   case_action: "This action or selection is unavailable for this case.",
   unsupported:

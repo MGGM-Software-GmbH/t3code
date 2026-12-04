@@ -2667,7 +2667,11 @@ export const WsRpcGroup = RpcGroup.make(
     error: FogBugzError,
   }),
   Rpc.make(WS_METHODS.fogbugzIssueCandidates, {
-    payload: Schema.Struct({ projectId: ProjectId }),
+    payload: Schema.Struct({
+      projectId: ProjectId,
+      additionalProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),
+      field: Schema.optionalKey(Schema.Literals(["labels", "assignees"])),
+    }),
     success: IssueCandidates,
     error: FogBugzError,
   }),

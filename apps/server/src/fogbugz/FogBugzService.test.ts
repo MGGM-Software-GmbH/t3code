@@ -115,10 +115,13 @@ describe("FogBugz integration persistence and access", () => {
       let project = 12;
       let remoteConflict = false;
       let ignoreAssignment = false;
+      let recordEvent = true;
+      let internalActor = true;
       const writes: string[] = [];
       const statuses = [
         { id: 1, name: "To do" },
         { id: 2, name: "Testing" },
+        { id: 6, name: "Verified", resolved: true },
         { id: 3, name: "Fixed", resolved: true },
         { id: 4, name: "Obsolete", deleted: true },
         { id: 5, name: "Other workflow", category: 2 },
@@ -136,7 +139,7 @@ describe("FogBugz integration persistence and access", () => {
             expect(params.get("cols")).toContain("ixBugEventLatest");
             const actions = writable
               ? open
-                ? "edit,assign,resolve," + (statusId === 3 ? "reactivate,close," : "")
+                ? "edit,assign,resolve," + ([3, 6].includes(statusId) ? "reactivate,close," : "")
                 : "edit,reopen,"
               : "";
             return response(
@@ -158,12 +161,16 @@ describe("FogBugz integration persistence and access", () => {
                 statuses
                   .map(
                     (status) =>
-                      `<status><ixStatus>${status.id}</ixStatus><sStatus>${status.name}</sStatus><ixCategory>${status.category ?? 1}</ixCategory><fDeleted>${!!status.deleted}</fDeleted><fResolved>${!!status.resolved}</fResolved></status>`,
+                      `<status><ixStatus>${status.id}</ixStatus><sStatus>${status.name}</sStatus><ixCategory>${status.category ?? 1}</ixCategory><iOrder>${status.id}</iOrder><fDeleted>${!!status.deleted}</fDeleted><fResolved>${!!status.resolved}</fResolved></status>`,
                   )
                   .join("") +
                 "</statuses>",
             );
           }
+          if (cmd === "listPeople")
+            return response(
+              `<people><person><ixPerson>9</ixPerson><fMGGMUser>true</fMGGMUser></person><person><ixPerson>8</ixPerson><fMGGMUser>false</fMGGMUser></person></people>`,
+            );
           if (cmd === "listEligiblePeople") {
             expect([params.get("ixBug"), params.get("ixProject"), params.get("purpose")]).toEqual([
               "42",
@@ -171,7 +178,7 @@ describe("FogBugz integration persistence and access", () => {
               "assign",
             ]);
             return response(
-              "<people><person><ixPerson>8</ixPerson><sFullName>Reviewer</sFullName></person></people>",
+              `<fCanEditInternalFields>${internalActor}</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Owner</sFullName></person><person><ixPerson>8</ixPerson><sFullName>Reviewer</sFullName></person></people>`,
             );
           }
           if (cmd && ["edit", "assign", "resolve", "reactivate", "close", "reopen"].includes(cmd)) {
@@ -184,9 +191,9 @@ describe("FogBugz integration persistence and access", () => {
             if (params.has("ixPersonAssignedTo") && !ignoreAssignment)
               assignee = Number(params.get("ixPersonAssignedTo"));
             if (cmd === "close" || cmd === "reopen") open = cmd === "reopen";
-            revision++;
+            if (recordEvent) revision++;
             return response(
-              `<case><ixBug>42</ixBug><ixStatus>${statusId}</ixStatus><ixPersonAssignedTo>${assignee}</ixPersonAssignedTo><fOpen>${open}</fOpen></case>`,
+              `<case><ixBug>42</ixBug><ixBugEventLatest>${revision}</ixBugEventLatest><ixStatus>${statusId}</ixStatus><ixPersonAssignedTo>${assignee}</ixPersonAssignedTo><fOpen>${open}</fOpen></case>`,
             );
           }
           return test.fetch(url, init);
@@ -207,7 +214,15 @@ describe("FogBugz integration persistence and access", () => {
           service.updateCase({ ...target, latestEventId: revision, change });
         expect(
           (yield* service.caseOptions({ ...target, field: "status" })).map((status) => status.name),
-        ).toEqual(["To do", "Testing", "Fixed"]);
+        ).toEqual(["To do", "Testing", "Fixed", "Verified"]);
+        expect(
+          (yield* service
+            .caseContext({
+              ...target,
+              account: { connectionId: "other", baseUrl: target.baseUrl, personId: 7 },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_conflict");
         for (const mismatch of [
           { latestEventId: 500 },
           { connectionId: "other" },
@@ -231,6 +246,7 @@ describe("FogBugz integration persistence and access", () => {
         writable = true;
         for (const change of [
           { kind: "assign", personId: 9 },
+          { kind: "assign", personId: 7 },
           { kind: "status", statusId: 4 },
           { kind: "status", statusId: 5 },
           { kind: "close" },
@@ -238,7 +254,18 @@ describe("FogBugz integration persistence and access", () => {
         ] as const) {
           expect((yield* update(change).pipe(Effect.flip)).code).toBe("case_action");
         }
+        assignee = 9;
+        internalActor = false;
+        expect(yield* service.caseOptions({ ...target, field: "assignee" })).toEqual([]);
+        expect((yield* update({ kind: "assign", personId: 8 }).pipe(Effect.flip)).code).toBe(
+          "case_action",
+        );
+        assignee = 7;
+        internalActor = true;
         expect(writes).toEqual([]);
+        recordEvent = false;
+        expect((yield* update(comment).pipe(Effect.flip)).code).toBe("case_action");
+        recordEvent = true;
         remoteConflict = true;
         expect((yield* update(comment).pipe(Effect.flip)).code).toBe("case_conflict");
         remoteConflict = false;
@@ -251,6 +278,7 @@ describe("FogBugz integration persistence and access", () => {
         yield* update({ kind: "assign", personId: 8 });
         yield* update({ kind: "status", statusId: 2 });
         yield* update({ kind: "status", statusId: 3 });
+        yield* update({ kind: "status", statusId: 6 });
         yield* update({ kind: "status", statusId: 1 });
         yield* update({ kind: "status", statusId: 3 });
         yield* update({ kind: "close" });
@@ -260,11 +288,13 @@ describe("FogBugz integration persistence and access", () => {
         yield* update({ kind: "reopen" });
         expect(writes).toEqual([
           "edit",
+          "edit",
           "assign",
           "edit",
           "assign",
           "edit",
           "resolve",
+          "edit",
           "reactivate",
           "resolve",
           "close",
@@ -273,6 +303,54 @@ describe("FogBugz integration persistence and access", () => {
       }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
     },
   );
+
+  it.effect("loads only the requested filter field once for overlapping project mappings", () => {
+    const test = fixture();
+    const secondProjectId = ProjectId.make("support");
+    const commands: string[] = [];
+    let labelsSupported = true;
+    return Effect.gen(function* () {
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        const parameters = new URLSearchParams(String(init?.body));
+        const command = parameters.get("cmd")!;
+        commands.push(command);
+        if (command === "listLabels") {
+          expect(parameters.get("ixProject")).toBe("12");
+          return new Response(
+            labelsSupported
+              ? '<response><labels><label name="QA" color="abcdef" /></labels></response>'
+              : '<response><error code="27">Unknown command</error></response>',
+          );
+        }
+        if (command === "listPeople") {
+          return new Response(
+            "<response><people><person><ixPerson>7</ixPerson><sFullName>Reviewer</sFullName></person></people></response>",
+          );
+        }
+        return test.fetch(url, init);
+      });
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at) VALUES (${secondProjectId}, 'Support', '/tmp/support', '[]', '2026-01-01', '2026-01-01')`;
+      const service = yield* FogBugzService;
+      yield* service.connect(credentials);
+      for (const id of [projectId, secondProjectId])
+        yield* service.linkProject({ projectId: id, fogbugzProjectId: 12 });
+      yield* service.status();
+      commands.length = 0;
+      const labels = yield* service.issueCandidates(projectId, "labels", [secondProjectId]);
+      expect(labels.labels.map((label) => label.name)).toEqual(["QA"]);
+      expect(commands).toEqual(["listLabels"]);
+      labelsSupported = false;
+      expect((yield* service.issueCandidates(projectId, "labels").pipe(Effect.flip)).code).toBe(
+        "unsupported",
+      );
+      const people = yield* service.issueCandidates(projectId, "assignees", [secondProjectId]);
+      expect(people.assignees.map((person) => person.login)).toEqual(["Reviewer"]);
+      expect((yield* service.status()).connection?.capabilities?.caseGit).toBe(true);
+      expect(commands).toEqual(["listLabels", "listLabels", "listPeople"]);
+    }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+  });
 
   it.effect(
     "restricts direct project links to a validated area across case access and automation",
@@ -357,7 +435,7 @@ describe("FogBugz integration persistence and access", () => {
           labels: ["QA", "UI bug"],
           assignee: "Test Person",
         };
-        const issues = yield* service.cases({ ...input, query: "#42", issueFilters });
+        const issues = yield* service.cases({ ...input, query: " #42 ", issueFilters });
         expect(issues.cases.map((item) => item.id)).toEqual([42]);
         expect(issues.cases[0]?.openedAt).toBe("2025-12-01T00:00:00.000Z");
         expect(queries.at(-1)).toBe(
@@ -371,9 +449,25 @@ describe("FogBugz integration persistence and access", () => {
           issueFilters: { involvement: "mentioned", sort: "updated" },
         });
         expect(queries.at(-1)).toBe(
-          '((project:=12 area:=1)) status:closed notified:* (delivery) orderby:"lastupdated"',
+          '((project:=12 area:=1)) -status:open notified:* "delivery" orderby:"lastupdated"',
         );
+        yield* service.cases({
+          ...input,
+          assignedToMe: false,
+          query: "Error: timeout (URL)",
+          issueFilters: { involvement: "assigned", sort: "updated", labels: ["OPS\\Service"] },
+        });
+        expect(queries.at(-1)).toContain(
+          'assignedto:me label:"OPS\\Service" "Error:" "timeout" "(URL)"',
+        );
+        yield* service.cases({ ...input, query: "#98765432109", issueFilters });
+        expect(queries.at(-1)).toContain('"#98765432109"');
         const searched = queries.length;
+        expect(
+          (yield* service
+            .cases({ ...input, issueFilters: { ...issueFilters, labels: ["A OR label:B"] } })
+            .pipe(Effect.flip)).code,
+        ).toBe("invalid_query");
         expect(
           (yield* service.cases({
             ...input,

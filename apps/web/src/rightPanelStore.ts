@@ -375,6 +375,8 @@ function issueSurfaceId(target: Omit<IssueSurfaceTarget, "url">): IssueSurface["
   const environment =
     target.environmentId === undefined ? "" : `${encodeURIComponent(target.environmentId)}:`;
   const host = target.host === undefined ? "" : `${encodeURIComponent(target.host.toLowerCase())}:`;
+  if (target.tracker === "fogbugz" && target.host)
+    return `issue:${environment}fogbugz:${encodeURIComponent(target.host)}:${encodeURIComponent(target.key)}`;
   return `issue:${environment}${encodeURIComponent(target.projectId)}:${target.tracker}:${host}${encodeURIComponent(target.scope.toLowerCase())}:${encodeURIComponent(target.key)}`;
 }
 
@@ -385,7 +387,9 @@ function issueSurface(target: IssueSurfaceTarget): IssueSurface {
     ...(target.environmentId === undefined ? {} : { environmentId: target.environmentId }),
     projectId: target.projectId,
     tracker: target.tracker,
-    ...(typeof target.host === "string" ? { host: target.host.toLowerCase() } : {}),
+    ...(typeof target.host === "string"
+      ? { host: target.tracker === "fogbugz" ? target.host : target.host.toLowerCase() }
+      : {}),
     scope: target.scope,
     key: target.key,
     ...(typeof target.url === "string" ? { url: target.url } : {}),
@@ -970,11 +974,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           userAction(state, scopedThreadKey(ref), (current) => {
             const surface = issueSurface(target);
             const next = upsertSurface(current, surface);
-            return target.url
+            return target.url || target.tracker === "fogbugz"
               ? {
                   ...next,
                   surfaces: next.surfaces.map((entry) =>
-                    entry.id === surface.id ? surface : entry,
+                    entry.kind === "issue" && entry.id === surface.id
+                      ? { ...entry, ...surface }
+                      : entry,
                   ),
                 }
               : next;

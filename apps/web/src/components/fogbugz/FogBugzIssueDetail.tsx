@@ -23,6 +23,8 @@ function CaseField({
   environmentId,
   target,
   field,
+  latestEventId,
+  refreshCase,
   label,
   current,
   disabled,
@@ -32,14 +34,22 @@ function CaseField({
   target: typeof FogBugzEditTarget.Type;
   field: typeof FogBugzOptionsInput.Type.field;
   label: string;
+  latestEventId: number;
+  refreshCase: () => void;
   current: number;
   disabled: boolean;
   select: (id: number) => void;
 }) {
   const [open, setOpen] = useState(false);
   const options = useEnvironmentQuery(
-    open ? fogbugzEnvironment.caseOptions({ environmentId, input: { ...target, field } }) : null,
+    open
+      ? fogbugzEnvironment.caseOptions({
+          environmentId,
+          input: { ...target, field, latestEventId },
+        })
+      : null,
   );
+  const choices = options.isPending || options.error ? null : options.data;
   return (
     <Menu open={open} onOpenChange={setOpen}>
       <MenuTrigger disabled={disabled} render={<Button size="sm" variant="outline" />}>
@@ -48,20 +58,26 @@ function CaseField({
       </MenuTrigger>
       <MenuPopup align="start">
         {options.error ? (
-          <MenuItem closeOnClick={false} onClick={options.refresh}>
+          <MenuItem
+            closeOnClick={false}
+            onClick={() => {
+              refreshCase();
+              options.refresh();
+            }}
+          >
             {options.error} · <T>Retry</T>
           </MenuItem>
-        ) : options.isPending && !options.data ? (
+        ) : options.isPending ? (
           <MenuItem disabled>
             <T>Loading…</T>
           </MenuItem>
         ) : null}
-        {options.data?.length === 0 && (
+        {choices?.length === 0 && (
           <MenuItem disabled>
             <T>No options available</T>
           </MenuItem>
         )}
-        {options.data?.map((option) => (
+        {choices?.map((option) => (
           <MenuItem
             key={option.id}
             disabled={current === option.id}
@@ -86,11 +102,6 @@ export function FogBugzIssueDetail({
   caseId: number;
   host: string | undefined;
 }) {
-  const gt = useGT();
-  const canWrite = useAtomValue(fogbugzEnvironment.updateCase.permissionAtom(environmentId));
-  const update = useAtomCommand(fogbugzEnvironment.updateCase, { reportFailure: false });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const status = useEnvironmentQuery(fogbugzEnvironment.status({ environmentId, input: {} }));
   const connection = status.data?.connection;
   const accessible =
@@ -108,9 +119,6 @@ export function FogBugzIssueDetail({
         personId: connection.personId,
       }
     : null;
-  const detail = useEnvironmentQuery(
-    target ? fogbugzEnvironment.issueDetail({ environmentId, input: target }) : null,
-  );
   if (!status.data && status.isPending)
     return (
       <p role="status" className="p-4 text-sm">
@@ -129,6 +137,39 @@ export function FogBugzIssueDetail({
         <T>This case is unavailable for the current FogBugz account or project.</T>
       </p>
     );
+  return (
+    <ConnectedCase
+      key={JSON.stringify(target)}
+      target={target}
+      environmentId={environmentId}
+      refreshStatus={status.refresh}
+    />
+  );
+}
+
+function ConnectedCase({
+  environmentId,
+  target,
+  refreshStatus,
+}: {
+  environmentId: EnvironmentId;
+  target: typeof FogBugzEditTarget.Type;
+  refreshStatus: () => void;
+}) {
+  const { caseId, projectId } = target;
+  const gt = useGT();
+  const canWrite = useAtomValue(fogbugzEnvironment.updateCase.permissionAtom(environmentId));
+  const update = useAtomCommand(fogbugzEnvironment.updateCase, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const detail = useEnvironmentQuery(
+    fogbugzEnvironment.issueDetail({ environmentId, input: target }),
+  );
+  const refreshCase = () => {
+    setError(null);
+    refreshStatus();
+    detail.refresh();
+  };
   const context = detail.data;
   const editing = context?.case.editing;
   const operations = canWrite ? (editing?.operations ?? []) : [];
@@ -137,10 +178,15 @@ export function FogBugzIssueDetail({
     setBusy(true);
     setError(null);
     try {
-      return await update({
+      const result = await update({
         environmentId,
         input: { ...target, latestEventId, change },
       });
+      if (result._tag === "Failure") {
+        refreshStatus();
+        detail.refresh();
+      }
+      return result;
     } finally {
       setBusy(false);
     }
@@ -168,10 +214,7 @@ export function FogBugzIssueDetail({
             variant="ghost"
             size="icon-sm"
             aria-label={gt("Refresh case")}
-            onClick={() => {
-              setError(null);
-              detail.refresh();
-            }}
+            onClick={refreshCase}
             disabled={detail.isPending}
           >
             <RefreshIcon size="sm" refreshing={detail.isPending} />
@@ -206,6 +249,8 @@ export function FogBugzIssueDetail({
                   environmentId={environmentId}
                   target={target}
                   field="status"
+                  latestEventId={editing.latestEventId}
+                  refreshCase={refreshCase}
                   label={context.case.status}
                   current={editing.statusId}
                   disabled={locked}
@@ -219,11 +264,13 @@ export function FogBugzIssueDetail({
                   <T>Closed</T>
                 </span>
               )}
-              {operations.includes("assign") ? (
+              {editing && operations.includes("assign") ? (
                 <CaseField
                   environmentId={environmentId}
                   target={target}
                   field="assignee"
+                  latestEventId={editing.latestEventId}
+                  refreshCase={refreshCase}
                   label={gt("Assigned to {name}", { name: context.case.assignedToName })}
                   current={context.case.assignedTo}
                   disabled={locked}

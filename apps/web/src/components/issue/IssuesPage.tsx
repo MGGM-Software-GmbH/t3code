@@ -22,7 +22,7 @@ import type {
   ProjectId,
 } from "@t3tools/contracts";
 import { IssueTrackerKind as TrackerKind } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { fogbugzEnvironment } from "~/state/fogbugz";
 import { environmentAtomList, environmentIdsKey } from "~/state/environmentAtomList";
 import { formatEnvironmentQueryError } from "~/state/query";
@@ -200,6 +200,16 @@ function hostOptionsFor(
   ];
 }
 
+const fogbugzCasesPending = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const targets = JSON.parse(key) as Array<{
+      environmentId: EnvironmentId;
+      input: typeof FogBugzCasesInput.Type;
+    }>;
+    return targets.map((target) => get(fogbugzEnvironment.cases(target)).waiting).some(Boolean);
+  }),
+);
+
 const fogbugzStatuses = environmentAtomList("issue-list:fogbugz", (environmentId) =>
   fogbugzEnvironment.status({ environmentId, input: {} }),
 );
@@ -263,6 +273,8 @@ export function IssuesPage() {
         projectIds,
         input,
         connection: status.connection,
+        batchCandidates: capableEnvironments.find((env) => env.environmentId === environmentId)
+          ?.serverConfig?.environment.capabilities.fogbugzIssueCandidateBatch,
         count: status.projects.length,
       },
     ];
@@ -271,6 +283,12 @@ export function IssuesPage() {
   const visibleFogBugz = fogbugzSources.filter(
     (source) => source.projectIds.length && (!selectedHosts || selectedHosts.includes(source.host)),
   );
+  const caseTargets = visibleFogBugz
+    .filter((source) => source.connection.authenticated)
+    .map(({ environmentId, input }) => ({ environmentId, input }));
+  const caseTargetsKey = JSON.stringify(caseTargets);
+  const casesPending = useAtomValue(fogbugzCasesPending(caseTargetsKey));
+  const fogbugzPending = statuses.some((result) => result.waiting) || casesPending;
   const listInput: IssueListInput = {
     state: search.status,
     involvement: search.who,
@@ -296,10 +314,14 @@ export function IssuesPage() {
       );
   const list = useIssueList(targets);
   const refreshFogBugz = () => {
-    for (const environmentId of fogbugzIds)
-      appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId, input: {} }));
-    for (const { environmentId, input } of visibleFogBugz)
-      appAtomRegistry.refresh(fogbugzEnvironment.cases({ environmentId, input }));
+    for (const environmentId of fogbugzIds) {
+      const atom = fogbugzEnvironment.status({ environmentId, input: {} });
+      if (!appAtomRegistry.get(atom).waiting) appAtomRegistry.refresh(atom);
+    }
+    for (const target of caseTargets) {
+      const atom = fogbugzEnvironment.cases(target);
+      if (!appAtomRegistry.get(atom).waiting) appAtomRegistry.refresh(atom);
+    }
   };
   // Refreshing a list still loading would cancel it and start over, losing the scopes already read.
   useLiveRefresh(
@@ -307,7 +329,7 @@ export function IssuesPage() {
       if (!list.isPending) list.reload();
       refreshFogBugz();
     },
-    { key: JSON.stringify(targets) },
+    { key: JSON.stringify([targets, fogbugzIds, caseTargetsKey]) },
   );
 
   const [pages, setPages] = useState<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map());
@@ -395,10 +417,15 @@ export function IssuesPage() {
     ...visibleFogBugz
       .filter((source) => source.connection.authenticated)
       .flatMap((source) =>
-        source.projectIds.map((projectId) => ({
-          environmentId: source.environmentId,
-          input: { projectId, host: source.host, tracker: fogbugzKind, scope: projectId },
-        })),
+        (source.batchCandidates ? source.projectIds.slice(0, 1) : source.projectIds).map(
+          (projectId) => ({
+            ...(source.batchCandidates
+              ? { additionalFogBugzProjects: source.projectIds.slice(1) }
+              : {}),
+            environmentId: source.environmentId,
+            input: { projectId, host: source.host, tracker: fogbugzKind, scope: projectId },
+          }),
+        ),
       ),
   ];
   const hostOptions = hostOptionsFor(
@@ -599,7 +626,8 @@ export function IssuesPage() {
       title={gt("Issues unavailable")}
       error={gt("Update this environment's T3 Code server to browse issues.")}
     />
-  ) : noneAnswered && list.isPending ? (
+  ) : (noneAnswered && list.isPending) ||
+    (!groups.length && !visibleFogBugz.length && statuses.some((result) => result.waiting)) ? (
     <PullRequestListGhost />
   ) : noneAnswered && list.error ? (
     <PullRequestsUnavailableState
@@ -627,6 +655,17 @@ export function IssuesPage() {
     <p className="p-3 text-sm text-muted-foreground">
       <T>Select a tracker to show issues.</T>
     </p>
+  ) : !groups.length &&
+    !visibleFogBugz.length &&
+    fogbugzSources.some(
+      (source) => !source.projectIds.length && selectedHosts?.includes(source.host),
+    ) ? (
+    <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
+      <T>No issues under these filters.</T>
+      <Button variant="outline" size="sm" onClick={() => updateSearch({ hideProjects: undefined })}>
+        <T>Show all projects</T>
+      </Button>
+    </div>
   ) : groups.length === 0 &&
     !visibleFogBugz.length &&
     statuses.every((result) => !result.waiting && result._tag !== "Failure") ? (
@@ -811,7 +850,7 @@ export function IssuesPage() {
                     placeholder={gt("Search issues")}
                     busy={
                       (search.q ?? "") !== debouncedQuery ||
-                      (debouncedQuery.length > 0 && list.isPending)
+                      (debouncedQuery.length > 0 && (list.isPending || fogbugzPending))
                     }
                     onChange={(q) => updateSearch({ q: q || undefined })}
                     onSubmit={(q) => updateSearch({ q: q || undefined })}
@@ -877,9 +916,9 @@ export function IssuesPage() {
                     list.refresh();
                     refreshFogBugz();
                   }}
-                  disabled={list.isPending}
+                  disabled={list.isPending || fogbugzPending}
                 >
-                  <RefreshIcon size="md" refreshing={list.isPending} />
+                  <RefreshIcon size="md" refreshing={list.isPending || fogbugzPending} />
                 </Button>
               </div>
               {statuses.map(
@@ -1079,8 +1118,8 @@ function FilterMenu({
   const gt = useGT();
   const [all, ...trackers] = options;
   if (!all) return null;
-  const available = trackers.filter((option) => !option.unavailable).map((option) => option.value);
-  const selected = new Set(value ?? available);
+  const hosts = trackers.map((option) => option.value);
+  const selected = new Set(value ?? hosts);
   const current = value?.length === 1 ? trackers.find((option) => option.value === value[0]) : all;
   const summary =
     value === undefined || value.length === 1
@@ -1109,7 +1148,9 @@ function FilterMenu({
               if (checked) next.add(option.value);
               else next.delete(option.value);
               onChange(
-                next.size === available.length && available.every((host) => next.has(host))
+                hosts.length > 0 &&
+                  next.size === hosts.length &&
+                  hosts.every((host) => next.has(host))
                   ? undefined
                   : [...next].sort(),
               );

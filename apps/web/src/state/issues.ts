@@ -98,18 +98,33 @@ export function refreshIssueLists(environmentId: EnvironmentId) {
   mergedIssueLists.refreshEnvironment(appAtomRegistry, environmentId);
 }
 
-const mergedIssueCandidates = createMergedIssueCandidatesAtoms<unknown>(
-  (target) =>
-    target.input.tracker === "fogbugz"
-      ? fogbugzEnvironment.issueCandidates({
-          environmentId: target.environmentId,
-          input: { projectId: target.input.projectId },
-        })
-      : issueEnvironment.candidates(target),
-  formatEnvironmentQueryError,
-);
+const issueCandidatesFor = (field: "labels" | "assignees") =>
+  createMergedIssueCandidatesAtoms<unknown>(
+    (target) =>
+      target.input.tracker === "fogbugz"
+        ? fogbugzEnvironment.issueCandidates({
+            environmentId: target.environmentId,
+            input: {
+              projectId: target.input.projectId,
+              field,
+              ...(target.additionalFogBugzProjects?.length
+                ? { additionalProjectIds: target.additionalFogBugzProjects }
+                : {}),
+            },
+          })
+        : issueEnvironment.candidates(target),
+    formatEnvironmentQueryError,
+  );
+
+const mergedIssueCandidates = {
+  labels: issueCandidatesFor("labels"),
+  assignees: issueCandidatesFor("assignees"),
+};
 
 /** The labels and people of every scope a list filter covers; no targets reads nothing. */
-export function useIssueFilterCandidates(targets: ReadonlyArray<IssueCandidatesTarget>) {
-  return useAtomValue(mergedIssueCandidates.atom(targets));
+export function useIssueFilterCandidates(
+  targets: ReadonlyArray<IssueCandidatesTarget>,
+  field: "labels" | "assignees",
+) {
+  return useAtomValue(mergedIssueCandidates[field].atom(targets));
 }

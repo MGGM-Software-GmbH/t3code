@@ -2,6 +2,15 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { FogBugzApi, normalizeFogBugzUrl } from "./FogBugzApi.ts";
 
 describe("FogBugz API", () => {
+  it("reports invalid search syntax separately from other rejected commands", async () => {
+    const api = new FogBugzApi(
+      "https://fogbugz.example/",
+      async () => new Response('<response><error code="10">Invalid input</error></response>'),
+    );
+    await expect(api.caseEvents("test-token", 42)).rejects.toMatchObject({ code: "invalid_query" });
+    await expect(api.areas("test-token", 12)).rejects.toMatchObject({ code: "access" });
+  });
+
   it("loads areas for one project and rejects invalid or foreign areas", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async (_url, request) => {
       const parameters = new URLSearchParams(String(request?.body));

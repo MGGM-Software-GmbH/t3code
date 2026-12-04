@@ -20,6 +20,32 @@ import {
 const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
 const refB = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-B"));
 
+it("reuses the FogBugz tab across project mappings and preserves distinct URL paths", () => {
+  const { openIssue } = useRightPanelStore.getState();
+  const target = {
+    projectId: "first",
+    environmentId: "env-1",
+    tracker: "fogbugz",
+    host: "fogbugz:https://example.test/Support/",
+    scope: "12",
+    key: "42",
+    url: "https://example.test/Support/default.asp?42",
+  };
+  openIssue(refA, target);
+  openIssue(refA, { ...target, projectId: "second" });
+  openIssue(refA, {
+    ...target,
+    host: "fogbugz:https://example.test/support/",
+    url: "https://example.test/support/default.asp?42",
+  });
+  const tabs = selectThreadRightPanelState(
+    useRightPanelStore.getState().byThreadKey,
+    refA,
+  ).surfaces;
+  expect(tabs).toHaveLength(2);
+  expect(tabs[0]).toMatchObject({ projectId: "second", host: target.host });
+});
+
 beforeEach(() => {
   useClosedViewStore.setState({ entries: [] });
   useRightPanelStore.setState({

@@ -12,6 +12,7 @@ import {
   type IssueListResult,
   type IssueRef,
   type IssueScopeRef,
+  type ProjectId,
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -447,6 +448,7 @@ export function createMergedIssueListAtoms<E>(
 }
 
 export interface IssueCandidatesTarget {
+  readonly additionalFogBugzProjects?: ReadonlyArray<ProjectId>;
   readonly environmentId: EnvironmentId;
   readonly input: IssueScopeRef;
 }

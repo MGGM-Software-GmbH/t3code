@@ -27,6 +27,7 @@ export function createFogBugzEnvironmentAtoms<R, E>(
     caseOptions: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "fogbugz:case-options",
       tag: WS_METHODS.fogbugzCaseOptions,
+      staleTimeMs: 0,
       refreshTrigger,
     }),
     updateCase: createEnvironmentRpcCommand(runtime, {
@@ -62,11 +63,12 @@ export function createFogBugzEnvironmentAtoms<R, E>(
       execute: Effect.fn("FogBugz.issueDetail")(function* ({
         projectId,
         caseId,
+        ...account
       }: typeof FogBugzEditTarget.Type) {
         const { target } = yield* EnvironmentSupervisor;
         return yield* caseContext.run(yield* AtomRegistry.AtomRegistry, {
           environmentId: target.environmentId,
-          input: { projectId, caseId },
+          input: { projectId, caseId, account },
         });
       }),
       refreshTrigger,

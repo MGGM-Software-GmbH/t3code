@@ -232,6 +232,7 @@ export const make = Effect.gen(function* () {
       pullRequestChecks: true,
       issues: true,
       fogbugzIssues: true,
+      fogbugzIssueCandidateBatch: true,
       linkedThreadRefreshes: true,
       issueLinkedThreads: true,
       issueTrackerAccounts: true,

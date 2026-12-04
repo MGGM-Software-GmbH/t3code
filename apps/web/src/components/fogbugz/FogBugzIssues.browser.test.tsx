@@ -17,10 +17,17 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { AppRoot } from "~/AppRoot";
+import { fogbugzEnvironment } from "~/state/fogbugz";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { Atom } from "effect/reactivity";
 import "~/components/issue/IssuesPage";
 import { getRouter } from "~/router";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
-import { installFakeEnvironment, type FakeDriver } from "../../../test/fakeEnvironment";
+import {
+  ENVIRONMENT_ID,
+  installFakeEnvironment,
+  type FakeDriver,
+} from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
 
 vi.mock(
@@ -39,10 +46,12 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
-function issueFixture() {
+let connectionSequence = 0;
+
+function issueFixture(authenticated = true) {
   const projectId = ProjectId.make("project-render");
   const projectLinks = [{ projectId, fogbugzProjectId: 12, fogbugzProjectGroupId: null }];
-  const baseUrl = "https://fogbugz.example/";
+  const baseUrl = "https://fogbugz.example/FogBugz/";
   let item: FogBugzCase = {
     id: 42,
     title: "Restore project notifications",
@@ -66,6 +75,7 @@ function issueFixture() {
     ...item,
     editing: { latestEventId: 501, statusId: 1, operations: ["edit", "assign", "resolve"] },
   };
+  let connectionId = `issues-connection-${++connectionSequence}`;
   const comments: string[] = [];
   const writes: (typeof FogBugzUpdateInput.Type)[] = [];
   const requests: IssueListInput[] = [];
@@ -75,12 +85,12 @@ function issueFixture() {
     [WS_METHODS.fogbugzStatus]: () =>
       Effect.succeed({
         connection: {
-          id: "issues-connection",
+          id: connectionId,
           baseUrl,
           username: "test@example.com",
           personId: 7,
           personName: "Alex Developer",
-          authenticated: true,
+          authenticated,
         },
         projects: projectLinks,
       }),
@@ -107,7 +117,10 @@ function issueFixture() {
       ),
     [WS_METHODS.fogbugzUpdateCase]: (input: typeof FogBugzUpdateInput.Type) => {
       writes.push(input);
-      if (input.latestEventId !== item.editing?.latestEventId)
+      if (
+        input.connectionId !== connectionId ||
+        input.latestEventId !== item.editing?.latestEventId
+      )
         return Effect.fail(new FogBugzError({ code: "case_conflict" }));
       const { change } = input;
       if (change.kind === "comment") comments.push(change.body);
@@ -136,8 +149,11 @@ function issueFixture() {
       item = { ...item, editing: { ...item.editing!, latestEventId: input.latestEventId + 1 } };
       return Effect.void;
     },
-    [WS_METHODS.fogbugzCaseContext]: ({ caseId }: typeof FogBugzCaseContextInput.Type) =>
-      Effect.succeed({
+    [WS_METHODS.fogbugzCaseContext]: (input: typeof FogBugzCaseContextInput.Type) => {
+      if (!("account" in input) || input.account?.connectionId !== connectionId)
+        return Effect.fail(new FogBugzError({ code: "case_conflict" }));
+      const { caseId } = input;
+      return Effect.succeed({
         case: caseId === 42 ? item : second,
         url: baseUrl + "default.asp?" + caseId,
         events: [
@@ -158,7 +174,8 @@ function issueFixture() {
               }))
             : []),
         ],
-      }),
+      });
+    },
     [WS_METHODS.issuesList]: (input: IssueListInput) => {
       requests.push(input);
       return Effect.succeed({
@@ -178,6 +195,8 @@ function issueFixture() {
       });
     },
   });
+  // The fake environments share one server ID while each fixture installs a fresh connection.
+  appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId: ENVIRONMENT_ID, input: {} }));
   return {
     environment,
     baseUrl,
@@ -185,6 +204,9 @@ function issueFixture() {
     caseRequests,
     item,
     writes,
+    reconnect: () => {
+      connectionId = "replacement-connection";
+    },
     externalEdit: () => {
       item = {
         ...item,
@@ -217,7 +239,14 @@ it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", a
     firstRow.element().closest("article")!.querySelector("time")!,
   );
   await expect.element(timestamp).toHaveAttribute("datetime", item.updatedAt!);
-  await userEvent.click(firstRow);
+  const priority = page
+    .getByRole("article")
+    .filter({ has: firstRow })
+    .getByText("High", { exact: true });
+  await userEvent.hover(priority);
+  await expect.element(page.getByText("Priority", { exact: true })).toBeVisible();
+  await page.screenshot({ path: ".t3/fogbugz-issues-tooltip.png" });
+  await userEvent.click(priority);
   await expect.element(screen.getByText("Case history for #42")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "#43 Show delivery status" }));
   await expect.element(screen.getByText("Case history for #43")).toBeVisible();
@@ -248,6 +277,27 @@ it("opens FogBugz cases in native issue tabs and combines tracker checkboxes", a
   await userEvent.hover(page.getByRole("menuitem", { name: /Labels/ }));
   await userEvent.click(page.getByRole("menuitemcheckbox", { name: "Support" }));
   await vi.waitFor(() => expect(caseRequests.at(-1)?.issueFilters?.labels).toEqual(["Support"]));
+});
+
+it("allows removing an expired FogBugz connection from All and clearing the remaining trackers", async () => {
+  const { environment, requests } = issueFixture(false);
+  using _environment = environment;
+  await using screen = await mountIssues();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
+  await userEvent.click(screen.getByRole("button", { name: /Filter by tracker/ }));
+  const tracker = (name: RegExp) => page.getByRole("menuitemcheckbox", { name });
+  await expect.element(tracker(/FogBugz/i)).toBeChecked();
+  await userEvent.click(tracker(/FogBugz/i));
+  await expect.element(tracker(/FogBugz/i)).toBeDisabled();
+  await vi.waitFor(() =>
+    expect(requests.at(-1)?.hosts).toEqual(["forgejo.example", "github.example"]),
+  );
+  await userEvent.click(tracker(/Forgejo/i));
+  await userEvent.click(tracker(/GitHub/i));
+  await expect.element(screen.getByText("Select a tracker to show issues.")).toBeVisible();
+  await userEvent.click(tracker(/^All$/));
+  await userEvent.click(screen.getByRole("button", { name: /Filter by tracker/ }));
+  await expect.element(tracker(/FogBugz/i)).toBeChecked();
 });
 
 it("posts comments and changes workflow and assignment in a native FogBugz tab", async () => {
@@ -307,4 +357,41 @@ it("posts comments and changes workflow and assignment in a native FogBugz tab",
   await userEvent.click(screen.getByRole("button", { name: "#43 Show delivery status" }));
   await expect.element(screen.getByText("Case history for #43")).toBeVisible();
   await expect.element(comment).not.toBeInTheDocument();
+});
+
+it("reloads the connected account before writing after a reconnect", async () => {
+  const { environment, reconnect, writes } = issueFixture();
+  using _environment = environment;
+  await using screen = await mountIssues();
+  await userEvent.click(screen.getByRole("button", { name: "#42 Restore project notifications" }));
+  const box = screen.getByRole("textbox", { name: "Add a comment" });
+  await expect.element(box).toBeEnabled();
+  await userEvent.fill(box, "Draft for the previous account");
+  reconnect();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh case" }));
+  await expect.element(box).toHaveValue("");
+  await expect.element(box).toBeEnabled();
+  await userEvent.fill(box, "Comment on the reconnected account");
+  await userEvent.click(screen.getByRole("button", { name: "Comment", exact: true }));
+  await expect
+    .element(screen.getByText("Comment on the reconnected account", { exact: true }))
+    .toBeVisible();
+  expect(writes.map((input) => input.connectionId)).toEqual(["replacement-connection"]);
+});
+
+it("shows history without editing controls when the T3 session has read access only", async () => {
+  const { environment } = issueFixture();
+  using _environment = environment;
+  const denied = Atom.make(false);
+  using _permission = vi
+    .spyOn(fogbugzEnvironment.updateCase, "permissionAtom")
+    .mockReturnValue(denied);
+  await using screen = await mountIssues();
+  await userEvent.click(screen.getByRole("button", { name: "#42 Restore project notifications" }));
+  await expect.element(screen.getByText("Case history for #42")).toBeVisible();
+  await expect
+    .element(screen.getByRole("textbox", { name: "Add a comment" }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "1 ToDo" })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: /Assigned to/ })).not.toBeInTheDocument();
 });

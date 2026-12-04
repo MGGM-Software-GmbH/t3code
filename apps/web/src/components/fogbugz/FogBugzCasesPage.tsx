@@ -11,7 +11,7 @@ import {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { BellIcon, CalendarIcon, HistoryIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { fogbugzEnvironment } from "../../state/fogbugz";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useProjects } from "../../state/entities";
@@ -35,7 +35,7 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { toastManager } from "../ui/toast";
 import { FogBugzCategoryIcon } from "./FogBugzCategoryIcon";
 import { useFogBugzCasePreview } from "./useFogBugzCasePreview";
-import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   Menu,
   MenuItem,
@@ -135,6 +135,7 @@ export function FogBugzCases({
   const projects = useProjects().filter((item) => item.environmentId === environmentId);
   const configs = useAtomValue(environmentServerConfigsAtom);
   const config = configs.get(environmentId);
+  const listId = useId();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [state, setState] = useState<"open" | "closed" | "all">("open");
@@ -427,6 +428,13 @@ export function FogBugzCases({
                   (projectId === "all" || link.projectId === projectId),
               ),
             );
+            const titleId = `${listId}-${item.id}`;
+            const metadataTrigger =
+              issueView && targets.length ? (
+                <label className="relative cursor-pointer" htmlFor={titleId} />
+              ) : (
+                <span />
+              );
             const showOpened = issueView?.input.issueFilters?.sort === "created";
             const showNotified = !issueView && !!item.notifiedAt;
             const caseDate = showOpened
@@ -473,6 +481,7 @@ export function FogBugzCases({
                       {issueView && targets[0] ? (
                         <button
                           type="button"
+                          id={titleId}
                           className="cursor-pointer text-start after:absolute after:inset-0 focus-visible:underline"
                           aria-label={`#${item.id} ${item.title}`}
                           aria-current={issueView.selectedCaseId === item.id || undefined}
@@ -495,21 +504,15 @@ export function FogBugzCases({
                       <span aria-hidden="true">|</span>
                     </span>
                     <span className="inline-flex max-w-full items-center gap-2">
-                      <Tooltip>
-                        <TooltipTrigger render={<span />}>{item.priority}</TooltipTrigger>
-                        <TooltipPopup>
-                          <T>Priority</T>
-                        </TooltipPopup>
-                      </Tooltip>
+                      <SharedTooltipTrigger render={metadataTrigger} label={<T>Priority</T>}>
+                        {item.priority}
+                      </SharedTooltipTrigger>
                       <span aria-hidden="true">|</span>
                     </span>
                     <span className="inline-flex max-w-full items-center gap-2">
-                      <Tooltip>
-                        <TooltipTrigger render={<span />}>{item.assignedToName}</TooltipTrigger>
-                        <TooltipPopup>
-                          <T>Assigned to</T>
-                        </TooltipPopup>
-                      </Tooltip>
+                      <SharedTooltipTrigger render={metadataTrigger} label={<T>Assigned to</T>}>
+                        {item.assignedToName}
+                      </SharedTooltipTrigger>
                       {caseDate && <span aria-hidden="true">|</span>}
                     </span>
                     {caseDate && (

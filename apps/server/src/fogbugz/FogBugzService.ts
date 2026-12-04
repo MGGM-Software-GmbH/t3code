@@ -86,7 +86,11 @@ export class FogBugzService extends Context.Service<
       input: typeof FogBugzOptionsInput.Type,
     ) => Effect.Effect<ReadonlyArray<typeof FogBugzOption.Type>, FogBugzError>;
     updateCase: (input: typeof FogBugzUpdateInput.Type) => Effect.Effect<void, FogBugzError>;
-    issueCandidates: (projectId: ProjectId) => Effect.Effect<IssueCandidates, FogBugzError>;
+    issueCandidates: (
+      projectId: ProjectId,
+      field?: "labels" | "assignees",
+      additionalProjectIds?: ReadonlyArray<ProjectId>,
+    ) => Effect.Effect<IssueCandidates, FogBugzError>;
     cases: (
       input: typeof FogBugzCasesInput.Type,
     ) => Effect.Effect<typeof FogBugzCaseList.Type, FogBugzError>;
@@ -122,6 +126,14 @@ function matchesCase(link: ResolvedProjectLink, item: { projectId: number; areaI
     link.fogbugzProjectId === item.projectId &&
     (link.fogbugzAreaId === null || link.fogbugzAreaId === item.areaId)
   );
+}
+
+// FogBugz unescapes only the delimiter, preserves backslashes and rewrites typographic quotes.
+function searchLiteral(value: string) {
+  const delimiter = ['"', "'"].find((quote) => !value.includes("\\" + quote));
+  if (!delimiter || /[“”\r\n\0]/u.test(value)) return null;
+  const escaped = value.replaceAll(delimiter, "\\" + delimiter);
+  return delimiter + escaped + (escaped.endsWith("\\") ? " " : "") + delimiter;
 }
 
 function projectScope(links: ReadonlyArray<ResolvedProjectLink>) {
@@ -170,6 +182,7 @@ export const layer = Layer.effect(
     });
     const call = Effect.fn("FogBugz.call")(function* <Value>(
       run: (api: FogBugzApi, token: string, current: FogBugzConnection) => Promise<Value>,
+      invalidateUnsupported = false,
     ) {
       const { current, api, token } = yield* authenticated();
       return yield* Effect.tryPromise({
@@ -182,7 +195,8 @@ export const layer = Layer.effect(
                 Effect.asVoid,
                 Effect.mapError(storageError),
               )
-            : error.code === "unsupported" || error.code === "project_groups_unsupported"
+            : error.code === "project_groups_unsupported" ||
+                (invalidateUnsupported && error.code === "unsupported")
               ? sql`UPDATE fogbugz_connection SET payload = json_remove(payload, '$.capabilities') WHERE id = 1 AND json_extract(payload, '$.id') = ${current.id} AND json_extract(payload, '$.baseUrl') = ${current.baseUrl}`.pipe(
                   Effect.asVoid,
                   Effect.mapError(storageError),
@@ -456,6 +470,8 @@ export const layer = Layer.effect(
             rows[0].caseId === input.caseId
               ? yield* accessibleCase(input.caseId)
               : yield* caseForProject(rows[0].projectId, input.caseId);
+        } else if (input.account) {
+          item = yield* editTarget({ ...input, ...input.account });
         } else {
           item = yield* caseForProject(input.projectId, input.caseId);
         }
@@ -466,7 +482,7 @@ export const layer = Layer.effect(
           url: new URL(`default.asp?${item.id}`, current.current.baseUrl).href,
           events,
         };
-      }),
+      }, lock.withPermit),
       status: Effect.fn("FogBugz.status")(function* () {
         const current = yield* connection();
         const projects = yield* projectLinks();
@@ -666,7 +682,14 @@ export const layer = Layer.effect(
         return yield* lock.withPermit(
           Effect.gen(function* () {
             const item = yield* editTarget(input);
-            return yield* call((api, token) => api.caseOptions(token, item, input.field));
+            if (
+              input.latestEventId !== undefined &&
+              item.editing?.latestEventId !== input.latestEventId
+            )
+              return yield* new FogBugzError({ code: "case_conflict" });
+            return yield* call((api, token) =>
+              api.caseOptions(token, item, input.field, input.personId),
+            );
           }),
         );
       }),
@@ -685,8 +708,10 @@ export const layer = Layer.effect(
                   api.writeCase(token, item, input.latestEventId, "edit", { sEvent: change.body }),
                 );
               case "assign": {
+                if (item.assignedTo === change.personId)
+                  return yield* new FogBugzError({ code: "case_action" });
                 const people = yield* call((api, token) =>
-                  api.caseOptions(token, item, "assignee"),
+                  api.caseOptions(token, item, "assignee", input.personId),
                 );
                 if (!people.some((person) => person.id === change.personId))
                   return yield* new FogBugzError({ code: "case_action" });
@@ -698,16 +723,18 @@ export const layer = Layer.effect(
               }
               case "status": {
                 const statuses = yield* call((api, token) =>
-                  api.caseOptions(token, item, "status"),
+                  api.caseOptions(token, item, "status", input.personId),
                 );
                 const status = statuses.find((option) => option.id === change.statusId);
                 if (!status || status.id === item.editing.statusId)
                   return yield* new FogBugzError({ code: "case_action" });
-                const operation = status.resolved
-                  ? "resolve"
-                  : item.editing.operations.includes("reactivate")
-                    ? "reactivate"
-                    : "edit";
+                const wasResolved = item.editing.operations.includes("reactivate");
+                const operation =
+                  wasResolved === status.resolved
+                    ? "edit"
+                    : status.resolved
+                      ? "resolve"
+                      : "reactivate";
                 return yield* call((api, token) =>
                   api.writeCase(token, item, input.latestEventId, operation, {
                     ixStatus: String(status.id),
@@ -723,23 +750,30 @@ export const layer = Layer.effect(
           }),
         );
       }),
-      issueCandidates: Effect.fn("FogBugz.issueCandidates")(function* (projectId) {
-        const links = yield* resolveProjectLinks(
-          (yield* projectLinks()).filter((link) => link.projectId === projectId),
-        );
-        if (!links.length) return { labels: [], assignees: [], truncated: false };
-        const ids = new Set(links.map((link) => link.fogbugzProjectId));
-        const [labels, assignees] = yield* Effect.all(
-          [
-            Effect.forEach(ids, (id) => call((api, token) => api.issueLabels(token, id)), {
-              concurrency: 4,
-            }),
-            call((api, token) => api.issueAssignees(token)),
-          ],
-          { concurrency: 2 },
-        );
-        return { labels: labels.flat(), assignees, truncated: false };
-      }),
+      issueCandidates: Effect.fn("FogBugz.issueCandidates")(
+        function* (projectId, field, additionalProjectIds) {
+          const selected = new Set([projectId, ...(additionalProjectIds ?? [])]);
+          const links = yield* resolveProjectLinks(
+            (yield* projectLinks()).filter((link) => selected.has(link.projectId)),
+          );
+          if (!links.length) return { labels: [], assignees: [], truncated: false };
+          const ids = new Set(links.map((link) => link.fogbugzProjectId));
+          const [labels, assignees] = yield* Effect.all(
+            [
+              field === "assignees"
+                ? Effect.succeed([])
+                : Effect.forEach(ids, (id) => call((api, token) => api.issueLabels(token, id)), {
+                    concurrency: 4,
+                  }),
+              field === "labels"
+                ? Effect.succeed([])
+                : call((api, token) => api.issueAssignees(token)),
+            ],
+            { concurrency: 2 },
+          );
+          return { labels: labels.flat(), assignees, truncated: false };
+        },
+      ),
       cases: Effect.fn("FogBugz.cases")(function* (input) {
         const links = yield* resolveProjectLinks(
           (yield* projectLinks()).filter(
@@ -762,19 +796,40 @@ export const layer = Layer.effect(
           if (!matches.length) return { cases: [], threads: [], truncated: false, projects: links };
           assignedTo = `(${matches.map((person) => `assignedto:=${person.id}`).join(" OR ")})`;
         }
+        const text = input.query.trim();
+        const assignedToMe = input.assignedToMe || input.issueFilters?.involvement === "assigned";
+        let search = text ? "(" + text + ")" : "";
+        const labels: string[] = [];
+        if (input.issueFilters) {
+          const number = /^#?(\d+)$/.exec(text);
+          if (number && Number(number[1]) > 0 && Number(number[1]) <= 2147483647) {
+            search = "case:" + Number(number[1]);
+          } else {
+            const words = text.split(/\s+/).filter(Boolean).map(searchLiteral);
+            if (words.includes(null)) return yield* new FogBugzError({ code: "invalid_query" });
+            search = words.join(" ");
+          }
+          for (const label of input.issueFilters.labels ?? []) {
+            const literal = searchLiteral(label);
+            // The label axis itself splits this sequence even inside a quoted label.
+            if (!literal || label.includes(" OR label:"))
+              return yield* new FogBugzError({ code: "invalid_query" });
+            labels.push("label:" + literal);
+          }
+        }
         const query = [
           scope,
-          input.state === "all" ? "" : `status:${input.state}`,
-          input.assignedToMe ? "assignedto:me" : "",
+          input.state === "all"
+            ? ""
+            : input.issueFilters && input.state === "closed"
+              ? "-status:open"
+              : `status:${input.state}`,
+          assignedToMe ? "assignedto:me" : "",
           input.issueFilters?.involvement === "authored" ? "openedby:me" : "",
           input.issueFilters?.involvement === "mentioned" ? "notified:*" : "",
           assignedTo,
-          ...(input.issueFilters?.labels ?? []).map((label) => `label:${JSON.stringify(label)}`),
-          input.query
-            ? /^#?\d+$/.test(input.query) && input.issueFilters
-              ? `case:${input.query.replace(/^#/, "")}`
-              : `(${input.query})`
-            : "",
+          ...labels,
+          search,
         ]
           .filter(Boolean)
           .join(" ");
@@ -798,7 +853,7 @@ export const layer = Layer.effect(
           (item) =>
             links.some((link) => matchesCase(link, item)) &&
             (input.state === "all" || item.open === (input.state === "open")) &&
-            (!input.assignedToMe || item.assignedTo === current.current.personId),
+            (!assignedToMe || item.assignedTo === current.current.personId),
         );
         const threads = (yield* threadLinks()).filter((thread) =>
           visible.some((item) => item.id === thread.caseId),
@@ -830,14 +885,17 @@ export const layer = Layer.effect(
             const linked = (yield* threadLinks()).find((item) => item.threadId === threadId);
             if (!linked) return yield* new FogBugzError({ code: "thread" });
             yield* accessibleCase(linked.caseId);
-            return yield* call(async (api, token, current) => ({
-              ...(await api.caseGitRepository(token, linked.caseId)),
-              connectionId: current.id,
-              personId: current.personId,
-              caseId: linked.caseId,
-              remoteUrl: new URL(`case-git/${linked.caseId}.git`, current.baseUrl).href,
-              token,
-            }));
+            return yield* call(
+              async (api, token, current) => ({
+                ...(await api.caseGitRepository(token, linked.caseId)),
+                connectionId: current.id,
+                personId: current.personId,
+                caseId: linked.caseId,
+                remoteUrl: new URL(`case-git/${linked.caseId}.git`, current.baseUrl).href,
+                token,
+              }),
+              true,
+            );
           }),
         );
       }),
@@ -847,11 +905,14 @@ export const layer = Layer.effect(
             const linked = (yield* threadLinks()).find((item) => item.threadId === threadId);
             if (!linked) return yield* new FogBugzError({ code: "thread" });
             yield* accessibleCase(linked.caseId);
-            return yield* call(async (api, token, current) => ({
-              url: linked.url,
-              baseUrl: current.baseUrl,
-              cookie: await api.browserSession(token, current.personId),
-            }));
+            return yield* call(
+              async (api, token, current) => ({
+                url: linked.url,
+                baseUrl: current.baseUrl,
+                cookie: await api.browserSession(token, current.personId),
+              }),
+              true,
+            );
           }),
         );
       }),

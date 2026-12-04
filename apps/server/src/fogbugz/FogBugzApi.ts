@@ -72,7 +72,7 @@ function responseError(code: string | undefined) {
   });
 }
 
-function parseXml(xml: string, allowError = false): XmlNode {
+function parseXml(xml: string, allowError = false, command?: string): XmlNode {
   const document: XmlNode = { name: "document", text: "", children: [], attributes: {} };
   const stack = [document];
   const parser = new SaxesParser();
@@ -97,7 +97,11 @@ function parseXml(xml: string, allowError = false): XmlNode {
   if (document.children.length !== 1 || root?.name !== "response")
     throw new FogBugzError({ code: "response" });
   const error = root.children.find((node) => node.name === "error");
-  if (error && !allowError) throw responseError(error.attributes.code);
+  if (error && !allowError) {
+    if (command === "search" && error.attributes.code === "10")
+      throw new FogBugzError({ code: "invalid_query" });
+    throw responseError(error.attributes.code);
+  }
   return root;
 }
 
@@ -193,7 +197,7 @@ export class FogBugzApi {
         }
         chunks.push(chunk.value);
       }
-      return parseXml(Buffer.concat(chunks).toString("utf8"), allowError);
+      return parseXml(Buffer.concat(chunks).toString("utf8"), allowError, parameters.cmd);
     } catch (error) {
       if (isFogBugzError(error)) throw error;
       throw new FogBugzError({ code: "response" });
@@ -365,6 +369,7 @@ export class FogBugzApi {
     token: string,
     item: FogBugzCase,
     field: typeof FogBugzOptionsInput.Type.field,
+    personId: number,
   ): Promise<ReadonlyArray<typeof FogBugzOption.Type>> {
     const actions = item.editing?.operations;
     if (!item.open || !actions?.includes(field === "assignee" ? "assign" : "edit")) {
@@ -378,6 +383,31 @@ export class FogBugzApi {
         ixProject: String(item.projectId),
         purpose: "assign",
       });
+      // FogBugz silently ignores assignments away from an internal owner by an external user.
+      if (
+        item.assignedTo > 0 &&
+        personId > 1 &&
+        item.assignedTo !== personId &&
+        !boolean(value(result, "fCanEditInternalFields"))
+      ) {
+        const people = child(
+          await this.request({
+            cmd: "listPeople",
+            token,
+            fIncludeActive: "1",
+            fIncludeDeleted: "1",
+            fIncludeNormal: "1",
+            fIncludeVirtual: "1",
+            fIncludeCommunity: "1",
+          }),
+          "people",
+        );
+        const owner = people.children.find(
+          (person) =>
+            person.name === "person" && Number(value(person, "ixPerson")) === item.assignedTo,
+        );
+        if (!owner || boolean(value(owner, "fMGGMUser"))) return [];
+      }
       return child(result, "people")
         .children.filter((node) => node.name === "person")
         .map((person) => ({ id: id(value(person, "ixPerson")), name: value(person, "sFullName") }));
@@ -398,8 +428,16 @@ export class FogBugzApi {
         id: id(value(status, "ixStatus")),
         name: value(status, "sStatus"),
         resolved: boolean(value(status, "fResolved")),
+        order: Number(value(status, "iOrder")),
       }))
-      .filter((status) => !status.resolved || actions.includes("resolve"));
+      .filter((status) => !status.resolved || actions.includes("resolve"))
+      .sort(
+        (left, right) =>
+          Number(left.resolved) - Number(right.resolved) ||
+          left.order - right.order ||
+          left.id - right.id,
+      )
+      .map(({ id, name, resolved }) => ({ id, name, resolved }));
   }
 
   async writeCase(
@@ -416,13 +454,14 @@ export class FogBugzApi {
       token,
       ixBug: String(item.id),
       ixBugEvent: String(latestEventId),
-      cols: "ixBug,ixStatus,ixPersonAssignedTo,fOpen",
+      cols: "ixBug,ixBugEventLatest,ixStatus,ixPersonAssignedTo,fOpen",
       ...fields,
     });
     const updated = child(result, "case");
     if (id(value(updated, "ixBug")) !== item.id) throw new FogBugzError({ code: "response" });
     // FogBugz can accept an edit while ignoring an assignee its user cannot change.
     if (
+      id(value(updated, "ixBugEventLatest")) <= latestEventId ||
       (fields.ixPersonAssignedTo &&
         value(updated, "ixPersonAssignedTo") !== fields.ixPersonAssignedTo) ||
       (fields.ixStatus && value(updated, "ixStatus") !== fields.ixStatus) ||
