@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   BellIcon,
   CalendarIcon,
@@ -390,6 +390,13 @@ function ConnectedCase({
   const [highlightedEventId, setHighlightedEventId] = useState<number | null>(
     initialEventId ?? null,
   );
+  const sectionRef = useRef<HTMLElement>(null);
+  const scrollAnchorRef = useRef<{
+    readonly eventId: number | null;
+    readonly pinned: boolean;
+    readonly offsetTop: number;
+    readonly scrollTop: number;
+  } | null>(null);
   const detail = useEnvironmentQuery(
     fogbugzEnvironment.issueDetail({ environmentId, input: target }),
   );
@@ -460,6 +467,33 @@ function ConnectedCase({
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [hasLoadedContext, initialEventId, instanceId]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- preserves DOM scrollTop anchor across mutation refetches
+  useLayoutEffect(() => {
+    const anchor = scrollAnchorRef.current;
+    const scroller = sectionRef.current;
+    if (!anchor || !scroller || !context) return;
+    if (anchor.eventId !== null) {
+      const el =
+        document.getElementById(
+          `${instanceId}-${anchor.pinned ? "pinned" : "event"}-${anchor.eventId}`,
+        ) ??
+        document.getElementById(
+          `${instanceId}-${anchor.pinned ? "event" : "pinned"}-${anchor.eventId}`,
+        );
+      if (el) {
+        const delta = el.getBoundingClientRect().top - anchor.offsetTop;
+        if (Math.abs(delta) > 0.5) {
+          scroller.scrollTop += delta;
+        }
+      }
+    } else if (Math.abs(scroller.scrollTop - anchor.scrollTop) > 0.5) {
+      scroller.scrollTop = anchor.scrollTop;
+    }
+    if (!busy && !detail.isPending) {
+      scrollAnchorRef.current = null;
+    }
+  }, [busy, context, detail.isPending, instanceId]);
+
   const submit = async (
     latestEventId: number | undefined,
     change: typeof FogBugzUpdateInput.Type.change,
@@ -492,7 +526,30 @@ function ConnectedCase({
     return true;
   };
 
-  const runDirectAction = async (change: typeof FogBugzUpdateInput.Type.change) => {
+  const runDirectAction = async (
+    change: typeof FogBugzUpdateInput.Type.change,
+    anchor?: { readonly eventId: number; readonly pinned?: boolean },
+  ) => {
+    const scroller = sectionRef.current;
+    if (scroller) {
+      const anchorPinned = anchor?.pinned === true;
+      const anchorEl = anchor
+        ? (document.getElementById(eventDomId(anchor.eventId, anchorPinned)) ??
+          document.getElementById(eventDomId(anchor.eventId, !anchorPinned)))
+        : null;
+      scrollAnchorRef.current = {
+        eventId: anchorEl ? anchor!.eventId : null,
+        pinned: anchorPinned,
+        offsetTop: anchorEl ? anchorEl.getBoundingClientRect().top : 0,
+        scrollTop: scroller.scrollTop,
+      };
+      // Move focus to a stable non-disabled element in this panel before buttons disable/unmount
+      // so workspaceFocus recovery never pulls focus and scroll back to the top link.
+      const focusTarget = anchorEl ?? scroller;
+      if (document.activeElement !== focusTarget) {
+        focusTarget.focus({ preventScroll: true });
+      }
+    }
     const result = await submit(undefined, change);
     if (result._tag === "Failure") {
       const description = formatEnvironmentQueryError(result.cause);
@@ -873,7 +930,11 @@ function ConnectedCase({
 
   return (
     <>
-      <section className="@container min-h-0 flex-1 overflow-y-auto p-4">
+      <section
+        ref={sectionRef}
+        tabIndex={-1}
+        className="@container min-h-0 flex-1 overflow-y-auto p-4 outline-none"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           {context && (
             <a
@@ -1287,9 +1348,9 @@ function ConnectedCase({
               )}
 
               {context.intern && (
-                <span className="inline-flex items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 py-0.5 font-semibold text-foreground/90">
+                <span className="inline-flex h-5.5 items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 leading-none font-semibold text-foreground/90">
                   <LockIcon aria-hidden className="size-3" />
-                  {gt("Internal case")}
+                  <span className="[text-box:trim-both_cap_alphabetic]">{gt("Internal case")}</span>
                 </span>
               )}
 
@@ -1505,40 +1566,58 @@ function ConnectedCase({
                       disabled={locked}
                       onOpenCase={openLinkedCase}
                       onEditEvent={(body, ohneMail) =>
-                        runDirectAction({
-                          kind: "editEvent",
-                          eventId: event.id,
-                          body,
-                          ...(event.ixEdit !== undefined ? { ixEdit: event.ixEdit } : {}),
-                          ...(ohneMail ? { ohneMail: true } : {}),
-                        })
+                        runDirectAction(
+                          {
+                            kind: "editEvent",
+                            eventId: event.id,
+                            body,
+                            ...(event.ixEdit !== undefined ? { ixEdit: event.ixEdit } : {}),
+                            ...(ohneMail ? { ohneMail: true } : {}),
+                          },
+                          { eventId: event.id, pinned: true },
+                        )
                       }
                       onToggleReaction={(reaction) =>
-                        void runDirectAction({
-                          kind: "toggleReaction",
-                          eventId: event.id,
-                          reaction,
-                        })
+                        void runDirectAction(
+                          {
+                            kind: "toggleReaction",
+                            eventId: event.id,
+                            reaction,
+                          },
+                          { eventId: event.id, pinned: true },
+                        )
                       }
                       onTogglePin={(pinned) =>
-                        void runDirectAction({ kind: "togglePin", eventId: event.id, pinned })
+                        void runDirectAction(
+                          { kind: "togglePin", eventId: event.id, pinned },
+                          { eventId: event.id, pinned: true },
+                        )
                       }
                       onToggleInternal={(intern) =>
-                        void runDirectAction({ kind: "toggleInternal", eventId: event.id, intern })
+                        void runDirectAction(
+                          { kind: "toggleInternal", eventId: event.id, intern },
+                          { eventId: event.id, pinned: true },
+                        )
                       }
                       onConfirmNotification={(snapshot) =>
-                        void runDirectAction({
-                          kind: "confirmNotification",
-                          eventId: event.id,
-                          snapshot,
-                        })
+                        void runDirectAction(
+                          {
+                            kind: "confirmNotification",
+                            eventId: event.id,
+                            snapshot,
+                          },
+                          { eventId: event.id, pinned: true },
+                        )
                       }
                       onRestoreNotification={(snapshot) =>
-                        void runDirectAction({
-                          kind: "restoreNotification",
-                          eventId: event.id,
-                          snapshot,
-                        })
+                        void runDirectAction(
+                          {
+                            kind: "restoreNotification",
+                            eventId: event.id,
+                            snapshot,
+                          },
+                          { eventId: event.id, pinned: true },
+                        )
                       }
                     />
                   ))}
@@ -1598,40 +1677,58 @@ function ConnectedCase({
                       disabled={locked}
                       onOpenCase={openLinkedCase}
                       onEditEvent={(body, ohneMail) =>
-                        runDirectAction({
-                          kind: "editEvent",
-                          eventId: event.id,
-                          body,
-                          ...(event.ixEdit !== undefined ? { ixEdit: event.ixEdit } : {}),
-                          ...(ohneMail ? { ohneMail: true } : {}),
-                        })
+                        runDirectAction(
+                          {
+                            kind: "editEvent",
+                            eventId: event.id,
+                            body,
+                            ...(event.ixEdit !== undefined ? { ixEdit: event.ixEdit } : {}),
+                            ...(ohneMail ? { ohneMail: true } : {}),
+                          },
+                          { eventId: event.id, pinned: false },
+                        )
                       }
                       onToggleReaction={(reaction) =>
-                        void runDirectAction({
-                          kind: "toggleReaction",
-                          eventId: event.id,
-                          reaction,
-                        })
+                        void runDirectAction(
+                          {
+                            kind: "toggleReaction",
+                            eventId: event.id,
+                            reaction,
+                          },
+                          { eventId: event.id, pinned: false },
+                        )
                       }
                       onTogglePin={(pinned) =>
-                        void runDirectAction({ kind: "togglePin", eventId: event.id, pinned })
+                        void runDirectAction(
+                          { kind: "togglePin", eventId: event.id, pinned },
+                          { eventId: event.id, pinned: false },
+                        )
                       }
                       onToggleInternal={(intern) =>
-                        void runDirectAction({ kind: "toggleInternal", eventId: event.id, intern })
+                        void runDirectAction(
+                          { kind: "toggleInternal", eventId: event.id, intern },
+                          { eventId: event.id, pinned: false },
+                        )
                       }
                       onConfirmNotification={(snapshot) =>
-                        void runDirectAction({
-                          kind: "confirmNotification",
-                          eventId: event.id,
-                          snapshot,
-                        })
+                        void runDirectAction(
+                          {
+                            kind: "confirmNotification",
+                            eventId: event.id,
+                            snapshot,
+                          },
+                          { eventId: event.id, pinned: false },
+                        )
                       }
                       onRestoreNotification={(snapshot) =>
-                        void runDirectAction({
-                          kind: "restoreNotification",
-                          eventId: event.id,
-                          snapshot,
-                        })
+                        void runDirectAction(
+                          {
+                            kind: "restoreNotification",
+                            eventId: event.id,
+                            snapshot,
+                          },
+                          { eventId: event.id, pinned: false },
+                        )
                       }
                     />
                   ),
@@ -1703,7 +1800,12 @@ function ConnectedCase({
 
       {bulkConfirmOpen && caseSnapshot && (
         <Dialog open onOpenChange={setBulkConfirmOpen}>
-          <DialogPopup>
+          <DialogPopup
+            finalFocus={() => {
+              sectionRef.current?.focus({ preventScroll: true });
+              return false;
+            }}
+          >
             <DialogHeader>
               <DialogTitle>
                 <T>Confirm all notifications?</T>

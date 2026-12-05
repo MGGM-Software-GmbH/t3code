@@ -1161,3 +1161,81 @@ it("previews and opens FogBugz case links from chat beside the thread", async ()
   await expect.element(screen.getByText("Important pinned summary")).toBeVisible();
   await expect.element(screen.getByText("First report body")).toBeVisible();
 });
+
+it("keeps FogBugz event header icon order (Edit rightmost) and preserves scroll on reaction and notification actions", async () => {
+  const { environment, writes } = parityFixture({ allowEventReactions: true });
+  using _env = environment;
+  await page.viewport(1440, 520);
+  await using screen = await mountRoute("/issues");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "#100 External ticket without XT project" }),
+  );
+  await expect.element(screen.getByText("Important pinned summary")).toBeVisible();
+
+  // Verify exact FogBugz header icon order: Add reaction, reaction pills, Copy, Internal, Pin, Edit (rightmost).
+  const pinnedCard = screen.container
+    .querySelectorAll<HTMLLIElement>("section ol")[0]!
+    .querySelector("li")!;
+  const headerButtons = Array.from(
+    pinnedCard.querySelector(".flex.shrink-0")!.querySelectorAll<HTMLButtonElement>("button"),
+  );
+  expect(headerButtons.map((btn) => btn.getAttribute("aria-label"))).toEqual([
+    "Add reaction",
+    "Toggle reaction +1 (1)",
+    "Copy link to event",
+    "Mark entry internal",
+    "Unpin entry",
+    "Edit entry",
+  ]);
+  const xs = headerButtons.map((btn) => btn.getBoundingClientRect().left);
+  for (let i = 1; i < xs.length; i++) {
+    expect(xs[i]!).toBeGreaterThan(xs[i - 1]!);
+  }
+
+  // Scroll the detail pane down so the pinned card is still visible and verify toggling/adding reactions never shifts scrollTop.
+  const scroller = screen.container.querySelector<HTMLElement>("section.overflow-y-auto")!;
+  pinnedCard.scrollIntoView({ block: "center" });
+  expect(scroller.scrollTop).toBeGreaterThanOrEqual(120);
+  const beforeReactionScroll = scroller.scrollTop;
+
+  await userEvent.click(screen.getByRole("button", { name: "Toggle reaction +1 (1)" }));
+  await expect
+    .element(screen.getByRole("button", { name: "Toggle reaction +1 (2)" }))
+    .toBeVisible();
+  expect(writes.some((w) => w.change.kind === "toggleReaction" && w.change.reaction === "+1")).toBe(
+    true,
+  );
+  expect(Math.abs(scroller.scrollTop - beforeReactionScroll)).toBeLessThan(2);
+
+  await userEvent.click(screen.getByRole("button", { name: "Add reaction" }).first());
+  await userEvent.click(page.getByRole("button", { name: "Heart" }));
+  await expect
+    .element(screen.getByRole("button", { name: "Toggle reaction heart (1)" }))
+    .toBeVisible();
+  expect(
+    writes.some((w) => w.change.kind === "toggleReaction" && w.change.reaction === "heart"),
+  ).toBe(true);
+  expect(Math.abs(scroller.scrollTop - beforeReactionScroll)).toBeLessThan(2);
+
+  // Confirming and undoing an event notification while scrolled down keeps the card anchored in place.
+  const chronologicalCards = screen.container
+    .querySelectorAll<HTMLLIElement>("section ol")[1]!
+    .querySelectorAll("li");
+  const noticedCard = chronologicalCards[0]!;
+  noticedCard.scrollIntoView({ block: "center" });
+  expect(scroller.scrollTop).toBeGreaterThan(100);
+  const beforeNoticeCardTop = noticedCard.getBoundingClientRect().top;
+
+  await userEvent.click(screen.getByRole("button", { name: "Confirm", exact: true }).first());
+  await expect.element(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+  expect(scroller.scrollTop).toBeGreaterThan(100);
+  expect(Math.abs(noticedCard.getBoundingClientRect().top - beforeNoticeCardTop)).toBeLessThan(2);
+
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await expect
+    .element(screen.getByRole("button", { name: "Confirm", exact: true }).first())
+    .toBeVisible();
+  expect(scroller.scrollTop).toBeGreaterThan(100);
+  expect(Math.abs(noticedCard.getBoundingClientRect().top - beforeNoticeCardTop)).toBeLessThan(2);
+});

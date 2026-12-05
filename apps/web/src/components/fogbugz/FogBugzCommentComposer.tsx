@@ -320,11 +320,13 @@ export function FogBugzCommentComposer({
                     key={chip.key}
                     label={chip.label}
                     render={
-                      <span className="inline-flex max-w-full items-center rounded-md border border-border/75 bg-muted/45 px-2 py-0.5" />
+                      <span className="inline-flex h-6 max-w-full items-center rounded-md border border-border/75 bg-muted/45 px-2" />
                     }
                   >
                     <ContextChip kind="citation">
-                      <ContextChipLabel className="max-w-56">{chip.label}</ContextChipLabel>
+                      <ContextChipLabel className="max-w-56 self-center overflow-y-visible [text-box:trim-both_cap_alphabetic]">
+                        {chip.label}
+                      </ContextChipLabel>
                       <ContextChipAction
                         disabled={locked}
                         aria-label={gt("Remove {label}", { label: chip.label })}
@@ -342,12 +344,14 @@ export function FogBugzCommentComposer({
                       key={attachment.id}
                       label={attachmentLabel}
                       render={
-                        <span className="inline-flex max-w-full items-center rounded-md border border-border/75 bg-muted/45 px-2 py-0.5" />
+                        <span className="inline-flex h-6 max-w-full items-center rounded-md border border-border/75 bg-muted/45 px-2" />
                       }
                     >
                       <ContextChip kind="file">
                         <PaperclipIcon aria-hidden />
-                        <ContextChipLabel className="max-w-48">{attachmentLabel}</ContextChipLabel>
+                        <ContextChipLabel className="max-w-48 self-center overflow-y-visible [text-box:trim-both_cap_alphabetic]">
+                          {attachmentLabel}
+                        </ContextChipLabel>
                         <ContextChipAction
                           disabled={locked}
                           aria-label={gt("Remove attachment {name}", { name: attachment.name })}

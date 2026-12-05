@@ -103,7 +103,14 @@ export function FogBugzCaseEventCard({
   const [copied, setCopied] = useState(false);
   const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
   const [internalConfirmOpen, setInternalConfirmOpen] = useState(false);
+  const cardRef = useRef<HTMLLIElement>(null);
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const closingReactionAfterSelectRef = useRef(false);
+  const closingInternalAfterConfirmRef = useRef(false);
+
+  const retainCardFocus = () => {
+    cardRef.current?.focus({ preventScroll: true });
+  };
 
   const isPinnedCard = variant === "pinned";
   const cardToneClass = isPinnedCard
@@ -144,8 +151,10 @@ export function FogBugzCaseEventCard({
 
   return (
     <li
+      ref={cardRef}
       id={domId}
-      className={`rounded-sm border text-foreground transition-shadow ${cardToneClass} ${
+      tabIndex={-1}
+      className={`rounded-sm border text-foreground outline-none transition-shadow ${cardToneClass} ${
         highlighted ? "ring-2 ring-fogbugz-link ring-offset-1 ring-offset-background" : ""
       }`}
     >
@@ -153,15 +162,19 @@ export function FogBugzCaseEventCard({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1 text-sm leading-5 text-foreground/90">
             {isPinnedCard && (
-              <span className="-mt-0.5 mr-1.5 inline-flex items-center gap-1 rounded-sm bg-fogbugz-link/15 px-1.5 py-0.5 align-middle text-2xs leading-none font-medium text-fogbugz-link">
+              <span className="-mt-0.5 mr-1.5 inline-flex h-4.5 items-center gap-1 rounded-sm bg-fogbugz-link/15 px-1.5 align-middle text-2xs leading-none font-medium text-fogbugz-link">
                 <PinIcon aria-hidden className="size-3 shrink-0" />
-                <T>Pinned</T>
+                <span className="[text-box:trim-both_cap_alphabetic]">
+                  <T>Pinned</T>
+                </span>
               </span>
             )}
             {event.intern && (
-              <span className="-mt-0.5 mr-1.5 inline-flex items-center gap-1 rounded-sm bg-warning/20 px-1.5 py-0.5 align-middle text-2xs leading-none font-semibold">
+              <span className="-mt-0.5 mr-1.5 inline-flex h-4.5 items-center gap-1 rounded-sm bg-warning/20 px-1.5 align-middle text-2xs leading-none font-semibold">
                 <LockIcon aria-hidden className="size-3 shrink-0" />
-                <T>Internal</T>
+                <span className="[text-box:trim-both_cap_alphabetic]">
+                  <T>Internal</T>
+                </span>
               </span>
             )}
             <strong className="wrap-anywhere font-semibold text-foreground/90">
@@ -204,6 +217,63 @@ export function FogBugzCaseEventCard({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-1">
+            {allowEventReactions && event.canAddReaction && canWrite && (
+              <Popover open={reactionPickerOpen} onOpenChange={setReactionPickerOpen}>
+                <PopoverTrigger
+                  disabled={disabled}
+                  render={<Button variant="ghost" size="icon-xs" />}
+                  aria-label={gt("Add reaction")}
+                >
+                  <SmilePlusIcon aria-hidden className="size-3.5" />
+                </PopoverTrigger>
+                <PopoverPopup
+                  align="end"
+                  padding="compact"
+                  finalFocus={(closeType) => {
+                    if (closingReactionAfterSelectRef.current) {
+                      closingReactionAfterSelectRef.current = false;
+                      retainCardFocus();
+                      return false;
+                    }
+                    return closeType === "keyboard";
+                  }}
+                >
+                  <div className="flex items-center gap-1">
+                    {FOGBUGZ_REACTIONS.map((item) => {
+                      const active = reactions.some((r) => r.key === item.key && r.mine);
+                      const label = resolveMessage(item.label);
+                      return (
+                        <SharedTooltipTrigger
+                          key={item.key}
+                          label={label}
+                          render={
+                            <button
+                              type="button"
+                              disabled={disabled}
+                              aria-label={label}
+                              aria-pressed={active}
+                              onClick={() => {
+                                closingReactionAfterSelectRef.current = true;
+                                setReactionPickerOpen(false);
+                                retainCardFocus();
+                                onToggleReaction(item.key);
+                              }}
+                              className={`flex size-7 cursor-pointer items-center justify-center rounded-sm text-base leading-none transition-colors hover:bg-accent ${
+                                active ? "bg-fogbugz-link/15 ring-1 ring-fogbugz-link" : ""
+                              }`}
+                            />
+                          }
+                        >
+                          <span aria-hidden className="leading-none">
+                            {item.emoji}
+                          </span>
+                        </SharedTooltipTrigger>
+                      );
+                    })}
+                  </div>
+                </PopoverPopup>
+              </Popover>
+            )}
             {allowEventReactions &&
               reactions.map((reaction) => {
                 const emoji = REACTION_EMOJI_BY_KEY.get(reaction.key) ?? reaction.key;
@@ -221,8 +291,11 @@ export function FogBugzCaseEventCard({
                           key: reaction.key,
                           count: reaction.count,
                         })}
-                        onClick={() => onToggleReaction(reaction.key)}
-                        className={`inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs tabular-nums transition-colors disabled:opacity-50 ${
+                        onClick={() => {
+                          retainCardFocus();
+                          onToggleReaction(reaction.key);
+                        }}
+                        className={`inline-flex h-6 cursor-pointer items-center justify-center gap-1 rounded-full border px-2 text-xs leading-none tabular-nums transition-colors disabled:opacity-50 ${
                           reaction.mine
                             ? "border-fogbugz-link bg-fogbugz-link/15 font-medium text-foreground"
                             : "border-border bg-background/80 text-foreground/85 hover:bg-accent"
@@ -230,53 +303,16 @@ export function FogBugzCaseEventCard({
                       />
                     }
                   >
-                    <span aria-hidden>{emoji}</span>
-                    <span>{reaction.count}</span>
+                    <span
+                      aria-hidden
+                      className="inline-flex items-center justify-center leading-none [text-box:trim-both_cap_alphabetic]"
+                    >
+                      {emoji}
+                    </span>
+                    <span className="[text-box:trim-both_cap_alphabetic]">{reaction.count}</span>
                   </SharedTooltipTrigger>
                 );
               })}
-            {allowEventReactions && event.canAddReaction && canWrite && (
-              <Popover open={reactionPickerOpen} onOpenChange={setReactionPickerOpen}>
-                <PopoverTrigger
-                  disabled={disabled}
-                  render={<Button variant="ghost" size="icon-xs" />}
-                  aria-label={gt("Add reaction")}
-                >
-                  <SmilePlusIcon aria-hidden className="size-3.5" />
-                </PopoverTrigger>
-                <PopoverPopup align="end" padding="compact">
-                  <div className="flex items-center gap-1">
-                    {FOGBUGZ_REACTIONS.map((item) => {
-                      const active = reactions.some((r) => r.key === item.key && r.mine);
-                      const label = resolveMessage(item.label);
-                      return (
-                        <SharedTooltipTrigger
-                          key={item.key}
-                          label={label}
-                          render={
-                            <button
-                              type="button"
-                              disabled={disabled}
-                              aria-label={label}
-                              aria-pressed={active}
-                              onClick={() => {
-                                setReactionPickerOpen(false);
-                                onToggleReaction(item.key);
-                              }}
-                              className={`flex size-7 cursor-pointer items-center justify-center rounded-sm text-base transition-colors hover:bg-accent ${
-                                active ? "bg-fogbugz-link/15 ring-1 ring-fogbugz-link" : ""
-                              }`}
-                            />
-                          }
-                        >
-                          {item.emoji}
-                        </SharedTooltipTrigger>
-                      );
-                    })}
-                  </div>
-                </PopoverPopup>
-              </Popover>
-            )}
             <SharedTooltipTrigger
               label={copied ? gt("Link copied") : gt("Copy link to event")}
               render={
@@ -294,42 +330,6 @@ export function FogBugzCaseEventCard({
                 <CopyIcon aria-hidden className="size-3.5" />
               )}
             </SharedTooltipTrigger>
-            {event.editable && canWrite && !editing && (
-              <SharedTooltipTrigger
-                label={gt("Edit entry")}
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    disabled={disabled}
-                    aria-label={gt("Edit entry")}
-                    onClick={startEdit}
-                  />
-                }
-              >
-                <PencilIcon aria-hidden className="size-3.5" />
-              </SharedTooltipTrigger>
-            )}
-            {event.canTogglePin && canWrite && (
-              <SharedTooltipTrigger
-                label={event.angepinnt ? gt("Unpin entry") : gt("Pin entry")}
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    disabled={disabled}
-                    aria-label={event.angepinnt ? gt("Unpin entry") : gt("Pin entry")}
-                    onClick={() => onTogglePin(!event.angepinnt)}
-                  />
-                }
-              >
-                {event.angepinnt ? (
-                  <PinOffIcon aria-hidden className="size-3.5" />
-                ) : (
-                  <PinIcon aria-hidden className="size-3.5" />
-                )}
-              </SharedTooltipTrigger>
-            )}
             {event.canToggleInternal && canWrite && (
               <SharedTooltipTrigger
                 label={event.intern ? gt("Make entry public") : gt("Mark entry internal")}
@@ -348,6 +348,45 @@ export function FogBugzCaseEventCard({
                 ) : (
                   <LockIcon aria-hidden className="size-3.5" />
                 )}
+              </SharedTooltipTrigger>
+            )}
+            {event.canTogglePin && canWrite && (
+              <SharedTooltipTrigger
+                label={event.angepinnt ? gt("Unpin entry") : gt("Pin entry")}
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={disabled}
+                    aria-label={event.angepinnt ? gt("Unpin entry") : gt("Pin entry")}
+                    onClick={() => {
+                      retainCardFocus();
+                      onTogglePin(!event.angepinnt);
+                    }}
+                  />
+                }
+              >
+                {event.angepinnt ? (
+                  <PinOffIcon aria-hidden className="size-3.5" />
+                ) : (
+                  <PinIcon aria-hidden className="size-3.5" />
+                )}
+              </SharedTooltipTrigger>
+            )}
+            {event.editable && canWrite && !editing && (
+              <SharedTooltipTrigger
+                label={gt("Edit entry")}
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={disabled}
+                    aria-label={gt("Edit entry")}
+                    onClick={startEdit}
+                  />
+                }
+              >
+                <PencilIcon aria-hidden className="size-3.5" />
               </SharedTooltipTrigger>
             )}
           </div>
@@ -380,7 +419,10 @@ export function FogBugzCaseEventCard({
                 size="xs"
                 variant="outline"
                 disabled={disabled}
-                onClick={() => onConfirmNotification(notification.snapshot!)}
+                onClick={() => {
+                  retainCardFocus();
+                  onConfirmNotification(notification.snapshot!);
+                }}
               >
                 <CheckIcon aria-hidden className="size-3 text-success" />
                 <T>Confirm</T>
@@ -390,7 +432,7 @@ export function FogBugzCaseEventCard({
         )}
 
         {canUndoNotice && (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/70 bg-background/60 px-2.5 py-1 text-xs text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/70 bg-background/60 px-2.5 py-1.5 text-xs text-muted-foreground">
             <span>
               <T>
                 Notification confirmed{" "}
@@ -402,7 +444,10 @@ export function FogBugzCaseEventCard({
                 size="xs"
                 variant="ghost"
                 disabled={disabled}
-                onClick={() => onRestoreNotification(notification.restoreSnapshot!)}
+                onClick={() => {
+                  retainCardFocus();
+                  onRestoreNotification(notification.restoreSnapshot!);
+                }}
               >
                 <Undo2Icon aria-hidden className="size-3" />
                 <T>Undo</T>
@@ -519,10 +564,12 @@ export function FogBugzCaseEventCard({
               href={attachment.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex max-w-full items-center gap-1 rounded-sm border bg-background px-2 py-0.5 text-foreground hover:bg-accent"
+              className="inline-flex h-6 max-w-full items-center gap-1 rounded-sm border bg-background px-2 text-foreground leading-none hover:bg-accent"
             >
               <PaperclipIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-              <span className="truncate">{attachment.fileName}</span>
+              <span className="min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]">
+                {attachment.fileName}
+              </span>
             </a>
           ))}
         </div>
@@ -530,7 +577,16 @@ export function FogBugzCaseEventCard({
 
       {internalConfirmOpen && (
         <Dialog open onOpenChange={setInternalConfirmOpen}>
-          <DialogPopup>
+          <DialogPopup
+            finalFocus={(closeType) => {
+              if (closingInternalAfterConfirmRef.current) {
+                closingInternalAfterConfirmRef.current = false;
+                retainCardFocus();
+                return false;
+              }
+              return closeType === "keyboard";
+            }}
+          >
             <DialogHeader>
               <DialogTitle>
                 {event.intern ? <T>Make entry public?</T> : <T>Mark entry internal?</T>}
@@ -549,7 +605,9 @@ export function FogBugzCaseEventCard({
               </Button>
               <Button
                 onClick={() => {
+                  closingInternalAfterConfirmRef.current = true;
                   setInternalConfirmOpen(false);
+                  retainCardFocus();
                   onToggleInternal(!event.intern);
                 }}
               >

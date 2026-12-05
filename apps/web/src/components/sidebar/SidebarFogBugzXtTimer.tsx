@@ -234,11 +234,13 @@ function ActiveXtTimerBadge({
           }
         >
           <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${statusToneDot}`} />
-          <span className="shrink-0 font-medium">{durationLabel}</span>
+          <span className="shrink-0 leading-none font-medium [text-box:trim-both_cap_alphabetic]">
+            {durationLabel}
+          </span>
           {timer.caseId && (
             <span
               className={cn(
-                "hidden truncate font-mono @[17rem]/sidebar-header:inline",
+                "hidden min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap font-mono leading-none [text-box:trim-both_cap_alphabetic] @[17rem]/sidebar-header:inline",
                 onBackdrop ? "text-white/75" : "text-muted-foreground",
               )}
             >

@@ -104,12 +104,14 @@ export function FogBugzLabelPill({
       style={style}
       className={
         size === "xs"
-          ? "inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 py-0.5 text-2xs leading-none font-medium"
-          : "inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-xs leading-tight font-medium"
+          ? "inline-flex h-4.5 max-w-full items-center gap-1 rounded-full border px-1.5 text-2xs leading-none font-medium"
+          : "inline-flex h-5.5 max-w-full items-center gap-1 rounded-full border px-2 text-xs leading-none font-medium"
       }
     >
       {label.mggmOnly && <LockIcon aria-hidden className="size-2.5 shrink-0 opacity-85" />}
-      <span className="truncate">{label.name}</span>
+      <span className="min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]">
+        {label.name}
+      </span>
       {onRemove && (
         <button
           type="button"
