@@ -67,6 +67,12 @@ describe("RPC authorization scopes", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.fogbugzUpdateCase)).toBe(
       AuthSourceControlWriteScope,
     );
+    expect(requiredScopeForRpcMethod(WS_METHODS.fogbugzStartXtTimer)).toBe(
+      AuthSourceControlWriteScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.fogbugzStopXtTimer)).toBe(
+      AuthSourceControlWriteScope,
+    );
     expect(requiredScopeForRpcMethod(WS_METHODS.fogbugzManageCaseGit)).toBe(
       AuthSourceControlWriteScope,
     );
@@ -89,6 +95,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.fogbugzIssueCandidates,
       WS_METHODS.fogbugzCaseOptions,
       WS_METHODS.fogbugzCaseContext,
+      WS_METHODS.fogbugzActiveXtTimer,
       WS_METHODS.fogbugzThread,
       WS_METHODS.fogbugzThreadCases,
     ]) {

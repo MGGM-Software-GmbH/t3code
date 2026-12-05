@@ -38,6 +38,7 @@ import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { PdSecretsControl } from "./PdSecretsControl";
+import { SidebarFogBugzXtTimer } from "./SidebarFogBugzXtTimer";
 import { SidebarWeeklyLimit } from "../usage/WeeklyLimitIndicator";
 import { CodexResetForecastIndicator } from "../usage/CodexResetForecastIndicator";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -78,7 +79,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           aria-label={gt("Toggle main sidebar")}
         />
       </div>
-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
+      <div className="group/sidebar-header @container/sidebar-header relative z-10 flex h-8 min-w-0 flex-1 flex-nowrap items-center gap-x-1.5 overflow-hidden py-0.5">
         <div className="flex shrink-0 items-center gap-1">
           <SidebarBrand onBackdrop={backdropVariant !== null} />
           {isElectron ? (
@@ -89,12 +90,13 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           ) : null}
         </div>
         {pillLabel ? (
-          <div className="ml-1 flex h-7 items-center">
+          <div className="ml-0.5 flex h-7 shrink-0 items-center group-has-[[data-testid=sidebar-fogbugz-xt-timer]]/sidebar-header:hidden @[18rem]/sidebar-header:flex">
             <Badge data-environment-identification="pill" size="sm" variant="secondary">
               {pillLabel}
             </Badge>
           </div>
         ) : null}
+        <SidebarFogBugzXtTimer onBackdrop={backdropVariant !== null} />
       </div>
     </div>
   );

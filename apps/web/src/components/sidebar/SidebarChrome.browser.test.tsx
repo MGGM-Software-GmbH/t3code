@@ -54,7 +54,18 @@ vi.mock("./SidebarUpdatePill", () => ({
   ),
 }));
 
-import { SidebarChromeFooter } from "./SidebarChrome";
+vi.mock("./SidebarFogBugzXtTimer", () => ({
+  SidebarFogBugzXtTimer: () => (
+    <div
+      data-testid="sidebar-fogbugz-xt-timer"
+      className="ml-auto flex min-w-0 shrink items-center gap-0.5 overflow-hidden rounded-md border px-1.5 py-0.5 text-2xs tabular-nums"
+    >
+      <span className="shrink-0 font-medium">1:02:05</span>
+    </div>
+  ),
+}));
+
+import { SidebarChromeFooter, SidebarChromeHeader } from "./SidebarChrome";
 
 function footer(width: number) {
   return (
@@ -103,4 +114,20 @@ it("hides only the forecast when the toolbar wraps and restores it when the side
   );
   await screen.rerender(footer(400));
   await expect.element(forecast).toBeVisible();
+});
+
+it("keeps the sidebar header XT timer visible without horizontal clipping at 240px", async () => {
+  await using screen = await render(
+    <SidebarProvider>
+      <div style={{ width: 240 }}>
+        <SidebarChromeHeader isElectron={false} />
+      </div>
+    </SidebarProvider>,
+  );
+  const timer = screen.getByTestId("sidebar-fogbugz-xt-timer");
+  await expect.element(timer).toBeVisible();
+  const headerRect = screen.container.firstElementChild!.getBoundingClientRect();
+  const timerRect = timer.element().getBoundingClientRect();
+  expect(timerRect.right).toBeLessThanOrEqual(headerRect.right + 1);
+  expect(timerRect.width).toBeGreaterThan(30);
 });

@@ -44,6 +44,8 @@ export interface MarkdownExtensions {
   };
   /** Expand GitHub `:alias:` emoji shortcodes in prose outside code. */
   readonly githubEmoji?: boolean;
+  /** Render `==highlighted==` inline marks in prose outside code and links (FogBugz Markdown). */
+  readonly highlight?: boolean;
 }
 
 export interface WordsHastOptions {
@@ -1204,6 +1206,7 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   normalizeLocalFileLinks(tree as never);
   const hast = sanitizeChatHast(tree);
   if (walk.math.size > 0) restoreMath(hast, walk.math);
+  if (extensions.highlight) applyInlineHighlights(hast);
   if (insights) restorePositions(hast, insights.toOriginal);
   if (extensions.inert) makeInert(hast);
   if (extensions.preview) return flattenPreview(hast, extensions.preview);
@@ -1287,6 +1290,52 @@ export function markdownTree(
     math: options.math === true,
     texDelimiters: options.math === true,
   });
+}
+
+const INLINE_HIGHLIGHT_PATTERN = /(?<!=)==(?!\s|=)([^=\n]*?[^\s=])==(?!=)/g;
+
+function applyInlineHighlights(node: Root | Element): void {
+  const children = node.children as ElementContent[];
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index]!;
+    if (child.type === "text") {
+      if (!child.value.includes("==")) continue;
+      const parts: ElementContent[] = [];
+      let cursor = 0;
+      for (const match of child.value.matchAll(INLINE_HIGHLIGHT_PATTERN)) {
+        const start = match.index ?? 0;
+        const inner = match[1]!;
+        if (start > cursor) {
+          parts.push({ type: "text", value: child.value.slice(cursor, start) });
+        }
+        parts.push({
+          type: "element",
+          tagName: "mark",
+          properties: {
+            className: ["rounded-xs", "bg-warning/25", "px-0.5", "text-foreground"],
+          },
+          children: [{ type: "text", value: inner }],
+        });
+        cursor = start + match[0].length;
+      }
+      if (parts.length === 0) continue;
+      if (cursor < child.value.length) {
+        parts.push({ type: "text", value: child.value.slice(cursor) });
+      }
+      children.splice(index, 1, ...parts);
+      index += parts.length - 1;
+      continue;
+    }
+    if (
+      child.type === "element" &&
+      child.tagName !== "code" &&
+      child.tagName !== "pre" &&
+      child.tagName !== "a" &&
+      child.tagName !== "svg"
+    ) {
+      applyInlineHighlights(child);
+    }
+  }
 }
 
 /** The formulas Words reads in `text`, as source offsets, for editors that keep math as source. */

@@ -1,16 +1,18 @@
-import { useGT, T } from "gt-react";
+import { useGT, useLocale, T } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import { FogBugzError, type ScopedThreadRef } from "@t3tools/contracts";
+import { FogBugzError, type FogBugzAufwand, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { ExternalLinkIcon, FolderGit2Icon, LinkIcon, UnlinkIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { cn } from "../../lib/utils";
 import { fogbugzEnvironment } from "../../state/fogbugz";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import {
@@ -21,6 +23,163 @@ import { useFogBugzCasePreview } from "./useFogBugzCasePreview";
 import { useRightPanelStore } from "../../rightPanelStore";
 
 const isFogBugzError = Schema.is(FogBugzError);
+
+function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAufwand.Type }) {
+  const gt = useGT();
+  const locale = useLocale();
+  const formatNumber = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  const formatHours = (value: number) => gt("{hours} h", { hours: formatNumber.format(value) });
+  const scale = Math.max(
+    aufwand.hrsBillableEst,
+    aufwand.hrsCurrEst,
+    aufwand.hrsXtTotal,
+    aufwand.hrsXtBillable,
+  );
+  const percentOfScale = (value: number) =>
+    scale > 0 ? Math.min(100, Math.max(0, (value * 100) / scale)) : 0;
+  const percentOf = (value: number, basis: number) =>
+    `${formatNumber.format(basis > 0 ? Math.round((value * 100) / basis) : 0)}%`;
+
+  const rows = [
+    {
+      key: "approval",
+      label: gt("Customer approval"),
+      bookedLabel: gt("Billable XT hours"),
+      remainingLabel: gt("Remaining budget"),
+      soll: aufwand.hrsBillableEst,
+      ist: aufwand.hrsXtBillable,
+      month: aufwand.hrsXtCurrentMonthBillable,
+      includeBillableShare: true,
+    },
+    {
+      key: "estimate",
+      label: gt("Total estimate"),
+      bookedLabel: gt("Total XT hours"),
+      remainingLabel: gt("Remaining effort"),
+      soll: aufwand.hrsCurrEst,
+      ist: aufwand.hrsXtTotal,
+      month: aufwand.hrsXtCurrentMonthTotal,
+      includeBillableShare: false,
+    },
+  ];
+
+  return (
+    <div
+      data-testid="thread-details-fogbugz-effort"
+      className="my-1 grid grid-cols-[minmax(0,auto)_minmax(2rem,1fr)_auto] gap-x-2 text-xs"
+    >
+      {rows.map((row) => {
+        const fillPercent = percentOfScale(row.ist);
+        const tick = row.soll > 0 ? percentOfScale(row.soll) : null;
+        const tone =
+          row.soll > 0 && row.ist > row.soll * 1.15
+            ? "error"
+            : row.soll > 0 && row.ist > row.soll
+              ? "warning"
+              : null;
+        const remaining = Math.max(0, row.soll - row.ist);
+        const valueText = `${formatHours(row.ist)} / ${formatHours(row.soll)}`;
+        return (
+          <Tooltip key={row.key}>
+            <TooltipTrigger
+              render={
+                <div
+                  tabIndex={0}
+                  aria-label={gt("{label}: {value}", { label: row.label, value: valueText })}
+                  className="col-span-3 grid h-6 cursor-default grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]"
+                />
+              }
+            >
+              <span className="max-w-24 truncate text-muted-foreground">{row.label}</span>
+              <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
+                {row.ist > 0 ? (
+                  <span
+                    className={cn(
+                      "absolute inset-y-0 left-0 rounded-full",
+                      tone === "error"
+                        ? "bg-error"
+                        : tone === "warning"
+                          ? "bg-warning"
+                          : "bg-muted-foreground",
+                    )}
+                    style={{ width: `max(${fillPercent}%, 6px)` }}
+                  />
+                ) : null}
+                {tick !== null ? (
+                  <span
+                    aria-hidden
+                    className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
+                    style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
+                  />
+                ) : null}
+              </span>
+              <span
+                className={cn(
+                  "whitespace-nowrap text-end font-medium tabular-nums",
+                  tone === "error"
+                    ? "text-error-foreground"
+                    : tone === "warning"
+                      ? "text-warning-foreground"
+                      : "text-foreground/80",
+                )}
+              >
+                {valueText}
+              </span>
+            </TooltipTrigger>
+            <TooltipPopup side="left" sideOffset={16}>
+              <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-left text-xs tabular-nums">
+                <dt>{row.label}</dt>
+                <dd>{formatHours(row.soll)}</dd>
+                <dt>{row.bookedLabel}</dt>
+                <dd>{formatHours(row.ist)}</dd>
+                <dt>{gt("Of which this month")}</dt>
+                <dd>{formatHours(row.month)}</dd>
+                <dt>{row.remainingLabel}</dt>
+                <dd>
+                  {formatHours(remaining)}
+                  {!row.includeBillableShare && remaining > 0 && row.soll > 0
+                    ? ` (${percentOf(remaining, row.soll)})`
+                    : ""}
+                </dd>
+                {row.ist > row.soll ? (
+                  <>
+                    <dt>{gt("Over target")}</dt>
+                    <dd
+                      className={
+                        tone === "error"
+                          ? "text-error-foreground"
+                          : tone === "warning"
+                            ? "text-warning-foreground"
+                            : undefined
+                      }
+                    >
+                      {formatHours(row.ist - row.soll)}
+                      {row.soll > 0 ? ` (${percentOf(row.ist - row.soll, row.soll)})` : ""}
+                    </dd>
+                  </>
+                ) : null}
+                {row.includeBillableShare ? (
+                  <>
+                    <dt>{gt("Billable share")}</dt>
+                    <dd>{percentOf(row.ist, aufwand.hrsXtTotal)}</dd>
+                  </>
+                ) : null}
+                {row.includeBillableShare && aufwand.sAbrechnungsregeln ? (
+                  <>
+                    <dt className="col-span-2 font-medium">{gt("Billing rules")}</dt>
+                    <dd className="col-span-2 whitespace-pre-wrap wrap-anywhere">
+                      {aufwand.sAbrechnungsregeln}
+                    </dd>
+                  </>
+                ) : null}
+              </dl>
+            </TooltipPopup>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}
 
 export function FogBugzThreadContext({
   threadRef,
@@ -33,7 +192,10 @@ export function FogBugzThreadContext({
   const { environmentId, threadId } = threadRef;
   const status = useEnvironmentQuery(fogbugzEnvironment.status({ environmentId, input: {} }));
   const linked = useEnvironmentQuery(
-    fogbugzEnvironment.thread({ environmentId, input: { threadId } }),
+    fogbugzEnvironment.thread({
+      environmentId,
+      input: display === "details" ? { threadId, includeAufwand: true } : { threadId },
+    }),
   );
   const link = useAtomCommand(fogbugzEnvironment.linkThread);
   const openPreview = useFogBugzCasePreview();
@@ -98,6 +260,9 @@ export function FogBugzThreadContext({
           <p className="mb-1 px-2.5 text-xs break-words text-muted-foreground">
             #{linked.data.caseId}: {linked.data.title}
           </p>
+          {linked.data.aufwand ? (
+            <ThreadDetailsFogBugzEffortBars aufwand={linked.data.aufwand} />
+          ) : null}
           <ThreadDetailsControl disabled={!browserPermission} onClick={() => void openCase()}>
             <ExternalLinkIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
             <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>

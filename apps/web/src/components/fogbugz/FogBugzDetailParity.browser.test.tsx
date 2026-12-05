@@ -1,5 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
+  FogBugzError,
   ProjectId,
   WS_METHODS,
   type FogBugzCase,
@@ -18,6 +19,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { AppRoot } from "~/AppRoot";
+// Compile the lazy issues view before the integrated journeys enter their test timeout.
+import "~/components/issue/IssuesPage";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -592,11 +595,531 @@ it("renders styled labels, pinned top + newest-first events, inline editing, rea
   await expect.element(screen.getByRole("button", { name: "XT: Client -> Main XT" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Remove label Billing" })).toBeVisible();
 
-  // 8. Parent & subcases navigation opens native FogBugz tab
+  // 8. Parent & collapsed subcases navigation opens native FogBugz tab
+  await expect.element(screen.getByText("Open child task")).not.toBeVisible();
+  await userEvent.click(screen.getByText("Subcases (1 open, 1 closed)"));
   await expect.element(screen.getByText("Open child task")).toBeVisible();
   await expect.element(screen.getByText("Show 1 closed subcases")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: /#90.*Parent epic case/ }));
   await expect.element(screen.getByText("Parent epic overview")).toBeVisible();
+});
+
+it("filters empty edits via Tidy switch, supports XT case search & XT-Start, and renders bordered side-by-side effort bars", async () => {
+  using storageCleanup = new DisposableStack();
+  storageCleanup.defer(() => window.localStorage.removeItem("t3.fogbugz.tidyCaseEvents"));
+  window.localStorage.removeItem("t3.fogbugz.tidyCaseEvents");
+  const projectId = ProjectId.make("project-render");
+  const projectLinks = [{ projectId, fogbugzProjectId: 12, fogbugzProjectGroupId: null }];
+  const baseUrl = "https://fogbugz.example/FogBugz/";
+  const connectionId = `tidy-xt-conn-${++seq}`;
+  let xtFallId: number | undefined;
+  let xtFallTitle: string | undefined;
+  let effectiveXtProjectName: string | undefined;
+  let startedCaseIds: number[] = [];
+  const xtSearchQueries: Array<string | undefined> = [];
+
+  const baseCase: FogBugzCase = {
+    id: 200,
+    title: "Tidy & XT showcase case",
+    projectId: 12,
+    areaId: 1,
+    projectName: "OPS Support",
+    status: "1 ToDo",
+    editing: { latestEventId: 1004, statusId: 1, operations: ["edit", "assign", "resolve"] },
+    open: true,
+    assignedTo: 7,
+    assignedToName: "Alex Developer",
+    priority: "Normal",
+    priorityId: 3,
+    categoryId: 1,
+    categoryName: "Bug",
+    categoryIconType: 1,
+    openedAt: "2026-12-01T10:00:00Z",
+    notifiedAt: null,
+    updatedAt: "2026-12-05T11:00:00Z",
+  };
+
+  const environment = installFakeEnvironment([], {
+    fogbugzIssues: true,
+    [WS_METHODS.fogbugzStatus]: () =>
+      Effect.succeed({
+        connection: {
+          id: connectionId,
+          baseUrl,
+          username: "dev@example.test",
+          personId: 7,
+          personName: "Alex Developer",
+          authenticated: true,
+        },
+        projects: projectLinks,
+      }),
+    [WS_METHODS.fogbugzCases]: () =>
+      Effect.succeed({ cases: [baseCase], projects: projectLinks, threads: [], truncated: false }),
+    [WS_METHODS.fogbugzIssueCandidates]: () =>
+      Effect.succeed({ labels: [], assignees: [], truncated: false }),
+    [WS_METHODS.fogbugzCaseOptions]: ({ field, query }: typeof FogBugzOptionsInput.Type) => {
+      if (field === "xtCase") {
+        xtSearchQueries.push(query);
+        return Effect.succeed([
+          {
+            id: 250,
+            name: "Feature billing umbrella",
+            xtProjectUuid: "{XT-250}",
+            xtProjectName: "Client > Umbrella",
+          },
+          {
+            id: 251,
+            name: "Unmapped umbrella",
+          },
+        ]);
+      }
+      return Effect.succeed([]);
+    },
+    [WS_METHODS.fogbugzUpdateCase]: (input: typeof FogBugzUpdateInput.Type) => {
+      if (input.change.kind === "submitChanges" && input.change.xtFallId !== undefined) {
+        xtFallId = input.change.xtFallId ?? undefined;
+        xtFallTitle = xtFallId === 250 ? "Feature billing umbrella" : undefined;
+        effectiveXtProjectName = xtFallId === 250 ? "Client > Umbrella" : undefined;
+      }
+      return Effect.void;
+    },
+    [WS_METHODS.fogbugzStartXtTimer]: (input: { caseId: number }) => {
+      startedCaseIds = [...startedCaseIds, input.caseId];
+      return Effect.void;
+    },
+    [WS_METHODS.fogbugzCaseContext]: () =>
+      Effect.succeed({
+        case: baseCase,
+        url: `${baseUrl}default.asp?200`,
+        bereich: "General",
+        mggmView: true,
+        mostRecentEventFirst: true,
+        showXtStartButton: true,
+        canStartXtTimer: xtFallId !== undefined,
+        ...(xtFallId === undefined
+          ? {
+              xtStartUnavailableReason: "No XT project assigned yet.",
+              xtZielFehler: "Target XT project missing.",
+            }
+          : {}),
+        ...(xtFallId !== undefined
+          ? { xtFallId, xtFallTitle, effectiveXtProjectId: "{XT-250}", effectiveXtProjectName }
+          : {}),
+        aufwand: {
+          hrsBillableEst: 10,
+          hrsCurrEst: 12,
+          hrsXtTotal: 6,
+          hrsXtBillable: 5,
+          hrsXtCurrentMonthTotal: 2,
+          hrsXtCurrentMonthBillable: 2,
+        },
+        events: [
+          {
+            id: 1001,
+            eventType: 1,
+            author: "Alex Developer",
+            createdAt: "2026-12-01T10:00:00Z",
+            text: "Initial case text",
+            verb: "Opened",
+            evtDescription: "Opened by Alex Developer",
+          },
+          {
+            id: 1002,
+            eventType: 2,
+            author: "Alex Developer",
+            createdAt: "2026-12-02T10:00:00Z",
+            text: "",
+            verb: "Edited",
+            evtDescription: "Edited by Alex Developer",
+            changes: "Priority changed from 4 to 3.",
+          },
+          {
+            id: 1003,
+            eventType: 2,
+            author: "Alex Developer",
+            createdAt: "2026-12-03T10:00:00Z",
+            text: "",
+            verb: "Edited",
+            evtDescription: "Edited with attachment",
+            attachments: [{ fileName: "spec.txt", url: `${baseUrl}att/1` }],
+          },
+          {
+            id: 1004,
+            eventType: 2,
+            author: "Alex Developer",
+            createdAt: "2026-12-04T10:00:00Z",
+            text: "",
+            angepinnt: true,
+            verb: "Edited",
+            evtDescription: "Pinned empty metadata edit",
+            changes: "Milestone updated.",
+          },
+        ],
+      }),
+    [WS_METHODS.issuesList]: () =>
+      Effect.succeed({
+        viewers: {},
+        entries: [],
+        errors: [],
+        nextCursors: {},
+        scopes: [],
+        trackers: [],
+      }),
+  });
+  appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId: ENVIRONMENT_ID, input: {} }));
+  using _env = environment;
+  await using screen = await mountRoute("/issues");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
+
+  await userEvent.click(screen.getByRole("button", { name: "#200 Tidy & XT showcase case" }));
+  await expect.element(screen.getByText("Initial case text")).toBeVisible();
+
+  // Standalone xtZielFehler is shown even without hinweise.
+  await expect.element(screen.getByText("Target XT project missing.")).toBeVisible();
+
+  // Tidy is active by default: empty edit (1002) is hidden; attachment edit (1003) and pinned edit (1004) stay visible.
+  const tidySwitch = screen.getByRole("switch", { name: "Tidy" });
+  await expect.element(tidySwitch).toBeChecked();
+  expect(screen.getByText("Priority changed from 4 to 3.").elements()).toHaveLength(0);
+  await expect.element(screen.getByText("Edited with attachment")).toBeVisible();
+  await expect.element(screen.getByText("Pinned empty metadata edit")).toBeVisible();
+
+  // Toggling Tidy off reveals the hidden empty edit event and persists to localStorage.
+  await userEvent.click(tidySwitch);
+  await expect.element(screen.getByText("Priority changed from 4 to 3.")).toBeVisible();
+  expect(window.localStorage.getItem("t3.fogbugz.tidyCaseEvents")).toBe("false");
+
+  // Effort bars sit side-by-side at desktop width (1440px) with visible borders and items-start alignment.
+  const customerCard = screen.getByText("Customer approval").first().element().closest("details")!;
+  const totalCard = screen.getByText("Total estimate").first().element().closest("details")!;
+  expect(getComputedStyle(customerCard).borderTopWidth).toBe("1px");
+  expect(getComputedStyle(totalCard).borderTopWidth).toBe("1px");
+  expect(
+    Math.abs(customerCard.getBoundingClientRect().top - totalCard.getBoundingClientRect().top),
+  ).toBeLessThan(2);
+  expect(totalCard.getBoundingClientRect().left).toBeGreaterThan(
+    customerCard.getBoundingClientRect().right - 1,
+  );
+
+  // Disabled XT-Start button still displays its unavailable-reason tooltip on hover.
+  const xtStartBtn = screen.getByRole("button", { name: "XT-Start" });
+  await expect.element(xtStartBtn).toBeDisabled();
+  await userEvent.hover(xtStartBtn.element().parentElement!);
+  await expect.element(page.getByText("No XT project assigned yet.")).toBeVisible();
+
+  // Selecting an XT case without an XT project previews a warning; switching to a mapped case stages a chip and locks XT project.
+  await userEvent.click(screen.getByRole("button", { name: "XT case: None" }));
+  await userEvent.fill(page.getByRole("textbox", { name: "Search XT case" }), "umbrella");
+  await vi.waitFor(() => expect(xtSearchQueries).toContain("umbrella"));
+  await userEvent.click(page.getByRole("button", { name: /#251.*Unmapped umbrella/ }));
+  await expect
+    .element(screen.getByText("Linked XT case #251 has no XT project assigned."))
+    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "XT: None" })).toBeDisabled();
+
+  await userEvent.click(screen.getByRole("button", { name: "XT case: #251" }));
+  await userEvent.click(page.getByRole("button", { name: /#250.*Feature billing umbrella/ }));
+  await expect.element(screen.getByTestId("fogbugz-composer-chips")).toBeVisible();
+  expect(screen.getByTestId("fogbugz-composer-chips").element().textContent).toContain(
+    "XT case: #250",
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "XT: Client > Umbrella" }))
+    .toBeDisabled();
+
+  // Submit staged XT case link atomically, then verify XT-Start enables and fires.
+  await userEvent.click(screen.getByRole("button", { name: "Submit changes" }));
+  await expect.element(xtStartBtn).toBeEnabled();
+  await userEvent.click(xtStartBtn);
+  await vi.waitFor(() => expect(startedCaseIds).toEqual([200]));
+});
+
+it("stages multi-field edits with attachments, toggles Teams-style Markdown toolbar, renders Markdown + Mermaid, and preserves drafts on conflict", async () => {
+  const projectId = ProjectId.make("project-render");
+  const projectLinks = [{ projectId, fogbugzProjectId: 12, fogbugzProjectGroupId: null }];
+  const baseUrl = "https://fogbugz.example/FogBugz/";
+  const connectionId = `composer-md-conn-${++seq}`;
+  const writes: Array<typeof FogBugzUpdateInput.Type> = [];
+  let failNextConflict = true;
+
+  let currentCase: FogBugzCase = {
+    id: 300,
+    title: "Composer & Markdown case",
+    projectId: 12,
+    areaId: 1,
+    projectName: "OPS Support",
+    status: "1 ToDo",
+    editing: { latestEventId: 2001, statusId: 1, operations: ["edit", "assign", "resolve"] },
+    open: true,
+    assignedTo: 7,
+    assignedToName: "Alex Developer",
+    priority: "Normal",
+    priorityId: 3,
+    categoryId: 1,
+    categoryName: "Bug",
+    categoryIconType: 1,
+    openedAt: "2026-12-01T10:00:00Z",
+    notifiedAt: null,
+    updatedAt: "2026-12-05T11:00:00Z",
+  };
+
+  let events: Array<{
+    id: number;
+    eventType: number;
+    author: string;
+    createdAt: string;
+    text: string;
+    verb: string;
+    evtDescription: string;
+    editable?: boolean;
+    ixEdit?: number;
+  }> = [
+    {
+      id: 2001,
+      eventType: 1,
+      author: "Alex Developer",
+      createdAt: "2026-12-01T10:00:00Z",
+      verb: "Opened",
+      evtDescription: "Opened by Alex Developer",
+      editable: true,
+      ixEdit: 0,
+      text: [
+        "**Important** ==highlighted== item",
+        "",
+        "- [x] First task",
+        "",
+        `<img src=x onerror=alert(1)> See [event](${baseUrl}default.asp?300#BugEvent.2001)`,
+        "",
+        "```mermaid",
+        "flowchart TD",
+        "  A[Start] --> B[End]",
+        "```",
+      ].join("\n"),
+    },
+  ];
+
+  const environment = installFakeEnvironment([], {
+    fogbugzIssues: true,
+    [WS_METHODS.fogbugzStatus]: () =>
+      Effect.succeed({
+        connection: {
+          id: connectionId,
+          baseUrl,
+          username: "dev@example.test",
+          personId: 7,
+          personName: "Alex Developer",
+          authenticated: true,
+        },
+        projects: projectLinks,
+      }),
+    [WS_METHODS.fogbugzCases]: () =>
+      Effect.succeed({
+        cases: [currentCase],
+        projects: projectLinks,
+        threads: [],
+        truncated: false,
+      }),
+    [WS_METHODS.fogbugzIssueCandidates]: () =>
+      Effect.succeed({ labels: [], assignees: [], truncated: false }),
+    [WS_METHODS.fogbugzCaseOptions]: ({ field, categoryId }: typeof FogBugzOptionsInput.Type) => {
+      if (field === "priority") {
+        return Effect.succeed([
+          { id: 1, name: "1 - Must Fix" },
+          { id: 3, name: "3 - Normal" },
+        ]);
+      }
+      if (field === "category") {
+        return Effect.succeed([
+          { id: 1, name: "Bug" },
+          { id: 2, name: "Feature" },
+        ]);
+      }
+      if (field === "status") {
+        if (categoryId === 2) {
+          return Effect.succeed([
+            { id: 20, name: "Feature Active", resolved: false },
+            { id: 21, name: "Feature Done", resolved: true },
+          ]);
+        }
+        return Effect.succeed([
+          { id: 1, name: "1 ToDo", resolved: false },
+          { id: 2, name: "Resolved (Fixed)", resolved: true },
+        ]);
+      }
+      if (field === "assignee") {
+        return Effect.succeed([
+          { id: 7, name: "Alex Developer" },
+          { id: 8, name: "Robin Tester" },
+        ]);
+      }
+      return Effect.succeed([]);
+    },
+    [WS_METHODS.fogbugzUpdateCase]: (input: typeof FogBugzUpdateInput.Type) => {
+      writes.push(input);
+      if (input.change.kind === "submitChanges") {
+        if (failNextConflict) {
+          failNextConflict = false;
+          currentCase = {
+            ...currentCase,
+            editing: { ...currentCase.editing!, latestEventId: 2002 },
+          };
+          return Effect.fail(new FogBugzError({ code: "case_conflict" }));
+        }
+        if (input.change.title) currentCase = { ...currentCase, title: input.change.title };
+        if (input.change.priorityId)
+          currentCase = {
+            ...currentCase,
+            priorityId: input.change.priorityId,
+            priority: "Must Fix",
+          };
+        if (input.change.body) {
+          events = [
+            ...events,
+            {
+              id: 2003,
+              eventType: 2,
+              author: "Alex Developer",
+              createdAt: "2026-12-05T12:00:00Z",
+              verb: "Edited",
+              evtDescription: "Edited by Alex Developer",
+              text: input.change.body,
+            },
+          ];
+        }
+        currentCase = {
+          ...currentCase,
+          editing: { ...currentCase.editing!, latestEventId: 2003 },
+        };
+      }
+      return Effect.void;
+    },
+    [WS_METHODS.fogbugzCaseContext]: () =>
+      Effect.succeed({
+        case: currentCase,
+        url: `${baseUrl}default.asp?300`,
+        bereich: "General",
+        mggmView: true,
+        mostRecentEventFirst: false,
+        events,
+      }),
+    [WS_METHODS.issuesList]: () =>
+      Effect.succeed({
+        viewers: {},
+        entries: [],
+        errors: [],
+        nextCursors: {},
+        scopes: [],
+        trackers: [],
+      }),
+  });
+  appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId: ENVIRONMENT_ID, input: {} }));
+  using _env = environment;
+  await using screen = await mountRoute("/issues");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
+  await userEvent.click(screen.getByRole("button", { name: "#300 Composer & Markdown case" }));
+
+  // 1. Markdown + ==highlight== + escaped raw HTML + same-case #BugEvent link + Mermaid render inside CaseEvent card.
+  await expect.element(screen.getByText("Important")).toBeVisible();
+  const markEl = screen.container.querySelector("mark");
+  expect(markEl?.textContent).toBe("highlighted");
+  expect(screen.container.querySelector("img")).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: "event", exact: true }));
+  await vi.waitFor(() => {
+    expect(screen.container.querySelector("li.ring-2")).not.toBeNull();
+  });
+  await vi.waitFor(() => {
+    expect(screen.container.querySelector("[data-markdown-mermaid]")).not.toBeNull();
+  });
+
+  // 1b. Category -> Status staging clears dependent Status chip when Category chip is removed.
+  await userEvent.click(screen.getByRole("button", { name: "Bug", exact: true }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Feature" }));
+  await userEvent.click(screen.getByRole("button", { name: "1 ToDo", exact: true }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Feature Done" }));
+  // Resolving disables Internal switch with explanation tooltip.
+  await expect.element(screen.getByRole("switch", { name: "Internal" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Remove Category: Feature" }));
+  await expect.element(screen.getByTestId("fogbugz-composer-chips")).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("switch", { name: "Internal" })).toBeEnabled();
+
+  // 2. Inline event edit includes Markdown toolbar + Preview + No email Switch.
+  await userEvent.click(screen.getByRole("button", { name: "Edit entry" }));
+  await expect.element(screen.getByRole("toolbar", { name: "Markdown formatting" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+  await expect.element(screen.getByRole("button", { name: "Write" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  // 3. Teams-style pen toggle shows/hides Markdown toolbar in bottom composer.
+  expect(screen.getByRole("toolbar", { name: "Markdown formatting" }).elements()).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Toggle formatting toolbar" }));
+  const toolbar = screen.getByRole("toolbar", { name: "Markdown formatting" });
+  await expect.element(toolbar).toBeVisible();
+  await userEvent.click(toolbar.getByRole("button", { name: "Highlight" }));
+  const composerBox = screen.getByRole("textbox", { name: "Add a comment" });
+  await expect.element(composerBox).toHaveValue("==highlighted text==");
+
+  // 4. Stage title + priority + assignee, remove assignee chip, attach file, toggle switches.
+  await userEvent.click(screen.getByRole("button", { name: "Edit title" }));
+  const titleInput = screen.getByRole("textbox", { name: "Case title" });
+  await userEvent.clear(titleInput);
+  await userEvent.fill(titleInput, "Atomic staged title");
+  await userEvent.click(screen.getByRole("button", { name: "Save title" }));
+
+  await userEvent.click(screen.getByRole("button", { name: "Prio 3 · Normal" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "1 - Must Fix" }));
+
+  await userEvent.click(screen.getByRole("button", { name: "Assigned to Alex Developer" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Robin Tester" }));
+
+  const chips = screen.getByTestId("fogbugz-composer-chips");
+  expect(chips.element().textContent).toContain("Title: Atomic staged title");
+  expect(chips.element().textContent).toContain("Priority: 1 - Must Fix");
+  expect(chips.element().textContent).toContain("Assigned: Robin Tester");
+
+  // Remove the assignee chip before submitting.
+  await userEvent.click(screen.getByRole("button", { name: "Remove Assigned: Robin Tester" }));
+  expect(chips.element().textContent).not.toContain("Assigned: Robin Tester");
+
+  // Attach an empty file (rejected with toast) and a valid file via the hidden file input.
+  const fileInput = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const emptyFile = new File([], "empty.txt", { type: "text/plain" });
+  await userEvent.upload(fileInput, emptyFile);
+  await expect.element(page.getByText("Empty file skipped")).toBeVisible();
+  const testFile = new File(["attachment payload"], "spec.txt", { type: "text/plain" });
+  await userEvent.upload(fileInput, testFile);
+  await vi.waitFor(() => expect(chips.element().textContent).toContain("spec.txt"));
+
+  await userEvent.click(screen.getByRole("switch", { name: "Internal" }));
+  await userEvent.click(screen.getByRole("switch", { name: "No email" }));
+
+  // First submit hits conflict -> staged chips, comment, and attachment stay preserved!
+  await userEvent.click(screen.getByRole("button", { name: "Submit changes" }));
+  await expect.element(page.getByText("The case changes could not be saved")).toBeVisible();
+  expect(chips.element().textContent).toContain("Title: Atomic staged title");
+  expect(chips.element().textContent).toContain("spec.txt");
+  await expect.element(composerBox).toHaveValue("==highlighted text==");
+
+  // Retry succeeds with ONE atomic submitChanges payload containing title, priority, comment, flags, and file!
+  await userEvent.click(screen.getByRole("button", { name: "Submit changes" }));
+  await vi.waitFor(() => expect(writes).toHaveLength(2));
+  const finalWrite = writes[1]!;
+  expect(finalWrite.change).toMatchObject({
+    kind: "submitChanges",
+    title: "Atomic staged title",
+    priorityId: 1,
+    body: "==highlighted text==",
+    intern: true,
+    ohneMail: true,
+    attachments: [
+      {
+        name: "spec.txt",
+        mimeType: "text/plain",
+      },
+    ],
+  });
+  expect((finalWrite.change as { personId?: number }).personId).toBeUndefined();
+  await expect.element(screen.getByTestId("fogbugz-composer-chips")).not.toBeInTheDocument();
+  await expect.element(composerBox).toHaveValue("");
 });
 
 it("hides reaction controls when project disables event reactions", async () => {

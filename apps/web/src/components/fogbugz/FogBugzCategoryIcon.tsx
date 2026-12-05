@@ -15,8 +15,10 @@ import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 
 export function FogBugzCategoryIcon({
   item,
+  className,
 }: {
   item: Pick<FogBugzCase, "categoryId" | "categoryName" | "categoryIconType">;
+  className?: string | undefined;
 }) {
   // Category overrides follow FogBugz's CategoryFAIconClassForCategory.
   const Icon =
@@ -49,7 +51,13 @@ export function FogBugzCategoryIcon({
           : "text-info";
   return (
     <Tooltip>
-      <TooltipTrigger render={<span className={`mt-0.5 shrink-0 ${color}`} />}>
+      <TooltipTrigger
+        render={
+          <span
+            className={`inline-flex shrink-0 items-center ${color}${className ? ` ${className}` : ""}`}
+          />
+        }
+      >
         <Icon className="size-4" aria-label={item.categoryName} />
       </TooltipTrigger>
       <TooltipPopup>{item.categoryName}</TooltipPopup>

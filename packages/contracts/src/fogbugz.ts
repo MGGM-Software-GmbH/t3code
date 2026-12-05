@@ -165,8 +165,11 @@ export const FogBugzOptionsInput = Schema.Struct({
     "milestone",
     "labels",
     "xtProject",
+    "xtCase",
   ]),
   latestEventId: Schema.optionalKey(FogBugzId),
+  query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+  categoryId: Schema.optionalKey(FogBugzId),
 });
 export const FogBugzOption = Schema.Struct({
   id: FogBugzId,
@@ -176,11 +179,52 @@ export const FogBugzOption = Schema.Struct({
   color: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
   mggmOnly: Schema.optionalKey(Schema.Boolean),
+  xtProjectUuid: Schema.optionalKey(Schema.String),
+  xtProjectName: Schema.optionalKey(Schema.String),
 });
+export const FogBugzAttachmentUpload = Schema.Struct({
+  name: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(255),
+    Schema.isPattern(/^(?!\.\.?$)[^/\\\x00-\x1f\x7f]+$/),
+  ),
+  mimeType: Schema.String.check(Schema.isMaxLength(255)),
+  contentBase64: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(35_000_000)),
+});
+export type FogBugzAttachmentUpload = typeof FogBugzAttachmentUpload.Type;
+const MAX_FOGBUGZ_ATTACHMENTS_BASE64_CHARS = 70_000_000;
 export const FogBugzUpdateInput = Schema.Struct({
   ...FogBugzEditTarget.fields,
   latestEventId: Schema.optionalKey(FogBugzId),
   change: Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("submitChanges"),
+      body: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(65_536))),
+      intern: Schema.optionalKey(Schema.Boolean),
+      ohneMail: Schema.optionalKey(Schema.Boolean),
+      attachments: Schema.optionalKey(
+        Schema.Array(FogBugzAttachmentUpload).check(
+          Schema.isMaxLength(10),
+          Schema.makeFilter(
+            (attachments) =>
+              attachments.reduce((sum, item) => sum + item.contentBase64.length, 0) <=
+              MAX_FOGBUGZ_ATTACHMENTS_BASE64_CHARS,
+            { expected: "attachments within 50 MiB total upload limit" },
+          ),
+        ),
+      ),
+      title: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(512))),
+      categoryId: Schema.optionalKey(FogBugzId),
+      priorityId: Schema.optionalKey(FogBugzId),
+      statusId: Schema.optionalKey(FogBugzId),
+      personId: Schema.optionalKey(FogBugzId),
+      areaId: Schema.optionalKey(FogBugzId),
+      milestoneId: Schema.optionalKey(FogBugzId),
+      xtProjectUuid: Schema.optionalKey(
+        Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+      ),
+      xtFallId: Schema.optionalKey(Schema.NullOr(FogBugzId)),
+      operation: Schema.optionalKey(Schema.Literals(["close", "reopen"])),
+    }),
     Schema.Struct({
       kind: Schema.Literal("comment"),
       body: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(65_536)),
@@ -278,6 +322,7 @@ export const FogBugzCaseEvent = Schema.Struct({
   author: Schema.String,
   createdAt: Schema.NullOr(Schema.String),
   text: Schema.String,
+  eventType: Schema.optionalKey(Schema.Int),
   verb: Schema.optionalKey(Schema.String),
   evtDescription: Schema.optionalKey(Schema.String),
   changes: Schema.optionalKey(Schema.String),
@@ -336,6 +381,13 @@ export const FogBugzCaseContext = Schema.Struct({
   xtProjectId: Schema.optionalKey(Schema.String),
   xtProjectName: Schema.optionalKey(Schema.String),
   xtFallId: Schema.optionalKey(FogBugzId),
+  xtFallTitle: Schema.optionalKey(Schema.String),
+  xtZielFehler: Schema.optionalKey(Schema.String),
+  effectiveXtProjectId: Schema.optionalKey(Schema.String),
+  effectiveXtProjectName: Schema.optionalKey(Schema.String),
+  showXtStartButton: Schema.optionalKey(Schema.Boolean),
+  canStartXtTimer: Schema.optionalKey(Schema.Boolean),
+  xtStartUnavailableReason: Schema.optionalKey(Schema.String),
   parent: Schema.optionalKey(FogBugzCaseRelationSummary),
   subcases: Schema.optionalKey(Schema.Array(FogBugzCaseRelationSummary)),
   related: Schema.optionalKey(Schema.Array(FogBugzCaseRelationSummary)),
@@ -387,6 +439,34 @@ export const FogBugzThreadLink = Schema.Struct({
   caseId: FogBugzId,
   title: Schema.String,
   url: Schema.String,
+  aufwand: Schema.optionalKey(FogBugzAufwand),
+});
+const FogBugzNonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const FogBugzActiveXtTimer = Schema.Struct({
+  active: Schema.Boolean,
+  serverNow: Schema.String,
+  uuidXtTime: Schema.optionalKey(Schema.String),
+  uuidXtProject: Schema.optionalKey(Schema.String),
+  clientName: Schema.optionalKey(Schema.String),
+  projectPath: Schema.optionalKey(Schema.String),
+  projectLabel: Schema.optionalKey(Schema.String),
+  secondsActive: Schema.optionalKey(FogBugzNonNegativeInt),
+  minutesToday: Schema.optionalKey(FogBugzNonNegativeInt),
+  syncConfirmed: Schema.optionalKey(Schema.Boolean),
+  paused: Schema.optionalKey(Schema.Boolean),
+  activeTimers: Schema.optionalKey(FogBugzNonNegativeInt),
+  stopUnavailableReason: Schema.optionalKey(Schema.String),
+  caseId: Schema.optionalKey(FogBugzId),
+  caseTitle: Schema.optionalKey(Schema.String),
+});
+export type FogBugzActiveXtTimer = typeof FogBugzActiveXtTimer.Type;
+export const FogBugzStartXtTimerInput = Schema.Struct({
+  ...FogBugzEditTarget.fields,
+  requestId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+});
+export const FogBugzStopXtTimerInput = Schema.Struct({
+  ...FogBugzAccount.fields,
+  uuidXtTime: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
 });
 export const FogBugzCaseGitCheckout = Schema.Struct({
   caseId: FogBugzId,

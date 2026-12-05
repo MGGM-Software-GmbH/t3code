@@ -63,6 +63,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.issuesCreate]: AuthSourceControlWriteScope,
   [WS_METHODS.issuesComment]: AuthSourceControlWriteScope,
   [WS_METHODS.fogbugzUpdateCase]: AuthSourceControlWriteScope,
+  [WS_METHODS.fogbugzStartXtTimer]: AuthSourceControlWriteScope,
+  [WS_METHODS.fogbugzStopXtTimer]: AuthSourceControlWriteScope,
   [WS_METHODS.issuesUpdate]: AuthSourceControlWriteScope,
   [WS_METHODS.issuesSetState]: AuthSourceControlWriteScope,
   [WS_METHODS.issuesReact]: AuthSourceControlWriteScope,

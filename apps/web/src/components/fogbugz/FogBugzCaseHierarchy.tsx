@@ -101,7 +101,7 @@ export function FogBugzCaseHierarchy({
   if (!hasAny) return null;
 
   return (
-    <div className="mt-3 space-y-2 rounded-sm border bg-muted/25 px-3 py-2 text-xs">
+    <div className="mt-2.5 space-y-1.5 rounded-sm border bg-muted/25 px-2.5 py-1.5 text-xs">
       {parent && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="shrink-0 font-medium text-muted-foreground">
@@ -119,9 +119,13 @@ export function FogBugzCaseHierarchy({
         </div>
       )}
       {(openSubcases.length > 0 || closedSubcases.length > 0) && (
-        <div className="space-y-1">
-          <div className="flex items-center gap-1.5 font-medium text-muted-foreground">
-            <CornerDownRightIcon aria-hidden className="size-3.5" />
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground">
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3 shrink-0 transition-transform group-open:rotate-90"
+            />
+            <CornerDownRightIcon aria-hidden className="size-3.5 shrink-0" />
             <span>
               {closedSubcases.length > 0 ? (
                 <T>
@@ -134,37 +138,48 @@ export function FogBugzCaseHierarchy({
                 </T>
               )}
             </span>
-          </div>
-          {openSubcases.length > 0 && (
-            <ul className="space-y-1 pl-4">
-              {openSubcases.map((child) => (
-                <li key={child.id} className="min-w-0">
-                  <RelationLink item={child} baseUrl={baseUrl} onOpenCase={onOpenCase} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {closedSubcases.length > 0 && (
-            <details className="group pl-4">
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-muted-foreground hover:text-foreground">
-                <ChevronRightIcon
-                  aria-hidden
-                  className="size-3 transition-transform group-open:rotate-90"
-                />
-                <T>
-                  Show <Var>{closedSubcases.length}</Var> closed subcases
-                </T>
-              </summary>
-              <ul className="mt-1 space-y-1 pl-3">
-                {closedSubcases.map((child) => (
+          </summary>
+          <div className="mt-1.5 space-y-1">
+            {openSubcases.length > 0 && (
+              <ul className="space-y-1 pl-4">
+                {openSubcases.map((child) => (
                   <li key={child.id} className="min-w-0">
                     <RelationLink item={child} baseUrl={baseUrl} onOpenCase={onOpenCase} />
                   </li>
                 ))}
               </ul>
-            </details>
-          )}
-        </div>
+            )}
+            {closedSubcases.length > 0 &&
+              (openSubcases.length === 0 ? (
+                <ul className="space-y-1 pl-4">
+                  {closedSubcases.map((child) => (
+                    <li key={child.id} className="min-w-0">
+                      <RelationLink item={child} baseUrl={baseUrl} onOpenCase={onOpenCase} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <details className="group/closed pl-4">
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-muted-foreground hover:text-foreground">
+                    <ChevronRightIcon
+                      aria-hidden
+                      className="size-3 transition-transform group-open/closed:rotate-90"
+                    />
+                    <T>
+                      Show <Var>{closedSubcases.length}</Var> closed subcases
+                    </T>
+                  </summary>
+                  <ul className="mt-1 space-y-1 pl-3">
+                    {closedSubcases.map((child) => (
+                      <li key={child.id} className="min-w-0">
+                        <RelationLink item={child} baseUrl={baseUrl} onOpenCase={onOpenCase} />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ))}
+          </div>
+        </details>
       )}
       {related && related.length > 0 && (
         <div className="space-y-1">

@@ -48,6 +48,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fogbugzAreas]: AuthOrchestrationReadScope,
   [WS_METHODS.fogbugzCases]: AuthOrchestrationReadScope,
   [WS_METHODS.fogbugzCaseOptions]: AuthOrchestrationReadScope,
+  [WS_METHODS.fogbugzActiveXtTimer]: AuthOrchestrationReadScope,
   [WS_METHODS.fogbugzIssueCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.fogbugzThread]: AuthOrchestrationReadScope,
   [WS_METHODS.fogbugzThreadCases]: AuthOrchestrationReadScope,

@@ -216,7 +216,7 @@ export function RightPanelSurfaceContent(props: {
               caseId={Number(surface.key)}
               host={surface.host}
               initialEventId={parseFogBugzEventFragment(surface.url)}
-              onOpenCase={(nextCaseId, nextProjectId) => {
+              onOpenCase={(nextCaseId, nextProjectId, nextEventId) => {
                 useRightPanelStore.getState().openIssue(threadRef, {
                   ...(surface.environmentId === undefined
                     ? {}
@@ -226,6 +226,14 @@ export function RightPanelSurfaceContent(props: {
                   ...(surface.host ? { host: surface.host } : {}),
                   scope: "fogbugz",
                   key: String(nextCaseId),
+                  ...(surface.host?.startsWith("fogbugz:")
+                    ? {
+                        url: new URL(
+                          `default.asp?${nextCaseId}${nextEventId !== undefined ? `#BugEvent.${nextEventId}` : ""}`,
+                          surface.host.slice("fogbugz:".length),
+                        ).href,
+                      }
+                    : {}),
                 });
               }}
             />

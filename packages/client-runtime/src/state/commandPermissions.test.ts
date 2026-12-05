@@ -109,6 +109,8 @@ describe("command permissions", () => {
     [WS_METHODS.fogbugzEnsureCaseGit, AuthSourceControlWriteScope],
     [WS_METHODS.fogbugzManageCaseGit, AuthSourceControlWriteScope],
     [WS_METHODS.fogbugzMutateCaseFiles, AuthFilesystemWriteScope],
+    [WS_METHODS.fogbugzStartXtTimer, AuthSourceControlWriteScope],
+    [WS_METHODS.fogbugzStopXtTimer, AuthSourceControlWriteScope],
   ] as const)("requires the destination grant for %s", ([method, permission]) =>
     Effect.scoped(
       Effect.gen(function* () {

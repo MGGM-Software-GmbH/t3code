@@ -140,6 +140,34 @@ function issueFixture(authenticated = true, threads: FakeThread[] = []) {
         return Effect.fail(new FogBugzError({ code: "case_conflict" }));
       const latestEventId = input.latestEventId;
       const { change } = input;
+      if (change.kind === "submitChanges") {
+        if (change.body?.trim()) comments.push(change.body);
+        if (change.personId !== undefined) {
+          item = { ...item, assignedTo: change.personId, assignedToName: "Robin Tester" };
+        }
+        if (change.statusId !== undefined) {
+          item = {
+            ...item,
+            status: "Resolved (Fixed)",
+            editing: {
+              statusId: change.statusId,
+              latestEventId,
+              operations: ["edit", "assign", "reactivate", "close"],
+            },
+          };
+        }
+        if (change.operation === "close" || change.operation === "reopen") {
+          item = {
+            ...item,
+            open: change.operation === "reopen",
+            editing: {
+              ...item.editing!,
+              operations:
+                change.operation === "close" ? ["edit", "reopen"] : ["edit", "assign", "resolve"],
+            },
+          };
+        }
+      }
       if (change.kind === "comment") comments.push(change.body);
       if (change.kind === "assign")
         item = { ...item, assignedTo: change.personId, assignedToName: "Robin Tester" };
@@ -509,6 +537,13 @@ it("posts comments and changes workflow and assignment in a native FogBugz tab",
     .toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "1 ToDo", exact: true }));
   await userEvent.click(page.getByRole("menuitem", { name: "Resolved (Fixed)" }));
+  // Both field edits are staged as composer chips with zero extra API calls until Submit.
+  const chips = screen.getByTestId("fogbugz-composer-chips");
+  await expect.element(chips).toBeVisible();
+  expect(chips.element().textContent).toContain("Assigned: Robin Tester");
+  expect(chips.element().textContent).toContain("Status: Resolved (Fixed)");
+  expect(writes).toHaveLength(2);
+  await userEvent.click(screen.getByRole("button", { name: "Submit changes" }));
   await expect.element(screen.getByRole("button", { name: "Close case" })).toBeVisible();
   await vi.waitFor(() => {
     const row = screen
@@ -520,15 +555,18 @@ it("posts comments and changes workflow and assignment in a native FogBugz tab",
   });
   await page.screenshot({ path: ".t3/fogbugz-case-actions-wide.png" });
   await userEvent.click(screen.getByRole("button", { name: "Close case" }));
+  await expect.element(screen.getByTestId("fogbugz-composer-chips")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Submit changes" }));
   await expect.element(screen.getByRole("button", { name: "Reopen case" })).toBeVisible();
   await page.viewport(390, 844);
   await expect.element(comment).toBeVisible();
   await page.screenshot({ path: ".t3/fogbugz-case-actions-narrow.png" });
   await userEvent.click(screen.getByRole("button", { name: "Reopen case" }));
+  await userEvent.click(screen.getByRole("button", { name: "Submit changes" }));
   await expect
     .element(screen.getByRole("button", { name: "Assigned to Robin Tester" }))
     .toBeVisible();
-  expect(writes.map((input) => input.latestEventId)).toEqual([501, 502, 503, 504, 505, 506]);
+  expect(writes.map((input) => input.latestEventId)).toEqual([501, 502, 503, 504, 505]);
   await userEvent.click(screen.getByRole("button", { name: "Back to issue list" }));
   await userEvent.click(screen.getByRole("button", { name: "#43 Show delivery status" }));
   await expect.element(screen.getByText("Case history for #43")).toBeVisible();

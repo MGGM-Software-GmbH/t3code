@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import * as Schema from "effect/Schema";
 import { useEffect, useId, useState } from "react";
 import {
   BellIcon,
@@ -10,22 +11,25 @@ import {
   MailIcon,
   PencilIcon,
   PinIcon,
+  PlayIcon,
   TagIcon,
   XIcon,
 } from "lucide-react";
 import type {
   EnvironmentId,
   ProjectId,
+  FogBugzCaseContext,
   FogBugzCaseEvent,
   FogBugzEditTarget,
+  FogBugzOption,
   FogBugzOptionsInput,
   FogBugzThreadTarget,
   FogBugzUpdateInput,
 } from "@t3tools/contracts";
 import { T, Var, useGT } from "gt-react";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -45,20 +49,136 @@ import { FogBugzCaseLabelsBar } from "./FogBugzCaseLabelsBar";
 import { FogBugzCaseHierarchy } from "./FogBugzCaseHierarchy";
 import { FogBugzCaseAlerts } from "./FogBugzCaseAlerts";
 import { FogBugzCaseEventCard } from "./FogBugzCaseEventCard";
-import { IssueCommentForm } from "../issue/IssueCommentComposer";
+import { FogBugzCommentComposer, type StagedCaseChangeChip } from "./FogBugzCommentComposer";
+import { FogBugzXtCasePicker, type SelectedXtCaseOption } from "./FogBugzXtCasePicker";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Switch } from "../ui/switch";
+import { toastManager } from "../ui/toast";
 import { useAtomCommand } from "~/state/use-atom-command";
+
+const TIDY_STORAGE_KEY = "t3.fogbugz.tidyCaseEvents";
+const TidyPreferenceSchema = Schema.Union([Schema.Boolean, Schema.Literals([0, 1])]);
+
+// Mirrors FogBugz TidyCaseEvents.EventHider: hide empty edit events without attachments or pins.
+function isTidyHiddenEvent(event: FogBugzCaseEvent): boolean {
+  return (
+    event.eventType === 2 &&
+    event.text.trim().length === 0 &&
+    !(event.attachments && event.attachments.length > 0) &&
+    !event.angepinnt
+  );
+}
+
+interface StagedCaseChanges {
+  readonly title?: string | undefined;
+  readonly category?: { readonly id: number; readonly name: string } | undefined;
+  readonly priority?: { readonly id: number; readonly name: string } | undefined;
+  readonly status?:
+    | { readonly id: number; readonly name: string; readonly resolved?: boolean | undefined }
+    | undefined;
+  readonly assignee?: { readonly id: number; readonly name: string } | undefined;
+  readonly area?: { readonly id: number; readonly name: string } | undefined;
+  readonly milestone?: { readonly id: number; readonly name: string } | undefined;
+  readonly xtProject?: { readonly uuid: string | null; readonly name: string } | undefined;
+  readonly xtCase?:
+    | {
+        readonly id: number | null;
+        readonly name?: string | undefined;
+        readonly xtProjectUuid?: string | undefined;
+        readonly xtProjectName?: string | undefined;
+      }
+    | undefined;
+  readonly operation?: "close" | "reopen" | undefined;
+}
+
+function reconcileStagedChanges(
+  staged: StagedCaseChanges,
+  context: FogBugzCaseContext | null,
+  operations: ReadonlyArray<string>,
+): StagedCaseChanges {
+  if (!context) return staged;
+  const operation =
+    staged.operation !== undefined && operations.includes(staged.operation)
+      ? staged.operation
+      : undefined;
+  const isOpen = context.case.open;
+  const title =
+    isOpen && staged.title !== undefined && staged.title !== context.case.title
+      ? staged.title
+      : undefined;
+  const category =
+    isOpen && staged.category !== undefined && staged.category.id !== context.case.categoryId
+      ? staged.category
+      : undefined;
+  const priority =
+    isOpen && staged.priority !== undefined && staged.priority.id !== context.case.priorityId
+      ? staged.priority
+      : undefined;
+  const status =
+    isOpen &&
+    staged.status !== undefined &&
+    (staged.status.id !== context.case.editing?.statusId || category !== undefined)
+      ? staged.status
+      : undefined;
+  const assignee =
+    isOpen &&
+    operations.includes("assign") &&
+    staged.assignee !== undefined &&
+    staged.assignee.id !== context.case.assignedTo
+      ? staged.assignee
+      : undefined;
+  const area =
+    isOpen && staged.area !== undefined && staged.area.id !== context.case.areaId
+      ? staged.area
+      : undefined;
+  const milestone =
+    isOpen && staged.milestone !== undefined && staged.milestone.id !== (context.milestoneId ?? 1)
+      ? staged.milestone
+      : undefined;
+  const currentXtFallId = context.xtFallId ?? null;
+  const xtCase =
+    isOpen && staged.xtCase !== undefined && staged.xtCase.id !== currentXtFallId
+      ? staged.xtCase
+      : undefined;
+  const effectiveXtFallId = xtCase !== undefined ? xtCase.id : currentXtFallId;
+  const currentXtProjectId = context.xtProjectId ?? null;
+  const xtProjectMatchesCurrent =
+    staged.xtProject === undefined
+      ? true
+      : staged.xtProject.uuid === null
+        ? currentXtProjectId === null
+        : currentXtProjectId !== null &&
+          staged.xtProject.uuid.toLowerCase() === currentXtProjectId.toLowerCase();
+  const xtProject =
+    effectiveXtFallId === null && staged.xtProject !== undefined && !xtProjectMatchesCurrent
+      ? staged.xtProject
+      : undefined;
+  return {
+    title,
+    category,
+    priority,
+    status,
+    assignee,
+    area,
+    milestone,
+    xtProject,
+    xtCase,
+    operation,
+  };
+}
 
 function CaseField({
   environmentId,
   target,
   field,
   latestEventId,
+  categoryId,
   refreshCase,
   label,
   current,
   currentValue,
+  staged = false,
   allowClear = false,
   clearLabel,
   disabled,
@@ -70,21 +190,30 @@ function CaseField({
   field: typeof FogBugzOptionsInput.Type.field;
   label: string;
   latestEventId: number;
+  categoryId?: number | undefined;
   refreshCase: () => void;
   current?: number | undefined;
   currentValue?: string | undefined;
+  staged?: boolean;
   allowClear?: boolean;
   clearLabel?: string | undefined;
   disabled: boolean;
-  select?: ((id: number) => void) | undefined;
-  selectValue?: ((value: string | null) => void) | undefined;
+  select?: ((option: typeof FogBugzOption.Type) => void) | undefined;
+  selectValue?:
+    | ((option: { readonly value: string | null; readonly name: string }) => void)
+    | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const options = useEnvironmentQuery(
     open
       ? fogbugzEnvironment.caseOptions({
           environmentId,
-          input: { ...target, field, latestEventId },
+          input: {
+            ...target,
+            field,
+            latestEventId,
+            ...(categoryId !== undefined ? { categoryId } : {}),
+          },
         })
       : null,
   );
@@ -92,6 +221,7 @@ function CaseField({
   return (
     <Menu open={open} onOpenChange={setOpen}>
       <MenuTrigger disabled={disabled} render={<Button size="sm" variant="outline" />}>
+        {staged && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-fogbugz-link" />}
         {label}
         <ChevronDownIcon aria-hidden className="size-3" />
       </MenuTrigger>
@@ -112,7 +242,9 @@ function CaseField({
           </MenuItem>
         ) : null}
         {allowClear && selectValue && currentValue && (
-          <MenuItem onClick={() => selectValue(null)}>{clearLabel ?? <T>Clear</T>}</MenuItem>
+          <MenuItem onClick={() => selectValue({ value: null, name: "" })}>
+            {clearLabel ?? <T>Clear</T>}
+          </MenuItem>
         )}
         {choices?.length === 0 && (
           <MenuItem disabled>
@@ -131,8 +263,11 @@ function CaseField({
               key={option.value ?? option.id}
               disabled={isCurrent}
               onClick={() => {
-                if (selectValue !== undefined) selectValue(option.value ?? null);
-                else select?.(option.id);
+                if (selectValue !== undefined) {
+                  selectValue({ value: option.value ?? null, name: option.name });
+                } else {
+                  select?.(option);
+                }
               }}
             >
               {option.name}
@@ -165,7 +300,7 @@ export function FogBugzIssueDetail({
   caseId: number;
   host: string | undefined;
   initialEventId?: number | undefined;
-  onOpenCase?: ((caseId: number, projectId?: ProjectId) => void) | undefined;
+  onOpenCase?: ((caseId: number, projectId?: ProjectId, eventId?: number) => void) | undefined;
 }) {
   const status = useEnvironmentQuery(fogbugzEnvironment.status({ environmentId, input: {} }));
   const connection = status.data?.connection;
@@ -229,17 +364,26 @@ function ConnectedCase({
   target: typeof FogBugzEditTarget.Type;
   refreshStatus: () => void;
   initialEventId?: number | undefined;
-  onOpenCase?: ((caseId: number, projectId?: ProjectId) => void) | undefined;
+  onOpenCase?: ((caseId: number, projectId?: ProjectId, eventId?: number) => void) | undefined;
 }) {
   const { caseId } = target;
   const gt = useGT();
   const instanceId = useId();
   const canWrite = useAtomValue(fogbugzEnvironment.updateCase.permissionAtom(environmentId));
+  const canStartXt = useAtomValue(fogbugzEnvironment.startXtTimer.permissionAtom(environmentId));
   const update = useAtomCommand(fogbugzEnvironment.updateCase, { reportFailure: false });
+  const startXt = useAtomCommand(fogbugzEnvironment.startXtTimer, { reportFailure: false });
   const [busy, setBusy] = useState(false);
+  const [startingXt, setStartingXt] = useState(false);
+  const [tidyStored, setTidyStored] = useLocalStorage(TIDY_STORAGE_KEY, true, TidyPreferenceSchema);
+  const tidyEnabled = tidyStored === true || tidyStored === 1;
+  const [revealedEventIds, setRevealedEventIds] = useState<ReadonlySet<number>>(() =>
+    initialEventId !== undefined ? new Set([initialEventId]) : new Set(),
+  );
   const [error, setError] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
+  const [staged, setStaged] = useState<StagedCaseChanges>({});
   const [commentInternal, setCommentInternal] = useState(false);
   const [commentNoEmail, setCommentNoEmail] = useState(false);
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
@@ -259,6 +403,12 @@ function ConnectedCase({
   const operations = canWrite ? (editing?.operations ?? []) : [];
   const canEdit =
     context?.case.open === true && operations.includes("edit") && editing !== undefined;
+  const canSubmitComposer =
+    editing !== undefined &&
+    (operations.includes("edit") ||
+      operations.includes("close") ||
+      operations.includes("reopen") ||
+      (context?.case.open === true && operations.includes("assign")));
   const locked = busy || detail.isPending || !!detail.error;
   const mggmView = context?.mggmView === true;
   const allowEventReactions = context?.allowEventReactions === true;
@@ -279,6 +429,20 @@ function ConnectedCase({
 
   const scrollToEvent = (eventId: number, pinned = false) => {
     setHighlightedEventId(eventId);
+    const hiddenByTidy =
+      tidyEnabled &&
+      !revealedEventIds.has(eventId) &&
+      (context?.events.some((ev) => ev.id === eventId && isTidyHiddenEvent(ev)) ?? false);
+    if (hiddenByTidy) {
+      setRevealedEventIds((current) => new Set([...current, eventId]));
+      window.requestAnimationFrame(() => {
+        const el =
+          document.getElementById(eventDomId(eventId, pinned)) ??
+          document.getElementById(eventDomId(eventId, !pinned));
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      return;
+    }
     const el =
       document.getElementById(eventDomId(eventId, pinned)) ??
       document.getElementById(eventDomId(eventId, !pinned));
@@ -331,34 +495,196 @@ function ConnectedCase({
   const runDirectAction = async (change: typeof FogBugzUpdateInput.Type.change) => {
     const result = await submit(undefined, change);
     if (result._tag === "Failure") {
-      setError(formatEnvironmentQueryError(result.cause));
+      const description = formatEnvironmentQueryError(result.cause);
+      setError(description);
+      if (change.kind === "editEvent") {
+        toastManager.add({
+          type: "error",
+          title: gt("Could not save entry"),
+          description,
+        });
+      }
       return false;
     }
     return true;
   };
 
-  const startTitleEdit = () => {
-    if (!context) return;
-    setTitleDraft(context.case.title);
-    setEditingTitle(true);
+  const applyMetadataChange = async (
+    change: Extract<typeof FogBugzUpdateInput.Type.change, { kind: "applyMetadata" }>,
+  ) => {
+    const ok = await changeField(change);
+    if (!ok) return;
+    setStaged((current) => ({
+      ...current,
+      ...(change.title !== undefined ? { title: undefined } : {}),
+      ...(change.categoryId !== undefined ? { category: undefined, status: undefined } : {}),
+      ...(change.areaId !== undefined ? { area: undefined } : {}),
+      ...(change.priorityId !== undefined ? { priority: undefined } : {}),
+      ...(change.xtProjectUuid !== undefined ? { xtProject: undefined } : {}),
+    }));
   };
 
-  const saveTitleEdit = async () => {
+  const stageTitle = () => {
     const trimmed = titleDraft.trim();
-    if (!trimmed || !context || trimmed === context.case.title) {
+    if (!trimmed || !context) {
       setEditingTitle(false);
       return;
     }
-    const ok = await changeField({ kind: "title", title: trimmed });
-    if (ok) setEditingTitle(false);
+    if (trimmed === context.case.title && staged.title === undefined) {
+      setEditingTitle(false);
+      return;
+    }
+    setStaged((current) => ({
+      ...current,
+      operation: undefined,
+      title: trimmed === context.case.title ? undefined : trimmed,
+    }));
+    setEditingTitle(false);
+  };
+
+  const startTitleEdit = () => {
+    if (!context) return;
+    setTitleDraft(staged.title ?? context.case.title);
+    setEditingTitle(true);
+  };
+
+  const stageCategory = (option: typeof FogBugzOption.Type) => {
+    if (!context) return;
+    setStaged((current) => ({
+      ...current,
+      operation: undefined,
+      category:
+        option.id === context.case.categoryId ? undefined : { id: option.id, name: option.name },
+      status: undefined,
+    }));
+  };
+
+  const stagePriority = (option: typeof FogBugzOption.Type) => {
+    if (!context) return;
+    setStaged((current) => ({
+      ...current,
+      operation: undefined,
+      priority:
+        option.id === context.case.priorityId ? undefined : { id: option.id, name: option.name },
+    }));
+  };
+
+  const stageStatus = (option: typeof FogBugzOption.Type) => {
+    if (!editing) return;
+    setStaged((current) => ({
+      ...current,
+      operation: undefined,
+      status:
+        option.id === editing.statusId && current.category === undefined
+          ? undefined
+          : { id: option.id, name: option.name, resolved: option.resolved },
+    }));
+  };
+
+  const stageAssignee = (option: typeof FogBugzOption.Type) => {
+    if (!context) return;
+    setStaged((current) => ({
+      ...current,
+      operation: undefined,
+      assignee:
+        option.id === context.case.assignedTo ? undefined : { id: option.id, name: option.name },
+    }));
+  };
+
+  const stageArea = (option: typeof FogBugzOption.Type) => {
+    if (!context) return;
+    setStaged((current) => ({
+      ...current,
+      operation: undefined,
+      area: option.id === context.case.areaId ? undefined : { id: option.id, name: option.name },
+    }));
+  };
+
+  const stageMilestone = (option: typeof FogBugzOption.Type) => {
+    if (!context) return;
+    setStaged((current) => ({
+      ...current,
+      operation: undefined,
+      milestone:
+        option.id === (context.milestoneId ?? 1) ? undefined : { id: option.id, name: option.name },
+    }));
+  };
+
+  const stageXtProject = (option: { readonly value: string | null; readonly name: string }) => {
+    if (!context) return;
+    const currentUuid = context.xtProjectId ?? null;
+    const matchesCurrent =
+      option.value === null
+        ? currentUuid === null
+        : currentUuid !== null && option.value.toLowerCase() === currentUuid.toLowerCase();
+    setStaged((current) => ({
+      ...current,
+      operation: undefined,
+      xtProject: matchesCurrent ? undefined : { uuid: option.value, name: option.name },
+    }));
+  };
+
+  const stageXtCase = (option: SelectedXtCaseOption | null) => {
+    if (!context) return;
+    if (option === null) {
+      setStaged((current) => ({
+        ...current,
+        operation: undefined,
+        xtCase: context.xtFallId !== undefined ? { id: null } : undefined,
+      }));
+      return;
+    }
+    setStaged((current) => ({
+      ...current,
+      operation: undefined,
+      xtProject: undefined,
+      xtCase:
+        option.id === context.xtFallId
+          ? undefined
+          : {
+              id: option.id,
+              name: option.name,
+              xtProjectUuid: option.xtProjectUuid,
+              xtProjectName: option.xtProjectName,
+            },
+    }));
+  };
+
+  const toggleStagedOperation = (operation: "close" | "reopen") => {
+    setStaged((current) => (current.operation === operation ? {} : { operation }));
+  };
+
+  const handleToggleTidy = (checked: boolean) => {
+    setTidyStored(checked);
+  };
+
+  const handleStartXtTimer = async () => {
+    if (!context || startingXt) return;
+    setStartingXt(true);
+    setError(null);
+    const result = await startXt({
+      environmentId,
+      input: { ...target },
+    });
+    setStartingXt(false);
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt("Could not start XpertTimer"),
+        description: formatEnvironmentQueryError(result.cause),
+      });
+    }
   };
 
   const allEvents = context?.events ?? [];
   const pinnedEvents = allEvents.filter((ev) => ev.angepinnt).toSorted(comparePinnedEvents);
   const pinnedIds = new Set(pinnedEvents.map((ev) => ev.id));
-  const chronologicalEvents = context?.mostRecentEventFirst
+  const orderedEvents = context?.mostRecentEventFirst
     ? allEvents.toSorted((left, right) => right.id - left.id)
     : allEvents.toSorted((left, right) => left.id - right.id);
+  const chronologicalEvents = tidyEnabled
+    ? orderedEvents.filter((ev) => !isTidyHiddenEvent(ev) || revealedEventIds.has(ev.id))
+    : orderedEvents;
 
   const notificationEvents = context?.notifications?.events ?? [];
   const notificationByEventId = new Map(
@@ -370,15 +696,188 @@ function ConnectedCase({
   const caseSnapshot = context?.notifications?.caseSnapshot;
 
   const caseLabels = context?.labels ?? context?.case.labels ?? [];
-  const openLinkedCase = onOpenCase ? (nextId: number) => onOpenCase(nextId) : undefined;
+  const openLinkedCase = (nextId: number, eventId?: number) => {
+    if (nextId === caseId && eventId !== undefined) {
+      scrollToEvent(eventId);
+      return;
+    }
+    onOpenCase?.(nextId, undefined, eventId);
+  };
+  const activeStaged = reconcileStagedChanges(staged, context, operations);
+
+  const effectiveTitle = activeStaged.title ?? context?.case.title ?? "";
+  const effectiveCategoryId = activeStaged.category?.id ?? context?.case.categoryId;
+  const effectiveCategoryName = activeStaged.category?.name ?? context?.case.categoryName ?? "";
+  const effectivePriorityId = activeStaged.priority?.id ?? context?.case.priorityId;
+  const effectivePriorityLabel = activeStaged.priority
+    ? activeStaged.priority.name
+    : context?.case.priorityId !== undefined
+      ? context.case.priority
+        ? gt("Prio {id} · {name}", { id: context.case.priorityId, name: context.case.priority })
+        : gt("Prio {id}", { id: context.case.priorityId })
+      : "";
+  const effectiveStatusId = activeStaged.status?.id ?? editing?.statusId;
+  const effectiveStatusName = activeStaged.status?.name ?? context?.case.status ?? "";
+  const effectiveAssigneeId = activeStaged.assignee?.id ?? context?.case.assignedTo;
+  const effectiveAssigneeName = activeStaged.assignee?.name ?? context?.case.assignedToName ?? "";
+  const effectiveAreaId = activeStaged.area?.id ?? context?.case.areaId;
+  const effectiveAreaName = activeStaged.area?.name ?? context?.bereich ?? "";
+  const effectiveMilestoneId = activeStaged.milestone?.id ?? context?.milestoneId ?? 1;
+  const effectiveMilestoneName =
+    activeStaged.milestone?.name ?? context?.teilprojekt ?? gt("Undecided");
+  const effectiveXtFallId =
+    activeStaged.xtCase !== undefined ? activeStaged.xtCase.id : (context?.xtFallId ?? null);
+  const effectiveXtFallTitle =
+    activeStaged.xtCase !== undefined ? activeStaged.xtCase.name : context?.xtFallTitle;
+  const effectiveXtProjectId =
+    activeStaged.xtProject !== undefined
+      ? (activeStaged.xtProject.uuid ?? undefined)
+      : context?.xtProjectId;
+  const effectiveXtProjectDisplayName =
+    effectiveXtFallId !== null
+      ? activeStaged.xtCase !== undefined
+        ? (activeStaged.xtCase.xtProjectName ?? gt("None"))
+        : (context?.effectiveXtProjectName ?? gt("None"))
+      : activeStaged.xtProject !== undefined
+        ? activeStaged.xtProject.uuid === null
+          ? gt("None")
+          : activeStaged.xtProject.name
+        : (context?.xtProjectName ?? gt("None"));
+
+  const stagedXtWarning =
+    activeStaged.xtCase?.id !== undefined &&
+    activeStaged.xtCase.id !== null &&
+    !activeStaged.xtCase.xtProjectUuid
+      ? gt("Linked XT case #{id} has no XT project assigned.", { id: activeStaged.xtCase.id })
+      : null;
+
+  const wasResolved = operations.includes("reactivate");
+  const internalDisabledReason =
+    activeStaged.operation === "close"
+      ? gt("Internal comments cannot be combined with closing a case.")
+      : activeStaged.status !== undefined &&
+          activeStaged.status.resolved !== undefined &&
+          activeStaged.status.resolved !== wasResolved
+        ? gt("Internal comments cannot be combined with resolving or reactivating a case.")
+        : null;
+
+  const stagedChips: StagedCaseChangeChip[] = [];
+  if (activeStaged.title !== undefined) {
+    stagedChips.push({
+      key: "title",
+      label: gt("Title: {value}", { value: activeStaged.title }),
+      onRemove: () => setStaged((current) => ({ ...current, title: undefined })),
+    });
+  }
+  if (activeStaged.category !== undefined) {
+    stagedChips.push({
+      key: "category",
+      label: gt("Category: {value}", { value: activeStaged.category.name }),
+      onRemove: () =>
+        setStaged((current) => ({ ...current, category: undefined, status: undefined })),
+    });
+  }
+  if (activeStaged.priority !== undefined) {
+    stagedChips.push({
+      key: "priority",
+      label: gt("Priority: {value}", { value: activeStaged.priority.name }),
+      onRemove: () => setStaged((current) => ({ ...current, priority: undefined })),
+    });
+  }
+  if (activeStaged.status !== undefined) {
+    stagedChips.push({
+      key: "status",
+      label: gt("Status: {value}", { value: activeStaged.status.name }),
+      onRemove: () => setStaged((current) => ({ ...current, status: undefined })),
+    });
+  }
+  if (activeStaged.assignee !== undefined) {
+    stagedChips.push({
+      key: "assignee",
+      label: gt("Assigned: {value}", { value: activeStaged.assignee.name }),
+      onRemove: () => setStaged((current) => ({ ...current, assignee: undefined })),
+    });
+  }
+  if (activeStaged.area !== undefined) {
+    stagedChips.push({
+      key: "area",
+      label: gt("Area: {value}", { value: activeStaged.area.name }),
+      onRemove: () => setStaged((current) => ({ ...current, area: undefined })),
+    });
+  }
+  if (activeStaged.milestone !== undefined) {
+    stagedChips.push({
+      key: "milestone",
+      label: gt("Milestone: {value}", { value: activeStaged.milestone.name }),
+      onRemove: () => setStaged((current) => ({ ...current, milestone: undefined })),
+    });
+  }
+  if (activeStaged.xtProject !== undefined) {
+    stagedChips.push({
+      key: "xtProject",
+      label:
+        activeStaged.xtProject.uuid === null
+          ? gt("XT project: {value}", { value: gt("None") })
+          : gt("XT project: {value}", { value: activeStaged.xtProject.name }),
+      onRemove: () => setStaged((current) => ({ ...current, xtProject: undefined })),
+    });
+  }
+  if (activeStaged.xtCase !== undefined) {
+    stagedChips.push({
+      key: "xtCase",
+      label:
+        activeStaged.xtCase.id === null
+          ? gt("XT case: {value}", { value: gt("None") })
+          : gt("XT case: #{id}", { id: activeStaged.xtCase.id }),
+      onRemove: () =>
+        setStaged((current) => ({
+          ...current,
+          xtCase: undefined,
+          // Restoring a bound XT case removes any direct XT project staged while unbound.
+          ...(context?.xtFallId !== undefined ? { xtProject: undefined } : {}),
+        })),
+    });
+  }
+  if (activeStaged.operation === "close") {
+    stagedChips.push({
+      key: "operation",
+      label: gt("Action: Close case"),
+      onRemove: () => setStaged((current) => ({ ...current, operation: undefined })),
+    });
+  } else if (activeStaged.operation === "reopen") {
+    stagedChips.push({
+      key: "operation",
+      label: gt("Action: Reopen case"),
+      onRemove: () => setStaged((current) => ({ ...current, operation: undefined })),
+    });
+  }
+
+  const xtStartDisabled =
+    !canStartXt ||
+    !context?.canStartXtTimer ||
+    Boolean(context?.xtStartUnavailableReason) ||
+    locked ||
+    startingXt;
+  const xtStartTooltip =
+    context?.xtStartUnavailableReason ??
+    (!canStartXt
+      ? gt("Insufficient permissions to start XpertTimer")
+      : !context?.canStartXtTimer
+        ? gt("XpertTimer cannot be started for this case right now")
+        : gt("Start XpertTimer for this case"));
+
+  const readOnlyXtProjectName =
+    context?.xtFallId !== undefined
+      ? context.effectiveXtProjectName
+      : (context?.effectiveXtProjectName ?? context?.xtProjectName);
 
   return (
     <>
-      <section className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div className="flex items-center justify-between gap-2">
+      <section className="@container min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           {context && (
             <a
-              className="min-w-0 flex-1 truncate text-sm text-muted-foreground hover:underline"
+              className="min-w-44 flex-1 truncate text-sm text-muted-foreground hover:underline"
               href={context.url}
               target="_blank"
               rel="noopener noreferrer"
@@ -386,23 +885,59 @@ function ConnectedCase({
               {context.case.projectName} #{caseId}
             </a>
           )}
-          {context?.projektVerknuepfungen && threadTarget && (
-            <FogBugzFallThreads
-              environmentId={environmentId}
-              target={threadTarget}
-              verknuepfungen={context.projektVerknuepfungen}
-              refresh={refreshCase}
-            />
-          )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={gt("Refresh case")}
-            onClick={refreshCase}
-            disabled={detail.isPending}
-          >
-            <RefreshIcon size="sm" refreshing={detail.isPending} />
-          </Button>
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+            {context && mggmView && context.showXtStartButton && (
+              <SharedTooltipTrigger
+                label={xtStartTooltip}
+                render={<span className="inline-flex" tabIndex={xtStartDisabled ? 0 : undefined} />}
+              >
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={xtStartDisabled}
+                  onClick={() => void handleStartXtTimer()}
+                >
+                  <PlayIcon aria-hidden className="size-3" />
+                  <T>XT-Start</T>
+                </Button>
+              </SharedTooltipTrigger>
+            )}
+            <SharedTooltipTrigger
+              label={gt("Hide empty edit events without comments, attachments, or pins")}
+              render={
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" />
+              }
+            >
+              <Switch
+                size="sm"
+                checked={tidyEnabled}
+                onCheckedChange={handleToggleTidy}
+                aria-label={gt("Tidy", {
+                  $context: "FogBugz filter toggle to hide empty metadata-only edits",
+                })}
+              />
+              <span>
+                <T context="FogBugz filter toggle to hide empty metadata-only edits">Tidy</T>
+              </span>
+            </SharedTooltipTrigger>
+            {context?.projektVerknuepfungen && threadTarget && (
+              <FogBugzFallThreads
+                environmentId={environmentId}
+                target={threadTarget}
+                verknuepfungen={context.projektVerknuepfungen}
+                refresh={refreshCase}
+              />
+            )}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={gt("Refresh case")}
+              onClick={refreshCase}
+              disabled={detail.isPending}
+            >
+              <RefreshIcon size="sm" refreshing={detail.isPending} />
+            </Button>
+          </div>
         </div>
 
         {detail.error && (
@@ -423,10 +958,11 @@ function ConnectedCase({
                 <div className="min-w-0 flex-1">
                   <Input
                     size="sm"
+                    maxLength={512}
                     value={titleDraft}
                     onChange={(event) => setTitleDraft(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter") void saveTitleEdit();
+                      if (event.key === "Enter") stageTitle();
                       if (event.key === "Escape") setEditingTitle(false);
                     }}
                     disabled={locked}
@@ -437,7 +973,7 @@ function ConnectedCase({
                   size="icon-xs"
                   aria-label={gt("Save title")}
                   disabled={locked}
-                  onClick={() => void saveTitleEdit()}
+                  onClick={stageTitle}
                 >
                   <CheckIcon aria-hidden className="size-3.5" />
                 </Button>
@@ -453,9 +989,17 @@ function ConnectedCase({
               </div>
             ) : (
               <div className="mt-2 flex items-start gap-2">
-                <h2 className="flex min-w-0 flex-1 items-start gap-2 text-base font-semibold">
-                  <FogBugzCategoryIcon item={context.case} />
-                  <span className="min-w-0 flex-1 wrap-anywhere">{context.case.title}</span>
+                <h2 className="flex min-w-0 flex-1 items-start gap-2 text-base leading-6 font-semibold text-foreground/90">
+                  <FogBugzCategoryIcon item={context.case} className="h-6" />
+                  <span className="min-w-0 flex-1 wrap-anywhere">
+                    {activeStaged.title !== undefined && (
+                      <span
+                        aria-hidden
+                        className="mr-1.5 inline-block size-1.5 rounded-full bg-fogbugz-link align-middle"
+                      />
+                    )}
+                    {effectiveTitle}
+                  </span>
                 </h2>
                 {canEdit && (
                   <SharedTooltipTrigger
@@ -486,7 +1030,7 @@ function ConnectedCase({
               onRemoveLabel={(labelId) => void runDirectAction({ kind: "removeLabel", labelId })}
             />
 
-            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               {canEdit ? (
                 <CaseField
                   environmentId={environmentId}
@@ -494,10 +1038,11 @@ function ConnectedCase({
                   field="category"
                   latestEventId={editing.latestEventId}
                   refreshCase={refreshCase}
-                  label={context.case.categoryName}
-                  current={context.case.categoryId}
+                  label={effectiveCategoryName}
+                  current={effectiveCategoryId}
+                  staged={activeStaged.category !== undefined}
                   disabled={locked}
-                  select={(categoryId) => void changeField({ kind: "category", categoryId })}
+                  select={stageCategory}
                 />
               ) : (
                 <span>{context.case.categoryName}</span>
@@ -511,17 +1056,11 @@ function ConnectedCase({
                     field="priority"
                     latestEventId={editing.latestEventId}
                     refreshCase={refreshCase}
-                    label={
-                      context.case.priority
-                        ? gt("Prio {id} · {name}", {
-                            id: context.case.priorityId,
-                            name: context.case.priority,
-                          })
-                        : gt("Prio {id}", { id: context.case.priorityId })
-                    }
-                    current={context.case.priorityId}
+                    label={effectivePriorityLabel}
+                    current={effectivePriorityId}
+                    staged={activeStaged.priority !== undefined}
                     disabled={locked}
-                    select={(priorityId) => void changeField({ kind: "priority", priorityId })}
+                    select={stagePriority}
                   />
                 ) : (
                   <span>
@@ -538,33 +1077,40 @@ function ConnectedCase({
                   target={target}
                   field="status"
                   latestEventId={editing.latestEventId}
+                  categoryId={activeStaged.category?.id}
                   refreshCase={refreshCase}
-                  label={context.case.status}
-                  current={editing.statusId}
+                  label={effectiveStatusName}
+                  current={
+                    activeStaged.category !== undefined
+                      ? activeStaged.status?.id
+                      : effectiveStatusId
+                  }
+                  staged={activeStaged.status !== undefined}
                   disabled={locked}
-                  select={(statusId) => void changeField({ kind: "status", statusId })}
+                  select={stageStatus}
                 />
               ) : (
-                <span className="text-foreground">{context.case.status}</span>
+                <span className="text-foreground/85">{context.case.status}</span>
               )}
 
               {!context.case.open && (
-                <span className="font-medium text-foreground">
+                <span className="font-medium text-foreground/85">
                   <T>Closed</T>
                 </span>
               )}
 
-              {editing && operations.includes("assign") ? (
+              {context.case.open && editing && operations.includes("assign") ? (
                 <CaseField
                   environmentId={environmentId}
                   target={target}
                   field="assignee"
                   latestEventId={editing.latestEventId}
                   refreshCase={refreshCase}
-                  label={gt("Assigned to {name}", { name: context.case.assignedToName })}
-                  current={context.case.assignedTo}
+                  label={gt("Assigned to {name}", { name: effectiveAssigneeName })}
+                  current={effectiveAssigneeId}
+                  staged={activeStaged.assignee !== undefined}
                   disabled={locked}
-                  select={(personId) => void changeField({ kind: "assign", personId })}
+                  select={stageAssignee}
                 />
               ) : (
                 <span>
@@ -572,29 +1118,6 @@ function ConnectedCase({
                 </span>
               )}
 
-              {operations.includes("close") && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={locked}
-                  onClick={() => void changeField({ kind: "close" })}
-                >
-                  <T>Close case</T>
-                </Button>
-              )}
-              {operations.includes("reopen") && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={locked}
-                  onClick={() => void changeField({ kind: "reopen" })}
-                >
-                  <T>Reopen case</T>
-                </Button>
-              )}
-            </div>
-
-            <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted-foreground">
               {context.bereich &&
                 (canEdit ? (
                   <CaseField
@@ -603,10 +1126,11 @@ function ConnectedCase({
                     field="area"
                     latestEventId={editing.latestEventId}
                     refreshCase={refreshCase}
-                    label={gt("Area: {area}", { area: context.bereich })}
-                    current={context.case.areaId}
+                    label={gt("Area: {area}", { area: effectiveAreaName })}
+                    current={effectiveAreaId}
+                    staged={activeStaged.area !== undefined}
                     disabled={locked}
-                    select={(areaId) => void changeField({ kind: "area", areaId })}
+                    select={stageArea}
                   />
                 ) : (
                   <span>{gt("Area: {area}", { area: context.bereich })}</span>
@@ -621,56 +1145,149 @@ function ConnectedCase({
                     latestEventId={editing.latestEventId}
                     refreshCase={refreshCase}
                     label={gt("Milestone: {milestone}", {
-                      milestone: context.teilprojekt ?? gt("Undecided"),
+                      milestone: effectiveMilestoneName,
                     })}
-                    current={context.milestoneId ?? 1}
+                    current={effectiveMilestoneId}
+                    staged={activeStaged.milestone !== undefined}
                     disabled={locked}
-                    select={(milestoneId) => void changeField({ kind: "milestone", milestoneId })}
+                    select={stageMilestone}
                   />
                 ) : context.teilprojekt ? (
                   <span>{gt("Milestone: {milestone}", { milestone: context.teilprojekt })}</span>
                 ) : null)}
 
               {mggmView &&
-                (canEdit ? (
-                  <CaseField
-                    environmentId={environmentId}
-                    target={target}
-                    field="xtProject"
-                    latestEventId={editing.latestEventId}
-                    refreshCase={refreshCase}
-                    label={gt("XT: {project}", {
-                      project: context.xtProjectName ?? gt("None"),
+                (canEdit || (editing !== undefined && operations.includes("edit")) ? (
+                  effectiveXtFallId !== null ? (
+                    <SharedTooltipTrigger
+                      label={gt("Controlled by linked XT case #{id}", { id: effectiveXtFallId })}
+                      render={<span className="inline-flex" tabIndex={0} />}
+                    >
+                      <Button size="sm" variant="outline" disabled>
+                        {gt("XT: {project}", {
+                          project: effectiveXtProjectDisplayName,
+                        })}
+                      </Button>
+                    </SharedTooltipTrigger>
+                  ) : (
+                    <CaseField
+                      environmentId={environmentId}
+                      target={target}
+                      field="xtProject"
+                      latestEventId={editing!.latestEventId}
+                      refreshCase={refreshCase}
+                      label={gt("XT: {project}", {
+                        project: effectiveXtProjectDisplayName,
+                      })}
+                      currentValue={effectiveXtProjectId}
+                      staged={activeStaged.xtProject !== undefined}
+                      allowClear
+                      clearLabel={gt("Remove XT project")}
+                      disabled={locked}
+                      selectValue={stageXtProject}
+                    />
+                  )
+                ) : readOnlyXtProjectName ? (
+                  <span>
+                    {gt("XT: {project}", {
+                      project: readOnlyXtProjectName,
                     })}
-                    currentValue={context.xtProjectId}
-                    allowClear
-                    clearLabel={gt("Remove XT project")}
-                    disabled={locked}
-                    selectValue={(uuid) => void changeField({ kind: "xtProject", uuid })}
-                  />
-                ) : context.xtProjectName ? (
-                  <span>{gt("XT: {project}", { project: context.xtProjectName })}</span>
+                  </span>
                 ) : null)}
 
-              {context.xtFallId && (
-                <span>
-                  {gt("XT case:")}{" "}
-                  {openLinkedCase ? (
+              {mggmView &&
+                (canEdit ? (
+                  <FogBugzXtCasePicker
+                    environmentId={environmentId}
+                    target={target}
+                    latestEventId={editing.latestEventId}
+                    currentId={effectiveXtFallId}
+                    currentTitle={effectiveXtFallTitle}
+                    staged={activeStaged.xtCase !== undefined}
+                    disabled={locked}
+                    refreshCase={refreshCase}
+                    onSelect={stageXtCase}
+                  />
+                ) : context.xtFallId ? (
+                  <span>
+                    {gt("XT case:")}{" "}
+                    {onOpenCase ? (
+                      <SharedTooltipTrigger
+                        label={
+                          context.xtFallTitle
+                            ? gt("Open XT case #{id}: {title}", {
+                                id: context.xtFallId,
+                                title: context.xtFallTitle,
+                              })
+                            : gt("Open XT case #{id}", { id: context.xtFallId })
+                        }
+                        render={
+                          <button
+                            type="button"
+                            onClick={() => openLinkedCase(context.xtFallId!)}
+                            className="cursor-pointer font-mono text-foreground/90 hover:underline"
+                          />
+                        }
+                      >
+                        #{context.xtFallId}
+                      </SharedTooltipTrigger>
+                    ) : (
+                      <span className="font-mono">#{context.xtFallId}</span>
+                    )}
+                  </span>
+                ) : null)}
+
+              {mggmView && canEdit && effectiveXtFallId !== null && onOpenCase && (
+                <SharedTooltipTrigger
+                  label={
+                    effectiveXtFallTitle
+                      ? gt("Open XT case #{id}: {title}", {
+                          id: effectiveXtFallId,
+                          title: effectiveXtFallTitle,
+                        })
+                      : gt("Open XT case #{id}", { id: effectiveXtFallId })
+                  }
+                  render={
                     <button
                       type="button"
-                      onClick={() => openLinkedCase(context.xtFallId!)}
-                      className="cursor-pointer font-mono text-foreground hover:underline"
-                    >
-                      #{context.xtFallId}
-                    </button>
-                  ) : (
-                    <span className="font-mono">#{context.xtFallId}</span>
+                      onClick={() => openLinkedCase(effectiveXtFallId)}
+                      className="cursor-pointer font-mono text-fogbugz-link hover:underline"
+                    />
+                  }
+                >
+                  #{effectiveXtFallId}
+                </SharedTooltipTrigger>
+              )}
+
+              {operations.includes("close") && (
+                <Button
+                  variant={activeStaged.operation === "close" ? "secondary" : "outline"}
+                  size="sm"
+                  disabled={locked}
+                  onClick={() => toggleStagedOperation("close")}
+                >
+                  {activeStaged.operation === "close" && (
+                    <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-fogbugz-link" />
                   )}
-                </span>
+                  <T>Close case</T>
+                </Button>
+              )}
+              {operations.includes("reopen") && (
+                <Button
+                  variant={activeStaged.operation === "reopen" ? "secondary" : "outline"}
+                  size="sm"
+                  disabled={locked}
+                  onClick={() => toggleStagedOperation("reopen")}
+                >
+                  {activeStaged.operation === "reopen" && (
+                    <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-fogbugz-link" />
+                  )}
+                  <T>Reopen case</T>
+                </Button>
               )}
 
               {context.intern && (
-                <span className="inline-flex items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 py-0.5 font-semibold text-foreground">
+                <span className="inline-flex items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 py-0.5 font-semibold text-foreground/90">
                   <LockIcon aria-hidden className="size-3" />
                   {gt("Internal case")}
                 </span>
@@ -794,7 +1411,8 @@ function ConnectedCase({
               context={context}
               canEdit={canEdit}
               disabled={locked}
-              onApplyMetadata={(change) => void changeField(change)}
+              stagedXtWarning={stagedXtWarning}
+              onApplyMetadata={(change) => void applyMetadataChange(change)}
             />
 
             <FogBugzCaseHierarchy
@@ -804,7 +1422,7 @@ function ConnectedCase({
               related={context.related}
               duplicates={context.duplicates}
               duplicateOf={context.duplicateOf}
-              onOpenCase={openLinkedCase}
+              onOpenCase={onOpenCase ? (nextId) => openLinkedCase(nextId) : undefined}
             />
 
             {context.releases?.map((release) => (
@@ -877,6 +1495,7 @@ function ConnectedCase({
                       event={event}
                       caseUrl={context.url}
                       baseUrl={target.baseUrl}
+                      environmentId={environmentId}
                       variant="pinned"
                       highlighted={highlightedEventId === event.id}
                       canWrite={canWrite}
@@ -927,126 +1546,152 @@ function ConnectedCase({
               </div>
             )}
 
-            <ol className="mt-4 space-y-2.5">
-              {chronologicalEvents.map((event) =>
-                pinnedIds.has(event.id) ? (
-                  <li
-                    key={event.id}
-                    id={eventDomId(event.id, false)}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-dashed border-fogbugz-event-pinned-border bg-fogbugz-event-pinned-header/45 px-3 py-1.5 text-xs text-muted-foreground"
-                  >
-                    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <PinIcon aria-hidden className="size-3 shrink-0 text-fogbugz-link" />
-                      <strong className="font-medium text-foreground">{event.author}</strong>
-                      {event.createdAt && (
-                        <time dateTime={event.createdAt} className="tabular-nums">
-                          {formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
-                        </time>
-                      )}
-                      <span>· {gt("Pinned at top")}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => scrollToEvent(event.id, true)}
-                      className="cursor-pointer font-medium text-fogbugz-link hover:underline"
+            {chronologicalEvents.length === 0 && orderedEvents.length > 0 && tidyEnabled ? (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-dashed border-border/75 bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
+                <span>
+                  <T>Empty metadata edits are hidden by Tidy.</T>
+                </span>
+                <Button size="xs" variant="ghost" onClick={() => handleToggleTidy(false)}>
+                  <T>Show all</T>
+                </Button>
+              </div>
+            ) : (
+              <ol className="mt-4 space-y-2.5">
+                {chronologicalEvents.map((event) =>
+                  pinnedIds.has(event.id) ? (
+                    <li
+                      key={event.id}
+                      id={eventDomId(event.id, false)}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-dashed border-fogbugz-event-pinned-border bg-fogbugz-event-pinned-header/45 px-3 py-1.5 text-xs text-muted-foreground"
                     >
-                      <T>Jump to pinned entry</T>
-                    </button>
-                  </li>
-                ) : (
-                  <FogBugzCaseEventCard
-                    key={event.id}
-                    domId={eventDomId(event.id, false)}
-                    event={event}
-                    caseUrl={context.url}
-                    baseUrl={target.baseUrl}
-                    highlighted={highlightedEventId === event.id}
-                    canWrite={canWrite}
-                    mggmView={mggmView}
-                    allowEventReactions={allowEventReactions}
-                    notification={notificationByEventId.get(event.id)}
-                    disabled={locked}
-                    onOpenCase={openLinkedCase}
-                    onEditEvent={(body, ohneMail) =>
-                      runDirectAction({
-                        kind: "editEvent",
-                        eventId: event.id,
-                        body,
-                        ...(event.ixEdit !== undefined ? { ixEdit: event.ixEdit } : {}),
-                        ...(ohneMail ? { ohneMail: true } : {}),
-                      })
-                    }
-                    onToggleReaction={(reaction) =>
-                      void runDirectAction({
-                        kind: "toggleReaction",
-                        eventId: event.id,
-                        reaction,
-                      })
-                    }
-                    onTogglePin={(pinned) =>
-                      void runDirectAction({ kind: "togglePin", eventId: event.id, pinned })
-                    }
-                    onToggleInternal={(intern) =>
-                      void runDirectAction({ kind: "toggleInternal", eventId: event.id, intern })
-                    }
-                    onConfirmNotification={(snapshot) =>
-                      void runDirectAction({
-                        kind: "confirmNotification",
-                        eventId: event.id,
-                        snapshot,
-                      })
-                    }
-                    onRestoreNotification={(snapshot) =>
-                      void runDirectAction({
-                        kind: "restoreNotification",
-                        eventId: event.id,
-                        snapshot,
-                      })
-                    }
-                  />
-                ),
-              )}
-            </ol>
+                      <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <PinIcon aria-hidden className="size-3 shrink-0 text-fogbugz-link" />
+                        <strong className="font-medium text-foreground">{event.author}</strong>
+                        {event.createdAt && (
+                          <time dateTime={event.createdAt} className="tabular-nums">
+                            {formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
+                          </time>
+                        )}
+                        <span>· {gt("Pinned at top")}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => scrollToEvent(event.id, true)}
+                        className="cursor-pointer font-medium text-fogbugz-link hover:underline"
+                      >
+                        <T>Jump to pinned entry</T>
+                      </button>
+                    </li>
+                  ) : (
+                    <FogBugzCaseEventCard
+                      key={event.id}
+                      domId={eventDomId(event.id, false)}
+                      event={event}
+                      caseUrl={context.url}
+                      baseUrl={target.baseUrl}
+                      environmentId={environmentId}
+                      highlighted={highlightedEventId === event.id}
+                      canWrite={canWrite}
+                      mggmView={mggmView}
+                      allowEventReactions={allowEventReactions}
+                      notification={notificationByEventId.get(event.id)}
+                      disabled={locked}
+                      onOpenCase={openLinkedCase}
+                      onEditEvent={(body, ohneMail) =>
+                        runDirectAction({
+                          kind: "editEvent",
+                          eventId: event.id,
+                          body,
+                          ...(event.ixEdit !== undefined ? { ixEdit: event.ixEdit } : {}),
+                          ...(ohneMail ? { ohneMail: true } : {}),
+                        })
+                      }
+                      onToggleReaction={(reaction) =>
+                        void runDirectAction({
+                          kind: "toggleReaction",
+                          eventId: event.id,
+                          reaction,
+                        })
+                      }
+                      onTogglePin={(pinned) =>
+                        void runDirectAction({ kind: "togglePin", eventId: event.id, pinned })
+                      }
+                      onToggleInternal={(intern) =>
+                        void runDirectAction({ kind: "toggleInternal", eventId: event.id, intern })
+                      }
+                      onConfirmNotification={(snapshot) =>
+                        void runDirectAction({
+                          kind: "confirmNotification",
+                          eventId: event.id,
+                          snapshot,
+                        })
+                      }
+                      onRestoreNotification={(snapshot) =>
+                        void runDirectAction({
+                          kind: "restoreNotification",
+                          eventId: event.id,
+                          snapshot,
+                        })
+                      }
+                    />
+                  ),
+                )}
+              </ol>
+            )}
           </>
         )}
       </section>
 
-      {editing && operations.includes("edit") && (
+      {canSubmitComposer && (
         <div className="border-t">
-          {mggmView && (
-            <div className="flex flex-wrap items-center gap-4 px-4 pt-2 text-xs text-muted-foreground">
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <Checkbox
-                  checked={commentInternal}
-                  onCheckedChange={(checked) => setCommentInternal(checked === true)}
-                  disabled={locked}
-                />
-                <T>Internal</T>
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <Checkbox
-                  checked={commentNoEmail}
-                  onCheckedChange={(checked) => setCommentNoEmail(checked === true)}
-                  disabled={locked}
-                />
-                <T>No email</T>
-              </label>
-            </div>
-          )}
-          <IssueCommentForm
+          <FogBugzCommentComposer
             key={JSON.stringify(target)}
             environmentId={environmentId}
             projectId={effectiveProjectId}
+            baseUrl={target.baseUrl}
             ownerKey={`fogbugz-comment:${environmentId}:${JSON.stringify(target)}`}
             blocked={locked ? gt("Refreshing case…") : null}
-            post={async (body) => {
+            mggmView={mggmView}
+            canComment={operations.includes("edit") || activeStaged.operation !== undefined}
+            stagedChips={stagedChips}
+            internalChecked={commentInternal}
+            internalDisabledReason={internalDisabledReason}
+            onInternalChange={setCommentInternal}
+            noEmailChecked={commentNoEmail}
+            onNoEmailChange={setCommentNoEmail}
+            post={async ({ body, attachments }) => {
+              const effectiveInternal = commentInternal && internalDisabledReason === null;
               const result = await submit(editing.latestEventId, {
-                kind: "comment",
-                body,
-                ...(commentInternal ? { intern: true } : {}),
+                kind: "submitChanges",
+                ...(body.trim().length > 0 ? { body } : {}),
+                ...(effectiveInternal ? { intern: true } : {}),
                 ...(commentNoEmail ? { ohneMail: true } : {}),
+                ...(attachments.length > 0 ? { attachments } : {}),
+                ...(activeStaged.title !== undefined ? { title: activeStaged.title } : {}),
+                ...(activeStaged.category !== undefined
+                  ? { categoryId: activeStaged.category.id }
+                  : {}),
+                ...(activeStaged.priority !== undefined
+                  ? { priorityId: activeStaged.priority.id }
+                  : {}),
+                ...(activeStaged.status !== undefined ? { statusId: activeStaged.status.id } : {}),
+                ...(activeStaged.assignee !== undefined
+                  ? { personId: activeStaged.assignee.id }
+                  : {}),
+                ...(activeStaged.area !== undefined ? { areaId: activeStaged.area.id } : {}),
+                ...(activeStaged.milestone !== undefined
+                  ? { milestoneId: activeStaged.milestone.id }
+                  : {}),
+                ...(activeStaged.xtProject !== undefined
+                  ? { xtProjectUuid: activeStaged.xtProject.uuid }
+                  : {}),
+                ...(activeStaged.xtCase !== undefined ? { xtFallId: activeStaged.xtCase.id } : {}),
+                ...(activeStaged.operation !== undefined
+                  ? { operation: activeStaged.operation }
+                  : {}),
               });
               if (result._tag === "Success") {
+                setStaged({});
                 setCommentInternal(false);
                 setCommentNoEmail(false);
               }

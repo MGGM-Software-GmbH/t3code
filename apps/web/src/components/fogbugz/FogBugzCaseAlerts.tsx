@@ -18,28 +18,35 @@ export function FogBugzCaseAlerts({
   context,
   canEdit,
   disabled,
+  stagedXtWarning,
   onApplyMetadata,
 }: {
   context: FogBugzCaseContext;
   canEdit: boolean;
   disabled: boolean;
+  stagedXtWarning?: string | null | undefined;
   onApplyMetadata: (change: ApplyMetadataChange) => void;
 }) {
   const gt = useGT();
   const hinweise = context.hinweise;
-  if (!hinweise) return null;
 
   const redMessages: string[] = [];
-  if (hinweise.zielfehler) redMessages.push(hinweise.zielfehler);
-  if (hinweise.zuordnungFehlt && hinweise.zuordnungText) redMessages.push(hinweise.zuordnungText);
+  if (hinweise?.zielfehler) redMessages.push(hinweise.zielfehler);
+  if (context.xtZielFehler && context.xtZielFehler !== hinweise?.zielfehler) {
+    redMessages.push(context.xtZielFehler);
+  }
+  if (stagedXtWarning && !redMessages.includes(stagedXtWarning)) {
+    redMessages.push(stagedXtWarning);
+  }
+  if (hinweise?.zuordnungFehlt && hinweise.zuordnungText) redMessages.push(hinweise.zuordnungText);
 
   const yellowMessages: string[] = [];
-  if (hinweise.freigabeFehlt && hinweise.freigabeText) yellowMessages.push(hinweise.freigabeText);
-  if (hinweise.bugAbrechenbar && hinweise.bugText) yellowMessages.push(hinweise.bugText);
-  if (hinweise.mehrGesamt) yellowMessages.push(hinweise.mehrGesamt);
-  if (hinweise.mehrFreigabe) yellowMessages.push(hinweise.mehrFreigabe);
+  if (hinweise?.freigabeFehlt && hinweise.freigabeText) yellowMessages.push(hinweise.freigabeText);
+  if (hinweise?.bugAbrechenbar && hinweise.bugText) yellowMessages.push(hinweise.bugText);
+  if (hinweise?.mehrGesamt) yellowMessages.push(hinweise.mehrGesamt);
+  if (hinweise?.mehrFreigabe) yellowMessages.push(hinweise.mehrFreigabe);
 
-  const suggestion = hinweise.metadatenVorschlag;
+  const suggestion = hinweise?.metadatenVorschlag;
   const werte = suggestion?.werte;
   const katalog = suggestion?.katalog;
   const currentLabels = context.labels ?? context.case.labels ?? [];
@@ -119,11 +126,13 @@ export function FogBugzCaseAlerts({
     }
     if (werte.xtProjekt) {
       const suggestedName = katalog?.xtProjekte?.[werte.xtProjekt] ?? werte.xtProjekt;
-      const differs = werte.xtProjekt.toLowerCase() !== (context.xtProjectId ?? "").toLowerCase();
+      const effectiveXtProjectId = context.effectiveXtProjectId ?? context.xtProjectId;
+      const effectiveXtProjectName = context.effectiveXtProjectName ?? context.xtProjectName;
+      const differs = werte.xtProjekt.toLowerCase() !== (effectiveXtProjectId ?? "").toLowerCase();
       rows.push({
         key: "xtProject",
         fieldLabel: gt("XT project"),
-        currentText: context.xtProjectName ?? gt("None"),
+        currentText: effectiveXtProjectName ?? gt("None"),
         suggestedText: suggestedName,
         differs,
         applyChange: { kind: "applyMetadata", xtProjectUuid: werte.xtProjekt },
@@ -167,24 +176,25 @@ export function FogBugzCaseAlerts({
       ? { priorityId: werte.prioritaet }
       : {}),
     ...(werte?.xtProjekt &&
-    werte.xtProjekt.toLowerCase() !== (context.xtProjectId ?? "").toLowerCase()
+    werte.xtProjekt.toLowerCase() !==
+      (context.effectiveXtProjectId ?? context.xtProjectId ?? "").toLowerCase()
       ? { xtProjectUuid: werte.xtProjekt }
       : {}),
     ...(missingAllLabelIds.length > 0 ? { addLabelIds: missingAllLabelIds } : {}),
   };
 
-  if (redMessages.length === 0 && yellowMessages.length === 0 && !hinweise.erstpruefung) {
+  if (redMessages.length === 0 && yellowMessages.length === 0 && !hinweise?.erstpruefung) {
     return null;
   }
 
   const stateDescription =
-    hinweise.metadatenZustand === "vorgemerkt"
+    hinweise?.metadatenZustand === "vorgemerkt"
       ? gt("Metadata review is queued.")
-      : hinweise.metadatenZustand === "in Bearbeitung"
+      : hinweise?.metadatenZustand === "in Bearbeitung"
         ? gt("Metadata suggestions are currently being generated.")
-        : hinweise.metadatenZustand === "gescheitert"
+        : hinweise?.metadatenZustand === "gescheitert"
           ? gt("Automatic metadata review failed.")
-          : hinweise.metadatenZustand === "ohne Empfehlung"
+          : hinweise?.metadatenZustand === "ohne Empfehlung"
             ? gt("Automatic review produced no changes.")
             : gt("Initial review pending for externally opened case.");
 
@@ -193,10 +203,10 @@ export function FogBugzCaseAlerts({
       {redMessages.length > 0 && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-sm border border-fogbugz-alert-error-border bg-fogbugz-alert-error-bg px-3 py-2 text-foreground"
+          className="flex items-start gap-2 rounded-sm border border-fogbugz-alert-error-border bg-fogbugz-alert-error-bg px-3 py-2 text-foreground/90"
         >
-          <AlertCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
-          <ul className="space-y-1">
+          <AlertCircleIcon aria-hidden className="size-4 shrink-0 text-destructive" />
+          <ul className="space-y-1 leading-4">
             {redMessages.map((text) => (
               <li key={text} className="font-medium">
                 {text}
@@ -208,20 +218,20 @@ export function FogBugzCaseAlerts({
       {yellowMessages.length > 0 && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-sm border border-fogbugz-alert-warn-border bg-fogbugz-alert-warn-bg px-3 py-2 text-foreground"
+          className="flex items-start gap-2 rounded-sm border border-fogbugz-alert-warn-border bg-fogbugz-alert-warn-bg px-3 py-2 text-foreground/90"
         >
-          <AlertTriangleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-          <ul className="space-y-1">
+          <AlertTriangleIcon aria-hidden className="size-4 shrink-0 text-warning" />
+          <ul className="space-y-1 leading-4">
             {yellowMessages.map((text) => (
               <li key={text}>{text}</li>
             ))}
           </ul>
         </div>
       )}
-      {hinweise.erstpruefung && (
+      {hinweise?.erstpruefung && (
         <details
           open={hinweise.metadatenZustand === "vorhanden" && rows.length > 0}
-          className="group rounded-sm border border-fogbugz-alert-warn-border bg-fogbugz-alert-warn-bg px-3 py-2 text-foreground"
+          className="group rounded-sm border border-fogbugz-alert-warn-border bg-fogbugz-alert-warn-bg px-3 py-2 text-foreground/90"
         >
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium">
             <span className="inline-flex items-center gap-1.5">

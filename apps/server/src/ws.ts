@@ -2828,7 +2828,11 @@ export const layerWsRpc = (
         [WS_METHODS.fogbugzCaseOptions]: (input) => fogbugz.caseOptions(input),
         [WS_METHODS.fogbugzUpdateCase]: (input) => fogbugz.updateCase(input),
         [WS_METHODS.fogbugzCaseContext]: (input) => fogbugz.caseContext(input),
-        [WS_METHODS.fogbugzThread]: (input) => fogbugz.thread(input.threadId),
+        [WS_METHODS.fogbugzActiveXtTimer]: () => fogbugz.activeXtTimer(),
+        [WS_METHODS.fogbugzStartXtTimer]: (input) => fogbugz.startXtTimer(input),
+        [WS_METHODS.fogbugzStopXtTimer]: (input) => fogbugz.stopXtTimer(input),
+        [WS_METHODS.fogbugzThread]: (input) =>
+          fogbugz.thread(input.threadId, { includeAufwand: input.includeAufwand === true }),
         [WS_METHODS.fogbugzLinkThread]: (input) => fogbugz.linkThread(input),
         [WS_METHODS.fogbugzCreateThread]: (input) =>
           startup

@@ -628,4 +628,425 @@ describe("FogBugz API", () => {
       "restoreCaseNotification",
     ]);
   });
+
+  it("supports multipart attachments, XT case search, XT timer lifecycle, event types, and caseAufwand", async () => {
+    const requests: Array<{
+      cmd: string | null;
+      isFormData: boolean;
+      fields: Record<string, string>;
+      files: string[];
+    }> = [];
+    let unsupportedTimer = false;
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      let cmd: string | null = null;
+      let isFormData = false;
+      const fields: Record<string, string> = {};
+      const files: string[] = [];
+      if (init?.body instanceof FormData) {
+        isFormData = true;
+        for (const [key, val] of init.body.entries()) {
+          if (typeof val === "string") fields[key] = val;
+          else files.push(`${key}:${val.name}`);
+        }
+        cmd = fields.cmd ?? null;
+      } else {
+        const params = new URLSearchParams(String(init?.body));
+        for (const [key, val] of params.entries()) fields[key] = val;
+        cmd = params.get("cmd");
+      }
+      requests.push({ cmd, isFormData, fields, files });
+      if (cmd === "searchXtCases") {
+        return new Response(
+          '<response><xtCases><xtCase ixBug="77" title="Target Feature" uuidXtProject="{XT-1}" sXtProject="Client &gt; Main" /></xtCases></response>',
+        );
+      }
+      if (cmd === "listStatuses") {
+        return new Response(
+          "<response><statuses><status><ixStatus>15</ixStatus><sStatus>Feature Active</sStatus><ixCategory>2</ixCategory><fDeleted>false</fDeleted><fResolved>false</fResolved><iOrder>1</iOrder></status></statuses></response>",
+        );
+      }
+      if (cmd === "edit") {
+        return new Response(
+          "<response><case><ixBug>42</ixBug><ixBugEventLatest>502</ixBugEventLatest><ixStatus>15</ixStatus><ixPersonAssignedTo>7</ixPersonAssignedTo><fOpen>true</fOpen></case></response>",
+        );
+      }
+      if (cmd === "search" && fields.cols === "ixBug,fallaufwand") {
+        return new Response(
+          "<response><cases><case><ixBug>42</ixBug><fallaufwand><hrsBillableEst>10</hrsBillableEst><hrsCurrEst>12</hrsCurrEst><hrsXtTotal>6</hrsXtTotal><hrsXtBillable>5</hrsXtBillable><hrsXtCurrentMonthTotal>2</hrsXtCurrentMonthTotal><hrsXtCurrentMonthBillable>2</hrsXtCurrentMonthBillable><sAbrechnungsregeln>Monthly</sAbrechnungsregeln></fallaufwand></case></cases></response>",
+        );
+      }
+      if (cmd === "search") {
+        const falldetail = JSON.stringify({
+          fMggmView: true,
+          ixXtFall: 77,
+          sXtFallTitle: "Target Feature",
+          uuidEffectiveXtProject: "{XT-1}",
+          sEffectiveXtProject: "Client > Main",
+          fShowXtStartButton: true,
+          fCanStartXtTimer: false,
+          sXtStartUnavailableReason: "Desktop sync pending",
+          eventsMeta: {
+            "501": { evt: 2 },
+          },
+        });
+        return new Response(
+          `<response><cases><case><ixBug>42</ixBug><falldetail><![CDATA[${falldetail}]]></falldetail><events><event><ixBugEvent>501</ixBugEvent><evt>2</evt><sPerson>Dev</sPerson><dt>2026-12-05T10:00:00Z</dt><s></s></event></events></case></cases></response>`,
+        );
+      }
+      if (cmd === "getActiveXtTimer") {
+        if (unsupportedTimer) {
+          return new Response('<response><error code="27">No such command</error></response>');
+        }
+        return new Response(
+          `<response><activeXtTimer><![CDATA[${JSON.stringify({
+            active: true,
+            serverNow: "2026-12-05T19:30:00",
+            uuidXtTime: "{TIME-1}",
+            uuidXtProject: "{XT-1}",
+            clientName: "MGGM",
+            projectPath: "OPS > Core",
+            projectLabel: "MGGM > OPS > Core",
+            secondsActive: 125,
+            minutesToday: 95,
+            syncConfirmed: true,
+            paused: false,
+            activeTimers: 1,
+            caseId: 77,
+            caseTitle: "Target Feature",
+          })}]]></activeXtTimer></response>`,
+        );
+      }
+      if (cmd === "startXtTimer") {
+        return new Response('<response><xtMutation>{"ok":true}</xtMutation></response>');
+      }
+      if (cmd === "stopActiveXtTimer") {
+        return new Response(
+          '<response><stoppedXtTimer stoppedCount="1" discardedShort="1" /></response>',
+        );
+      }
+      throw new Error(`Unexpected cmd ${cmd}`);
+    });
+    const api = new FogBugzApi("https://fogbugz.example/", fetch);
+
+    const details = await api.caseDetails("tok", 42, true);
+    expect(details.xtFallId).toBe(77);
+    expect(details.xtFallTitle).toBe("Target Feature");
+    expect(details.effectiveXtProjectId).toBe("{XT-1}");
+    expect(details.effectiveXtProjectName).toBe("Client > Main");
+    expect(details.showXtStartButton).toBe(true);
+    expect(details.canStartXtTimer).toBe(false);
+    expect(details.xtStartUnavailableReason).toBe("Desktop sync pending");
+    expect(details.events[0]?.eventType).toBe(2);
+
+    const sampleCase = {
+      id: 42,
+      title: "Case 42",
+      projectId: 12,
+      projectName: "OPS",
+      status: "1 ToDo",
+      open: true,
+      assignedTo: 7,
+      assignedToName: "Dev",
+      priority: "Normal",
+      categoryId: 1,
+      categoryName: "Bug",
+      categoryIconType: 1,
+      notifiedAt: null,
+      updatedAt: null,
+      editing: {
+        operations: ["edit" as const, "assign" as const],
+        latestEventId: 501,
+        statusId: 1,
+      },
+    };
+
+    expect(await api.caseOptions("tok", sampleCase, "xtCase", 7, { query: "Target" })).toEqual([
+      {
+        id: 77,
+        name: "Target Feature",
+        xtProjectUuid: "{XT-1}",
+        xtProjectName: "Client > Main",
+      },
+    ]);
+    expect(await api.caseOptions("tok", sampleCase, "status", 7, { categoryId: 2 })).toEqual([
+      { id: 15, name: "Feature Active", resolved: false },
+    ]);
+
+    await api.writeCase(
+      "tok",
+      sampleCase,
+      501,
+      "edit",
+      { sEvent: "With file", ixCategory: "2", ixStatus: "15" },
+      [
+        {
+          name: "notes.txt",
+          mimeType: "text/plain",
+          contentBase64: Buffer.from("hello file", "utf8").toString("base64"),
+        },
+      ],
+    );
+    const editCall = requests.find((entry) => entry.cmd === "edit");
+    expect(editCall?.isFormData).toBe(true);
+    expect(editCall?.fields.nFileCount).toBe("1");
+    expect(editCall?.files).toEqual(["File1:notes.txt"]);
+
+    await expect(
+      api.writeCase("tok", sampleCase, 501, "edit", { sEvent: "Bad" }, [
+        { name: "empty.txt", mimeType: "text/plain", contentBase64: "" },
+      ]),
+    ).rejects.toMatchObject({ code: "case_action" });
+
+    expect(await api.caseAufwand("tok", 42)).toMatchObject({
+      hrsBillableEst: 10,
+      hrsXtBillable: 5,
+      sAbrechnungsregeln: "Monthly",
+    });
+
+    const timer = await api.activeXtTimer("tok");
+    expect(timer).toMatchObject({
+      active: true,
+      serverNow: "2026-12-05T19:30:00.000Z",
+      uuidXtTime: "{TIME-1}",
+      caseId: 77,
+      secondsActive: 125,
+      minutesToday: 95,
+    });
+    unsupportedTimer = true;
+    expect((await api.activeXtTimer("tok")).active).toBe(false);
+
+    await api.startXtTimer("tok", 42, "req-1");
+    await api.stopActiveXtTimer("tok", "{TIME-1}");
+    expect(requests.slice(-2).map((entry) => entry.cmd)).toEqual([
+      "startXtTimer",
+      "stopActiveXtTimer",
+    ]);
+  });
+
+  it("validates multipart attachments, resolved-case status switches, XT timer edge cases, and empty XML evt tags", async () => {
+    let timerMode:
+      | "code13"
+      | "code3"
+      | "badJson"
+      | "missingNode"
+      | "emptyServerNow"
+      | "badServerNow"
+      | "pausedConflict" = "code13";
+    let failWriteWithCode10 = false;
+    const capturedFiles: Array<{ field: string; name: string; type: string; size: number }> = [];
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      const fields: Record<string, string> = {};
+      if (init?.body instanceof FormData) {
+        for (const [key, val] of init.body.entries()) {
+          if (typeof val === "string") fields[key] = val;
+          else {
+            capturedFiles.push({ field: key, name: val.name, type: val.type, size: val.size });
+          }
+        }
+      } else {
+        for (const [key, val] of new URLSearchParams(String(init?.body)).entries()) {
+          fields[key] = val;
+        }
+      }
+      const cmd = fields.cmd ?? "";
+      if (cmd === "listStatuses") {
+        return new Response(
+          `<response><statuses>
+            <status><ixStatus>1</ixStatus><sStatus>Active</sStatus><ixCategory>1</ixCategory><fDeleted>false</fDeleted><fResolved>false</fResolved><iOrder>1</iOrder></status>
+            <status><ixStatus>2</ixStatus><sStatus>Resolved (Fixed)</sStatus><ixCategory>1</ixCategory><fDeleted>false</fDeleted><fResolved>true</fResolved><iOrder>2</iOrder></status>
+            <status><ixStatus>3</ixStatus><sStatus>Resolved (Duplicate)</sStatus><ixCategory>1</ixCategory><fDeleted>false</fDeleted><fResolved>true</fResolved><iOrder>3</iOrder></status>
+          </statuses></response>`,
+        );
+      }
+      if (cmd === "edit" || cmd === "startXtTimer" || cmd === "stopActiveXtTimer") {
+        if (failWriteWithCode10) {
+          return new Response('<response><error code="10">Validation failed</error></response>');
+        }
+        return new Response(
+          `<response><case><ixBug>42</ixBug><ixBugEventLatest>502</ixBugEventLatest><ixStatus>1</ixStatus><ixPersonAssignedTo>7</ixPersonAssignedTo><fOpen>true</fOpen></case></response>`,
+        );
+      }
+      if (cmd === "getActiveXtTimer") {
+        if (timerMode === "code13") {
+          return new Response('<response><error code="13">No permission</error></response>');
+        }
+        if (timerMode === "code3") {
+          return new Response('<response><error code="3">Not logged on</error></response>');
+        }
+        if (timerMode === "badJson") {
+          return new Response("<response><activeXtTimer>{invalid</activeXtTimer></response>");
+        }
+        if (timerMode === "missingNode") {
+          return new Response("<response></response>");
+        }
+        if (timerMode === "emptyServerNow") {
+          return new Response(
+            `<response><activeXtTimer><![CDATA[${JSON.stringify({
+              active: false,
+              serverNow: "   ",
+            })}]]></activeXtTimer></response>`,
+          );
+        }
+        if (timerMode === "badServerNow") {
+          return new Response(
+            `<response><activeXtTimer><![CDATA[${JSON.stringify({
+              active: false,
+              serverNow: "not-a-timestamp",
+            })}]]></activeXtTimer></response>`,
+          );
+        }
+        return new Response(
+          `<response><activeXtTimer><![CDATA[${JSON.stringify({
+            active: true,
+            serverNow: "2026-12-05T19:30:00Z",
+            uuidXtTime: "{TIME-2}",
+            paused: true,
+            activeTimers: 2,
+            secondsActive: -5,
+            minutesToday: 1e30,
+            stopUnavailableReason: "Active timer is locked on desktop",
+          })}]]></activeXtTimer></response>`,
+        );
+      }
+      if (cmd === "search") {
+        const falldetail = JSON.stringify({
+          sXtZielFehler: "Target XT case has no XT project",
+        });
+        return new Response(
+          `<response><cases><case><ixBug>42</ixBug><falldetail><![CDATA[${falldetail}]]></falldetail><events>
+            <event><ixBugEvent>601</ixBugEvent><evt>2</evt><sPerson>Dev</sPerson><dt>2026-12-05T10:00:00Z</dt><s></s></event>
+            <event><ixBugEvent>602</ixBugEvent><evt>   </evt><sPerson>Dev</sPerson><dt>2026-12-05T10:01:00Z</dt><s>Text</s></event>
+          </events></case></cases></response>`,
+        );
+      }
+      throw new Error(`Unexpected cmd ${cmd}`);
+    });
+    const api = new FogBugzApi("https://fogbugz.example/", fetch);
+
+    const resolvedCase = {
+      id: 42,
+      title: "Resolved 42",
+      projectId: 12,
+      projectName: "OPS",
+      status: "Resolved (Fixed)",
+      open: true,
+      assignedTo: 7,
+      assignedToName: "Dev",
+      priority: "Normal",
+      categoryId: 1,
+      categoryName: "Bug",
+      categoryIconType: 1,
+      notifiedAt: null,
+      updatedAt: null,
+      editing: {
+        operations: ["edit" as const, "assign" as const, "reactivate" as const, "close" as const],
+        latestEventId: 501,
+        statusId: 2,
+      },
+    };
+    expect(await api.caseOptions("tok", resolvedCase, "status", 7)).toEqual([
+      { id: 1, name: "Active", resolved: false },
+      { id: 2, name: "Resolved (Fixed)", resolved: true },
+      { id: 3, name: "Resolved (Duplicate)", resolved: true },
+    ]);
+
+    // Multi-file upload + MIME fallback to application/octet-stream.
+    await api.writeCase("tok", resolvedCase, 501, "edit", { sEvent: "Two files" }, [
+      {
+        name: "a.txt",
+        mimeType: "text/plain",
+        contentBase64: Buffer.from("one", "utf8").toString("base64"),
+      },
+      {
+        name: "b.bin",
+        mimeType: "invalid-mime",
+        contentBase64: Buffer.from("two", "utf8").toString("base64"),
+      },
+    ]);
+    expect(capturedFiles).toEqual([
+      { field: "File1", name: "a.txt", type: "text/plain", size: 3 },
+      { field: "File2", name: "b.bin", type: "application/octet-stream", size: 3 },
+    ]);
+
+    // Strict Base64 length/padding and filename validation.
+    for (const invalid of [
+      { name: "bad-len.txt", mimeType: "text/plain", contentBase64: "AAAAA" },
+      { name: "bad-pad.txt", mimeType: "text/plain", contentBase64: "YQ=" },
+      {
+        name: "../../etc/passwd",
+        mimeType: "text/plain",
+        contentBase64: Buffer.from("x").toString("base64"),
+      },
+      {
+        name: "null\x00byte.txt",
+        mimeType: "text/plain",
+        contentBase64: Buffer.from("x").toString("base64"),
+      },
+    ]) {
+      await expect(
+        api.writeCase("tok", resolvedCase, 501, "edit", { sEvent: "Bad" }, [invalid]),
+      ).rejects.toMatchObject({ code: "case_action" });
+    }
+
+    // Single-file (>25 MiB) and total (>50 MiB) limits.
+    const over25MiB = Buffer.alloc(25 * 1024 * 1024 + 3, 65).toString("base64");
+    await expect(
+      api.writeCase("tok", resolvedCase, 501, "edit", { sEvent: "Too large" }, [
+        { name: "huge.bin", mimeType: "application/octet-stream", contentBase64: over25MiB },
+      ]),
+    ).rejects.toMatchObject({ code: "case_action" });
+    const twentyMiB = Buffer.alloc(20 * 1024 * 1024, 65).toString("base64");
+    await expect(
+      api.writeCase("tok", resolvedCase, 501, "edit", { sEvent: "Total too large" }, [
+        { name: "p1.bin", mimeType: "application/octet-stream", contentBase64: twentyMiB },
+        { name: "p2.bin", mimeType: "application/octet-stream", contentBase64: twentyMiB },
+        { name: "p3.bin", mimeType: "application/octet-stream", contentBase64: twentyMiB },
+      ]),
+    ).rejects.toMatchObject({ code: "case_action" });
+
+    // XML code 10 maps to case_action for write commands.
+    failWriteWithCode10 = true;
+    await expect(
+      api.writeCase("tok", resolvedCase, 501, "edit", { sEvent: "Err" }),
+    ).rejects.toMatchObject({ code: "case_action" });
+    await expect(api.startXtTimer("tok", 42, "req-10")).rejects.toMatchObject({
+      code: "case_action",
+    });
+    await expect(api.stopActiveXtTimer("tok", "{TIME-1}")).rejects.toMatchObject({
+      code: "case_action",
+    });
+    failWriteWithCode10 = false;
+
+    // Active XT timer edge cases.
+    timerMode = "code13";
+    expect((await api.activeXtTimer("tok")).active).toBe(false);
+    timerMode = "code3";
+    await expect(api.activeXtTimer("tok")).rejects.toMatchObject({ code: "authentication" });
+    timerMode = "badJson";
+    await expect(api.activeXtTimer("tok")).rejects.toMatchObject({ code: "response" });
+    timerMode = "missingNode";
+    await expect(api.activeXtTimer("tok")).rejects.toMatchObject({ code: "response" });
+    timerMode = "emptyServerNow";
+    const fallbackNow = await api.activeXtTimer("tok");
+    expect(fallbackNow.active).toBe(false);
+    expect(Number.isNaN(Date.parse(fallbackNow.serverNow))).toBe(false);
+    timerMode = "badServerNow";
+    await expect(api.activeXtTimer("tok")).rejects.toMatchObject({ code: "response" });
+    timerMode = "pausedConflict";
+    const paused = await api.activeXtTimer("tok");
+    expect(paused).toMatchObject({
+      active: true,
+      paused: true,
+      activeTimers: 2,
+      stopUnavailableReason: "Active timer is locked on desktop",
+    });
+    expect(paused.secondsActive).toBeUndefined();
+    expect(paused.minutesToday).toBeUndefined();
+
+    // caseDetails: sXtZielFehler, XML <evt> fallback without eventsMeta, and empty <evt> not coerced to 0.
+    const details = await api.caseDetails("tok", 42, true);
+    expect(details.xtZielFehler).toBe("Target XT case has no XT project");
+    expect(details.events[0]?.eventType).toBe(2);
+    expect(details.events[1]?.eventType).toBeUndefined();
+  });
 });

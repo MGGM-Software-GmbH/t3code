@@ -6,6 +6,9 @@ import {
   FogBugzProject,
   FogBugzArea,
   FogBugzThreadLink,
+  type FogBugzActiveXtTimer,
+  type FogBugzStartXtTimerInput,
+  type FogBugzStopXtTimerInput,
   type FogBugzThreadCase,
   type FogBugzConnectInput,
   type FogBugzCasesInput,
@@ -22,6 +25,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -30,7 +34,12 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { FogBugzApi, normalizeFogBugzUrl, type FogBugzCaseState } from "./FogBugzApi.ts";
+import {
+  decodeFogBugzAttachments,
+  FogBugzApi,
+  normalizeFogBugzUrl,
+  type FogBugzCaseState,
+} from "./FogBugzApi.ts";
 
 export class FogBugzService extends Context.Service<
   FogBugzService,
@@ -86,6 +95,11 @@ export class FogBugzService extends Context.Service<
       input: typeof FogBugzOptionsInput.Type,
     ) => Effect.Effect<ReadonlyArray<typeof FogBugzOption.Type>, FogBugzError>;
     updateCase: (input: typeof FogBugzUpdateInput.Type) => Effect.Effect<void, FogBugzError>;
+    activeXtTimer: () => Effect.Effect<FogBugzActiveXtTimer, FogBugzError>;
+    startXtTimer: (
+      input: typeof FogBugzStartXtTimerInput.Type,
+    ) => Effect.Effect<void, FogBugzError>;
+    stopXtTimer: (input: typeof FogBugzStopXtTimerInput.Type) => Effect.Effect<void, FogBugzError>;
     issueCandidates: (
       projectId: ProjectId,
       field?: "labels" | "assignees",
@@ -99,6 +113,7 @@ export class FogBugzService extends Context.Service<
     ) => Effect.Effect<FogBugzCaseContext, FogBugzError>;
     thread: (
       threadId: ThreadId,
+      options?: { readonly includeAufwand?: boolean },
     ) => Effect.Effect<typeof FogBugzThreadLink.Type | null, FogBugzError>;
     linkThread: (input: typeof FogBugzLinkThreadInput.Type) => Effect.Effect<void, FogBugzError>;
     prepareThread: (input: {
@@ -725,12 +740,22 @@ export const layer = Layer.effect(
             )
               return yield* new FogBugzError({ code: "case_conflict" });
             return yield* call((api, token) =>
-              api.caseOptions(token, item, input.field, input.personId),
+              api.caseOptions(token, item, input.field, input.personId, {
+                query: input.query,
+                categoryId: input.categoryId,
+              }),
             );
           }),
         );
       }),
       updateCase: Effect.fn("FogBugz.updateCase")(function* (input) {
+        if (input.change.kind === "submitChanges" && input.change.attachments?.length) {
+          const attachments = input.change.attachments;
+          yield* Effect.try({
+            try: () => decodeFogBugzAttachments(attachments),
+            catch: apiError,
+          });
+        }
         return yield* lock.withPermit(
           Effect.gen(function* () {
             const item = yield* editTarget(input);
@@ -781,6 +806,117 @@ export const layer = Layer.effect(
               return yield* new FogBugzError({ code: "case_conflict" });
             const latestEventId = input.latestEventId;
             switch (change.kind) {
+              case "submitChanges": {
+                const hasOpenOnlyMetadata =
+                  change.title !== undefined ||
+                  change.categoryId !== undefined ||
+                  change.priorityId !== undefined ||
+                  change.statusId !== undefined ||
+                  change.personId !== undefined ||
+                  change.areaId !== undefined ||
+                  change.milestoneId !== undefined ||
+                  change.xtFallId !== undefined;
+                const hasAnyMetadata = hasOpenOnlyMetadata || change.xtProjectUuid !== undefined;
+                if (change.operation === "close") {
+                  if (
+                    !item.editing.operations.includes("close") ||
+                    change.intern === true ||
+                    hasAnyMetadata
+                  ) {
+                    return yield* new FogBugzError({ code: "case_action" });
+                  }
+                } else if (change.operation === "reopen") {
+                  if (!item.editing.operations.includes("reopen") || hasAnyMetadata) {
+                    return yield* new FogBugzError({ code: "case_action" });
+                  }
+                } else if (!item.open && hasOpenOnlyMetadata) {
+                  return yield* new FogBugzError({ code: "case_action" });
+                }
+                if (
+                  change.xtFallId !== undefined &&
+                  change.xtFallId !== null &&
+                  change.xtProjectUuid !== undefined
+                ) {
+                  return yield* new FogBugzError({ code: "case_action" });
+                }
+                const fields: Record<string, string> = {};
+                const hasBody = change.body !== undefined && change.body.trim().length > 0;
+                if (hasBody) fields.sEvent = change.body!;
+                if (change.intern) fields.fInternalEvent = "1";
+                if (change.ohneMail) fields.fSuppressNotificationEmails = "1";
+                if (change.title !== undefined && change.title !== item.title) {
+                  fields.sTitle = change.title;
+                }
+                const categoryChanged =
+                  change.categoryId !== undefined && change.categoryId !== item.categoryId;
+                if (categoryChanged) {
+                  fields.ixCategory = String(change.categoryId);
+                }
+                if (change.priorityId !== undefined && change.priorityId !== item.priorityId) {
+                  fields.ixPriority = String(change.priorityId);
+                }
+                if (change.areaId !== undefined && change.areaId !== item.areaId) {
+                  fields.ixArea = String(change.areaId);
+                }
+                if (change.milestoneId !== undefined) {
+                  fields.ixFixFor = String(change.milestoneId);
+                }
+                if (change.xtFallId !== undefined) {
+                  fields.ixXtFall = change.xtFallId === null ? "0" : String(change.xtFallId);
+                }
+                if (change.xtProjectUuid !== undefined) {
+                  if (change.xtProjectUuid === null) fields.fClearXtProject = "1";
+                  else fields.uuidXtProject = change.xtProjectUuid;
+                }
+                let resolvedOp: "resolve" | "reactivate" | undefined;
+                if (
+                  change.statusId !== undefined &&
+                  (change.statusId !== item.editing.statusId || categoryChanged)
+                ) {
+                  const statuses = yield* call((api, token) =>
+                    api.caseOptions(token, item, "status", input.personId, {
+                      categoryId: categoryChanged ? change.categoryId : undefined,
+                    }),
+                  );
+                  const status = statuses.find((option) => option.id === change.statusId);
+                  if (!status) return yield* new FogBugzError({ code: "case_action" });
+                  fields.ixStatus = String(status.id);
+                  const wasResolved = item.editing.operations.includes("reactivate");
+                  if (wasResolved !== status.resolved) {
+                    resolvedOp = status.resolved ? "resolve" : "reactivate";
+                    if (change.intern === true) {
+                      return yield* new FogBugzError({ code: "case_action" });
+                    }
+                  }
+                }
+                const personChanged =
+                  change.personId !== undefined && change.personId !== item.assignedTo;
+                const sendPerson =
+                  personChanged || (resolvedOp === "resolve" && change.personId !== undefined);
+                if (sendPerson && change.personId !== undefined) {
+                  const people = yield* call((api, token) =>
+                    api.caseOptions(token, item, "assignee", input.personId),
+                  );
+                  if (!people.some((person) => person.id === change.personId)) {
+                    return yield* new FogBugzError({ code: "case_action" });
+                  }
+                  fields.ixPersonAssignedTo = String(change.personId);
+                }
+                const hasFieldMutation = Object.keys(fields).some(
+                  (key) => key !== "fInternalEvent" && key !== "fSuppressNotificationEmails",
+                );
+                const hasAttachments = (change.attachments?.length ?? 0) > 0;
+                if (!hasFieldMutation && !hasAttachments && change.operation === undefined) {
+                  return yield* new FogBugzError({ code: "case_action" });
+                }
+                const operation =
+                  change.operation ??
+                  resolvedOp ??
+                  (personChanged && item.editing.operations.includes("assign") ? "assign" : "edit");
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, latestEventId, operation, fields, change.attachments),
+                );
+              }
               case "comment":
                 if (!change.body.trim()) return yield* new FogBugzError({ code: "case_action" });
                 return yield* call((api, token) =>
@@ -1035,8 +1171,47 @@ export const layer = Layer.effect(
           projects: links,
         };
       }),
-      thread: Effect.fn("FogBugz.thread")(function* (threadId) {
-        return (yield* threadLinks(threadId))[0] ?? null;
+      activeXtTimer: Effect.fn("FogBugz.activeXtTimer")(function* () {
+        const current = yield* connection();
+        if (!current?.authenticated) {
+          return { active: false, serverNow: DateTime.formatIso(yield* DateTime.now) };
+        }
+        return yield* call((api, token) => api.activeXtTimer(token));
+      }),
+      startXtTimer: Effect.fn("FogBugz.startXtTimer")(function* (input) {
+        return yield* lock.withPermit(
+          Effect.gen(function* () {
+            const item = yield* editTarget(input);
+            const requestId =
+              input.requestId ?? (yield* crypto.uuidV4().pipe(Effect.mapError(storageError)));
+            return yield* call((api, token) => api.startXtTimer(token, item.id, requestId));
+          }),
+        );
+      }),
+      stopXtTimer: Effect.fn("FogBugz.stopXtTimer")(function* (input) {
+        return yield* lock.withPermit(
+          Effect.gen(function* () {
+            const { current } = yield* authenticated();
+            if (
+              current.id !== input.connectionId ||
+              current.baseUrl !== input.baseUrl ||
+              current.personId !== input.personId
+            ) {
+              return yield* new FogBugzError({ code: "case_conflict" });
+            }
+            return yield* call((api, token) => api.stopActiveXtTimer(token, input.uuidXtTime));
+          }),
+        );
+      }),
+      thread: Effect.fn("FogBugz.thread")(function* (threadId, options) {
+        const linked = (yield* threadLinks(threadId))[0] ?? null;
+        if (!linked || !options?.includeAufwand) return linked;
+        const current = yield* connection();
+        if (!current?.authenticated) return linked;
+        const aufwand = yield* call((api, token) => api.caseAufwand(token, linked.caseId)).pipe(
+          Effect.catchTags({ FogBugzError: () => Effect.undefined }),
+        );
+        return aufwand ? { ...linked, aufwand } : linked;
       }),
       prepareThread,
       caseGitRepository: Effect.fn("FogBugz.caseGitRepository")(function* (threadId) {

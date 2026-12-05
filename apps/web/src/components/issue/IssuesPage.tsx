@@ -1054,7 +1054,7 @@ export function IssuesPage() {
                   caseId={Number(renderedSurface.key)}
                   host={renderedSurface.host}
                   initialEventId={parseFogBugzEventFragment(renderedSurface.url)}
-                  onOpenCase={(nextCaseId, nextProjectId) =>
+                  onOpenCase={(nextCaseId, nextProjectId, nextEventId) =>
                     selectEntry({
                       environmentId: panelEnvironmentId,
                       projectId: nextProjectId ?? ("" as ProjectId),
@@ -1064,7 +1064,7 @@ export function IssuesPage() {
                       key: String(nextCaseId),
                       url: renderedSurface.host?.startsWith("fogbugz:")
                         ? new URL(
-                            `default.asp?${nextCaseId}`,
+                            `default.asp?${nextCaseId}${nextEventId !== undefined ? `#BugEvent.${nextEventId}` : ""}`,
                             renderedSurface.host.slice("fogbugz:".length),
                           ).href
                         : "",

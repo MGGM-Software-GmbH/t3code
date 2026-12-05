@@ -1,5 +1,7 @@
 import {
+  FogBugzActiveXtTimer,
   FogBugzArea,
+  type FogBugzAttachmentUpload,
   type FogBugzAufwand,
   type FogBugzCaseHinweise,
   type FogBugzCaseNotifications,
@@ -17,7 +19,9 @@ import { isPrivateNetworkHost, normalizeHostname } from "@t3tools/shared/hostCla
 import * as NodeNet from "node:net";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
+import * as Base64 from "effect/encoding/Base64";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import { SaxesParser } from "saxes";
 
 type XmlNode = {
@@ -30,7 +34,62 @@ const decodeId = Schema.decodeSync(FogBugzId);
 const decodeProject = Schema.decodeSync(FogBugzProject);
 const decodeArea = Schema.decodeSync(FogBugzArea);
 const decodeCase = Schema.decodeSync(FogBugzCase);
+const decodeActiveXtTimer = Schema.decodeSync(FogBugzActiveXtTimer);
 const isFogBugzError = Schema.is(FogBugzError);
+const MAX_UPLOAD_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_UPLOAD_TOTAL_BYTES = 50 * 1024 * 1024;
+const MAX_UPLOAD_TOTAL_BASE64_CHARS = 70_000_000;
+const SAFE_ATTACHMENT_NAME = /^(?!\.\.?$)[^/\\\x00-\x1f\x7f]+$/;
+const SAFE_MIME_TYPE = /^[a-zA-Z0-9!#$&^_.+-]+\/[a-zA-Z0-9!#$&^_.+-]+$/;
+const CASE_WRITE_COMMANDS = new Set([
+  "edit",
+  "assign",
+  "resolve",
+  "close",
+  "reactivate",
+  "reopen",
+  "startXtTimer",
+  "stopActiveXtTimer",
+]);
+
+export interface DecodedFogBugzAttachment {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+}
+
+export function decodeFogBugzAttachments(
+  attachments: ReadonlyArray<FogBugzAttachmentUpload>,
+): ReadonlyArray<DecodedFogBugzAttachment> {
+  let totalBase64Chars = 0;
+  for (const attachment of attachments) {
+    totalBase64Chars += attachment.contentBase64.length;
+    if (totalBase64Chars > MAX_UPLOAD_TOTAL_BASE64_CHARS) {
+      throw new FogBugzError({ code: "case_action" });
+    }
+  }
+  let totalBytes = 0;
+  return attachments.map((attachment) => {
+    if (!SAFE_ATTACHMENT_NAME.test(attachment.name)) {
+      throw new FogBugzError({ code: "case_action" });
+    }
+    const decoded = Base64.decode(attachment.contentBase64);
+    if (Result.isFailure(decoded)) {
+      throw new FogBugzError({ code: "case_action" });
+    }
+    const bytes = new Uint8Array(decoded.success);
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_UPLOAD_FILE_BYTES) {
+      throw new FogBugzError({ code: "case_action" });
+    }
+    totalBytes += bytes.byteLength;
+    if (totalBytes > MAX_UPLOAD_TOTAL_BYTES) {
+      throw new FogBugzError({ code: "case_action" });
+    }
+    const trimmedMime = attachment.mimeType.trim();
+    const mimeType = SAFE_MIME_TYPE.test(trimmedMime) ? trimmedMime : "application/octet-stream";
+    return { name: attachment.name, mimeType, bytes };
+  });
+}
 const decodeCaseGitRepository = Schema.decodeUnknownSync(
   Schema.Struct({
     repositoryId: Schema.String.check(
@@ -105,6 +164,8 @@ function parseXml(xml: string, allowError = false, command?: string): XmlNode {
   if (error && !allowError) {
     if (command === "search" && error.attributes.code === "10")
       throw new FogBugzError({ code: "invalid_query" });
+    if (error.attributes.code === "10" && command !== undefined && CASE_WRITE_COMMANDS.has(command))
+      throw new FogBugzError({ code: "case_action" });
     throw responseError(error.attributes.code);
   }
   return root;
@@ -152,6 +213,12 @@ function asNumber(value: unknown): number | undefined {
 
 function asPositiveInt(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function asNonNegativeInt(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  const truncated = Math.trunc(value);
+  return truncated >= 0 && Number.isSafeInteger(truncated) ? truncated : undefined;
 }
 
 function asBoolean(value: unknown): boolean | undefined {
@@ -442,16 +509,42 @@ export class FogBugzApi {
     parameters: Record<string, string>,
     receiveHeaders?: (headers: Headers) => void,
     allowError = false,
+    attachments?: ReadonlyArray<FogBugzAttachmentUpload>,
   ): Promise<XmlNode> {
-    let response: Response;
-    try {
-      response = await this.fetch(new URL("api.asp", this.baseUrl), {
+    let init: RequestInit;
+    if (attachments && attachments.length > 0) {
+      const decoded = decodeFogBugzAttachments(attachments);
+      const form = new FormData();
+      for (const [key, val] of Object.entries(parameters)) {
+        form.set(key, val);
+      }
+      form.set("nFileCount", String(decoded.length));
+      for (let index = 0; index < decoded.length; index++) {
+        const attachment = decoded[index]!;
+        form.append(
+          `File${index + 1}`,
+          new Blob([attachment.bytes], { type: attachment.mimeType }),
+          attachment.name,
+        );
+      }
+      init = {
+        method: "POST",
+        body: form,
+        redirect: "error",
+        signal: AbortSignal.timeout(60_000),
+      };
+    } else {
+      init = {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams(parameters),
         redirect: "error",
         signal: AbortSignal.timeout(20_000),
-      });
+      };
+    }
+    let response: Response;
+    try {
+      response = await this.fetch(new URL("api.asp", this.baseUrl), init);
     } catch {
       throw new FogBugzError({ code: "network" });
     }
@@ -650,6 +743,7 @@ export class FogBugzApi {
     item: FogBugzCase,
     field: typeof FogBugzOptionsInput.Type.field,
     personId: number,
+    options?: { query?: string | undefined; categoryId?: number | undefined },
   ): Promise<ReadonlyArray<typeof FogBugzOption.Type>> {
     const actions = item.editing?.operations;
     const requiresOpen = field !== "labels" && field !== "xtProject";
@@ -763,17 +857,37 @@ export class FogBugzApi {
           value: node.attributes.uuid!,
         }));
     }
+    if (field === "xtCase") {
+      const result = await this.request({
+        cmd: "searchXtCases",
+        token,
+        ixProject: String(item.projectId),
+        ixBug: String(item.id),
+        ...(options?.query ? { q: options.query } : {}),
+      });
+      return child(result, "xtCases")
+        .children.filter((node) => node.name === "xtCase" && node.attributes.ixBug)
+        .map((node) => ({
+          id: id(node.attributes.ixBug!),
+          name: node.attributes.title ?? `#${node.attributes.ixBug}`,
+          ...(node.attributes.uuidXtProject
+            ? { xtProjectUuid: node.attributes.uuidXtProject }
+            : {}),
+          ...(node.attributes.sXtProject ? { xtProjectName: node.attributes.sXtProject } : {}),
+        }));
+    }
+    const targetCategoryId = options?.categoryId ?? item.categoryId;
     const result = await this.request({
       cmd: "listStatuses",
       token,
-      ixCategory: String(item.categoryId),
+      ixCategory: String(targetCategoryId),
     });
     return child(result, "statuses")
       .children.filter(
         (node) =>
           node.name === "status" &&
           !boolean(value(node, "fDeleted")) &&
-          Number(value(node, "ixCategory")) === item.categoryId,
+          Number(value(node, "ixCategory")) === targetCategoryId,
       )
       .map((status) => ({
         id: id(value(status, "ixStatus")),
@@ -781,7 +895,10 @@ export class FogBugzApi {
         resolved: boolean(value(status, "fResolved")),
         order: Number(value(status, "iOrder")),
       }))
-      .filter((status) => !status.resolved || actions.includes("resolve"))
+      .filter(
+        (status) =>
+          !status.resolved || actions.includes("resolve") || actions.includes("reactivate"),
+      )
       .sort(
         (left, right) =>
           Number(left.resolved) - Number(right.resolved) ||
@@ -877,17 +994,23 @@ export class FogBugzApi {
     latestEventId: number,
     operation: typeof FogBugzOperation.Type,
     fields: Record<string, string>,
+    attachments?: ReadonlyArray<FogBugzAttachmentUpload>,
   ) {
     if (!item.editing?.operations.includes(operation))
       throw new FogBugzError({ code: "case_action" });
-    const result = await this.request({
-      cmd: operation,
-      token,
-      ixBug: String(item.id),
-      ixBugEvent: String(latestEventId),
-      cols: "ixBug,ixBugEventLatest,ixStatus,ixPersonAssignedTo,fOpen",
-      ...fields,
-    });
+    const result = await this.request(
+      {
+        cmd: operation,
+        token,
+        ixBug: String(item.id),
+        ixBugEvent: String(latestEventId),
+        cols: "ixBug,ixBugEventLatest,ixStatus,ixPersonAssignedTo,fOpen",
+        ...fields,
+      },
+      undefined,
+      false,
+      attachments,
+    );
     const updated = child(result, "case");
     if (id(value(updated, "ixBug")) !== item.id) throw new FogBugzError({ code: "response" });
     // FogBugz can accept an edit while ignoring an assignee its user cannot change.
@@ -900,6 +1023,93 @@ export class FogBugzApi {
       (operation === "reopen" && !boolean(value(updated, "fOpen")))
     )
       throw new FogBugzError({ code: "case_action" });
+  }
+
+  async caseAufwand(
+    token: string,
+    caseId: number,
+  ): Promise<typeof FogBugzAufwand.Type | undefined> {
+    const cases = child(
+      await this.request({
+        cmd: "search",
+        token,
+        q: String(caseId),
+        cols: "ixBug,fallaufwand",
+        max: "1",
+      }),
+      "cases",
+    );
+    const item = cases.children.find(
+      (node) => node.name === "case" && id(value(node, "ixBug")) === caseId,
+    );
+    if (!item) return undefined;
+    return fallAufwand(item);
+  }
+
+  async activeXtTimer(token: string): Promise<FogBugzActiveXtTimer> {
+    const response = await this.request({ cmd: "getActiveXtTimer", token }, undefined, true);
+    const error = response.children.find((node) => node.name === "error");
+    if (error) {
+      if (error.attributes.code === "27" || error.attributes.code === "13") {
+        return { active: false, serverNow: DateTime.formatIso(DateTime.nowUnsafe()) };
+      }
+      throw responseError(error.attributes.code);
+    }
+    const raw = feld(response, "activeXtTimer");
+    if (!raw) throw new FogBugzError({ code: "response" });
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = asRecord(JSON.parse(raw));
+    } catch {
+      throw new FogBugzError({ code: "response" });
+    }
+    if (!parsed) throw new FogBugzError({ code: "response" });
+    const rawServerNow =
+      asString(parsed.serverNow)?.trim() || DateTime.formatIso(DateTime.nowUnsafe());
+    const serverNow = timestamp(normalizeUtcTimestamp(rawServerNow));
+    if (!serverNow) throw new FogBugzError({ code: "response" });
+    const caseId = asPositiveInt(parsed.caseId);
+    const secondsActive = asNonNegativeInt(parsed.secondsActive);
+    const minutesToday = asNonNegativeInt(parsed.minutesToday);
+    const activeTimers = asNonNegativeInt(parsed.activeTimers);
+    return decodeActiveXtTimer({
+      active: parsed.active === true,
+      serverNow,
+      ...(asString(parsed.uuidXtTime) ? { uuidXtTime: asString(parsed.uuidXtTime)! } : {}),
+      ...(asString(parsed.uuidXtProject) ? { uuidXtProject: asString(parsed.uuidXtProject)! } : {}),
+      ...(asString(parsed.clientName) ? { clientName: asString(parsed.clientName)! } : {}),
+      ...(asString(parsed.projectPath) ? { projectPath: asString(parsed.projectPath)! } : {}),
+      ...(asString(parsed.projectLabel) ? { projectLabel: asString(parsed.projectLabel)! } : {}),
+      ...(secondsActive !== undefined ? { secondsActive } : {}),
+      ...(minutesToday !== undefined ? { minutesToday } : {}),
+      ...(asBoolean(parsed.syncConfirmed) !== undefined
+        ? { syncConfirmed: parsed.syncConfirmed === true }
+        : {}),
+      ...(asBoolean(parsed.paused) !== undefined ? { paused: parsed.paused === true } : {}),
+      ...(activeTimers !== undefined ? { activeTimers } : {}),
+      ...(asString(parsed.stopUnavailableReason)
+        ? { stopUnavailableReason: asString(parsed.stopUnavailableReason)! }
+        : {}),
+      ...(caseId !== undefined ? { caseId: id(String(caseId)) } : {}),
+      ...(asString(parsed.caseTitle) ? { caseTitle: asString(parsed.caseTitle)! } : {}),
+    });
+  }
+
+  async startXtTimer(token: string, caseId: number, requestId: string) {
+    await this.request({
+      cmd: "startXtTimer",
+      token,
+      ixBug: String(caseId),
+      requestId,
+    });
+  }
+
+  async stopActiveXtTimer(token: string, uuidXtTime: string) {
+    await this.request({
+      cmd: "stopActiveXtTimer",
+      token,
+      uuidXtTime,
+    });
   }
 
   async issueLabels(token: string, projectId: number) {
@@ -1003,11 +1213,17 @@ export class FogBugzApi {
         const revisedAt = meta ? asString(meta.dtRevised) : undefined;
         const revisedBy = meta ? asString(meta.sRevisedBy) : undefined;
         const format = meta ? asString(meta.sFormat) : undefined;
+        const rawXmlEvt = feld(event, "evt")?.trim();
+        const rawEventType =
+          (meta ? asNumber(meta.evt) : undefined) ?? (rawXmlEvt ? Number(rawXmlEvt) : undefined);
         return {
           id: eventId,
           author: value(event, "sPerson"),
           createdAt: timestamp(value(event, "dt")),
           text: emailOverride ?? value(event, "s"),
+          ...(rawEventType !== undefined && Number.isFinite(rawEventType)
+            ? { eventType: Math.trunc(rawEventType) }
+            : {}),
           ...(verb ? { verb } : {}),
           ...(evtDescription ? { evtDescription } : {}),
           ...(changes ? { changes } : {}),
@@ -1116,6 +1332,27 @@ export class FogBugzApi {
         ? { xtProjectName: asString(fallDetail.sXtProject)! }
         : {}),
       ...(xtFallId !== undefined ? { xtFallId: id(String(xtFallId)) } : {}),
+      ...(fallDetail && asString(fallDetail.sXtFallTitle)
+        ? { xtFallTitle: asString(fallDetail.sXtFallTitle)! }
+        : {}),
+      ...(fallDetail && asString(fallDetail.sXtZielFehler)
+        ? { xtZielFehler: asString(fallDetail.sXtZielFehler)! }
+        : {}),
+      ...(fallDetail && asString(fallDetail.uuidEffectiveXtProject)
+        ? { effectiveXtProjectId: asString(fallDetail.uuidEffectiveXtProject)! }
+        : {}),
+      ...(fallDetail && asString(fallDetail.sEffectiveXtProject)
+        ? { effectiveXtProjectName: asString(fallDetail.sEffectiveXtProject)! }
+        : {}),
+      ...(fallDetail && asBoolean(fallDetail.fShowXtStartButton) !== undefined
+        ? { showXtStartButton: fallDetail.fShowXtStartButton === true }
+        : {}),
+      ...(fallDetail && asBoolean(fallDetail.fCanStartXtTimer) !== undefined
+        ? { canStartXtTimer: fallDetail.fCanStartXtTimer === true }
+        : {}),
+      ...(fallDetail && asString(fallDetail.sXtStartUnavailableReason)
+        ? { xtStartUnavailableReason: asString(fallDetail.sXtStartUnavailableReason)! }
+        : {}),
       ...(parent ? { parent } : {}),
       ...(subcases ? { subcases } : {}),
       ...(related ? { related } : {}),

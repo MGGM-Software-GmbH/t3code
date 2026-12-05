@@ -1,5 +1,8 @@
-import { parseFogBugzCaseUrl } from "@t3tools/client-runtime/issue-links";
-import type { FogBugzCaseEvent, FogBugzCaseNotificationEvent } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  FogBugzCaseEvent,
+  FogBugzCaseNotificationEvent,
+} from "@t3tools/contracts";
 import { decodeHTML } from "entities";
 import { msg, T, Var, useGT, useMessages } from "gt-react";
 import {
@@ -15,11 +18,10 @@ import {
   SmilePlusIcon,
   Undo2Icon,
 } from "lucide-react";
-import { Fragment, useState } from "react";
+import { useRef, useState } from "react";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { formatGermanTimestamp } from "~/timestampFormat";
 import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -30,7 +32,9 @@ import {
 } from "../ui/dialog";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Textarea } from "../ui/textarea";
+import { Switch } from "../ui/switch";
+import { FogBugzMarkdownBody } from "./FogBugzMarkdownBody";
+import { FogBugzMarkdownToolbar } from "./FogBugzMarkdownToolbar";
 
 const FOGBUGZ_REACTIONS = [
   { key: "+1", emoji: "👍", label: msg("Thumbs up") },
@@ -47,76 +51,11 @@ const REACTION_EMOJI_BY_KEY = new Map<string, string>(
   FOGBUGZ_REACTIONS.map((item) => [item.key, item.emoji]),
 );
 
-const URL_TOKEN_PATTERN = /(https?:\/\/[^\s<>()]+[^\s<>().,;:!?"'\]])/gi;
-
-function splitTextIntoLinkTokens(
-  text: string,
-): Array<{ readonly key: string; readonly value: string; readonly isUrl: boolean }> {
-  const tokens: Array<{ readonly key: string; readonly value: string; readonly isUrl: boolean }> =
-    [];
-  let cursor = 0;
-  for (const match of text.matchAll(URL_TOKEN_PATTERN)) {
-    const start = match.index ?? 0;
-    const value = match[0];
-    if (start > cursor) {
-      tokens.push({ key: `t-${cursor}`, value: text.slice(cursor, start), isUrl: false });
-    }
-    tokens.push({ key: `u-${start}-${value}`, value, isUrl: true });
-    cursor = start + value.length;
-  }
-  if (cursor < text.length) {
-    tokens.push({ key: `t-${cursor}`, value: text.slice(cursor), isUrl: false });
-  }
-  return tokens;
-}
-
-function EventBodyText({
-  text,
-  baseUrl,
-  onOpenCase,
-}: {
-  text: string;
-  baseUrl: string;
-  onOpenCase?: ((caseId: number) => void) | undefined;
-}) {
-  const tokens = splitTextIntoLinkTokens(text);
-  return (
-    <p className="rounded-b-sm border-t border-dotted border-fogbugz-event-border bg-fogbugz-event-body px-3 py-2.5 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed">
-      {tokens.map((token) => {
-        if (!token.isUrl) return <Fragment key={token.key}>{token.value}</Fragment>;
-        const parsedFogBugz = onOpenCase ? parseFogBugzCaseUrl(token.value, baseUrl) : null;
-        if (parsedFogBugz && onOpenCase) {
-          return (
-            <button
-              key={token.key}
-              type="button"
-              onClick={() => onOpenCase(parsedFogBugz.caseId)}
-              className="inline cursor-pointer text-fogbugz-link underline underline-offset-2 hover:opacity-80"
-            >
-              {token.value}
-            </button>
-          );
-        }
-        return (
-          <a
-            key={token.key}
-            href={token.value}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-fogbugz-link underline underline-offset-2 hover:opacity-80"
-          >
-            {token.value}
-          </a>
-        );
-      })}
-    </p>
-  );
-}
-
 export function FogBugzCaseEventCard({
   event,
   caseUrl,
   baseUrl,
+  environmentId,
   variant = "normal",
   highlighted = false,
   canWrite,
@@ -137,6 +76,7 @@ export function FogBugzCaseEventCard({
   event: FogBugzCaseEvent;
   caseUrl: string;
   baseUrl: string;
+  environmentId?: EnvironmentId | undefined;
   variant?: "normal" | "pinned";
   highlighted?: boolean;
   canWrite: boolean;
@@ -145,7 +85,7 @@ export function FogBugzCaseEventCard({
   notification?: FogBugzCaseNotificationEvent | undefined;
   disabled: boolean;
   domId?: string | undefined;
-  onOpenCase?: ((caseId: number) => void) | undefined;
+  onOpenCase?: ((caseId: number, eventId?: number) => void) | undefined;
   onJumpToPinned?: (() => void) | undefined;
   onEditEvent: (body: string, ohneMail: boolean) => Promise<boolean>;
   onToggleReaction: (reactionKey: string) => void;
@@ -158,10 +98,12 @@ export function FogBugzCaseEventCard({
   const resolveMessage = useMessages();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(event.text);
+  const [editPreview, setEditPreview] = useState(false);
   const [ohneMail, setOhneMail] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
   const [internalConfirmOpen, setInternalConfirmOpen] = useState(false);
+  const editTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const isPinnedCard = variant === "pinned";
   const cardToneClass = isPinnedCard
@@ -180,13 +122,17 @@ export function FogBugzCaseEventCard({
 
   const startEdit = () => {
     setDraft(event.text);
+    setEditPreview(false);
     setOhneMail(false);
     setEditing(true);
   };
 
   const saveEdit = async () => {
     const ok = await onEditEvent(draft, ohneMail);
-    if (ok) setEditing(false);
+    if (ok) {
+      setEditPreview(false);
+      setEditing(false);
+    }
   };
 
   const isUnreadNotice = notification !== undefined && notification.readAt === null;
@@ -205,34 +151,39 @@ export function FogBugzCaseEventCard({
     >
       <div className="px-3 py-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="min-w-0 flex-1 text-sm leading-5 text-foreground/90">
             {isPinnedCard && (
-              <span className="inline-flex items-center gap-1 rounded-sm bg-fogbugz-link/15 px-1.5 py-0.5 text-2xs font-medium text-fogbugz-link">
-                <PinIcon aria-hidden className="size-3" />
+              <span className="-mt-0.5 mr-1.5 inline-flex items-center gap-1 rounded-sm bg-fogbugz-link/15 px-1.5 py-0.5 align-middle text-2xs leading-none font-medium text-fogbugz-link">
+                <PinIcon aria-hidden className="size-3 shrink-0" />
                 <T>Pinned</T>
               </span>
             )}
             {event.intern && (
-              <span className="inline-flex items-center gap-1 rounded-sm bg-warning/20 px-1.5 py-0.5 text-2xs font-semibold">
-                <LockIcon aria-hidden className="size-3" />
+              <span className="-mt-0.5 mr-1.5 inline-flex items-center gap-1 rounded-sm bg-warning/20 px-1.5 py-0.5 align-middle text-2xs leading-none font-semibold">
+                <LockIcon aria-hidden className="size-3 shrink-0" />
                 <T>Internal</T>
               </span>
             )}
-            <strong className="wrap-anywhere text-sm font-semibold">
+            <strong className="wrap-anywhere font-semibold text-foreground/90">
               {event.evtDescription
                 ? decodeHTML(event.evtDescription)
                 : [event.verb, event.author].filter(Boolean).join(" · ")}
             </strong>
             {event.createdAt && (
-              <time dateTime={event.createdAt} className="text-xs text-foreground/75 tabular-nums">
+              <time
+                dateTime={event.createdAt}
+                className="ml-2 inline-block text-xs text-foreground/75 tabular-nums"
+              >
                 {formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
               </time>
             )}
             {event.ohneMail && (
-              <span className="text-xs text-muted-foreground">({gt("No email")})</span>
+              <span className="ml-1.5 inline-block text-xs text-muted-foreground">
+                ({gt("No email")})
+              </span>
             )}
             {event.revisedAt && (
-              <span className="text-xs text-muted-foreground">
+              <span className="ml-1.5 inline-block text-xs text-muted-foreground">
                 ·{" "}
                 {gt("Edited by {name} · {date}", {
                   name: event.revisedBy ?? gt("Unknown"),
@@ -244,7 +195,7 @@ export function FogBugzCaseEventCard({
               <button
                 type="button"
                 onClick={onJumpToPinned}
-                className="inline-flex cursor-pointer items-center gap-1 text-xs text-fogbugz-link hover:underline"
+                className="ml-2 inline-flex cursor-pointer items-center gap-1 align-baseline text-xs text-fogbugz-link hover:underline"
               >
                 <PinIcon aria-hidden className="size-3" />
                 <T>Pinned above</T>
@@ -462,24 +413,70 @@ export function FogBugzCaseEventCard({
       </div>
 
       {editing ? (
-        <div className="space-y-2 rounded-b-sm border-t border-dotted border-fogbugz-event-border bg-fogbugz-event-body px-3 py-2.5">
-          <Textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            rows={5}
-            disabled={disabled}
-            aria-label={gt("Edit entry text")}
-          />
+        <div
+          className="space-y-2 rounded-b-sm border-t border-dotted border-fogbugz-event-border bg-fogbugz-event-body px-3 py-2.5"
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
+              e.preventDefault();
+              if (!e.repeat && !disabled) void saveEdit();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              setEditPreview(false);
+              setEditing(false);
+            }
+          }}
+        >
+          <div className="overflow-hidden rounded-md border border-input bg-background">
+            <FogBugzMarkdownToolbar
+              value={draft}
+              onChange={setDraft}
+              textareaRef={editTextareaRef}
+              preview={editPreview}
+              onTogglePreview={() => setEditPreview((current) => !current)}
+              disabled={disabled}
+            />
+            {editPreview ? (
+              <div className="min-h-28 max-h-72 overflow-y-auto px-3 py-2 text-sm">
+                {draft.trim() ? (
+                  <FogBugzMarkdownBody
+                    text={draft}
+                    baseUrl={baseUrl}
+                    environmentId={environmentId}
+                  />
+                ) : (
+                  <p className="text-muted-foreground">
+                    <T>Nothing to preview.</T>
+                  </p>
+                )}
+              </div>
+            ) : (
+              <textarea
+                ref={editTextareaRef}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                rows={5}
+                maxLength={65_536}
+                disabled={disabled}
+                aria-label={gt("Edit entry text")}
+                className="min-h-28 w-full resize-y bg-transparent px-3 py-2 text-sm text-foreground outline-none wrap-anywhere disabled:opacity-64"
+              />
+            )}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               {mggmView && (
                 <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-                  <Checkbox
+                  <Switch
+                    size="sm"
                     checked={ohneMail}
-                    onCheckedChange={(checked) => setOhneMail(checked === true)}
+                    onCheckedChange={setOhneMail}
                     disabled={disabled}
+                    aria-label={gt("No email")}
                   />
-                  <T>No email</T>
+                  <span>
+                    <T>No email</T>
+                  </span>
                 </label>
               )}
             </div>
@@ -488,7 +485,10 @@ export function FogBugzCaseEventCard({
                 size="xs"
                 variant="ghost"
                 disabled={disabled}
-                onClick={() => setEditing(false)}
+                onClick={() => {
+                  setEditPreview(false);
+                  setEditing(false);
+                }}
               >
                 <T>Cancel</T>
               </Button>
@@ -499,7 +499,16 @@ export function FogBugzCaseEventCard({
           </div>
         </div>
       ) : (
-        event.text && <EventBodyText text={event.text} baseUrl={baseUrl} onOpenCase={onOpenCase} />
+        event.text && (
+          <div className="rounded-b-sm border-t border-dotted border-fogbugz-event-border bg-fogbugz-event-body px-3 py-2.5 text-sm leading-relaxed">
+            <FogBugzMarkdownBody
+              text={event.text}
+              baseUrl={baseUrl}
+              environmentId={environmentId}
+              onOpenCase={onOpenCase}
+            />
+          </div>
+        )
       )}
 
       {event.attachments && event.attachments.length > 0 && (

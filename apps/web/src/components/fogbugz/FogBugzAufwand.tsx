@@ -35,7 +35,7 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
     },
   ];
   return (
-    <div className="mt-3 max-w-xl space-y-1 text-xs tabular-nums">
+    <div className="mt-3 grid max-w-3xl grid-cols-1 items-start gap-2 text-xs tabular-nums @md:grid-cols-2">
       {zeilen.map(({ titel, buchung, soll, ist, monat, rest }, index) => {
         const prozent = (wert: number, basis: number) =>
           zahl.format(basis > 0 ? Math.round((wert * 100) / basis) : 0) + "%";
@@ -80,15 +80,18 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
           </dl>
         );
         return (
-          <details key={titel} className="group">
+          <details
+            key={titel}
+            className="group rounded-sm border border-border/75 bg-card/35 px-2.5 py-1.5"
+          >
             <SharedTooltipTrigger
               side="bottom"
               label={details}
               render={
-                <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1 rounded-sm py-1 focus-visible:outline-2" />
+                <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1.5 rounded-sm focus-visible:outline-2" />
               }
             >
-              <span className="font-medium">{titel}</span>
+              <span className="truncate font-medium text-foreground/80">{titel}</span>
               <span
                 className={
                   soll > 0 && ist > soll * 1.15 ? "text-destructive" : "text-muted-foreground"
@@ -96,22 +99,31 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
               >
                 {stunden(ist)} / {stunden(soll)}
               </span>
-              <ChevronDownIcon className="size-3 text-muted-foreground group-open:rotate-180" />
-              <span aria-hidden="true" className="relative col-span-3 flex h-2 rounded-sm bg-muted">
-                <span className="bg-info/55" style={{ width: anteil(ist - monat) + "%" }} />
+              <ChevronDownIcon
+                aria-hidden
+                className="size-3 text-muted-foreground transition-transform group-open:rotate-180"
+              />
+              <span
+                aria-hidden="true"
+                className="relative col-span-3 flex h-1.5 overflow-hidden rounded-full bg-muted"
+              >
+                <span
+                  className="rounded-l-full bg-info/55"
+                  style={{ width: anteil(ist - monat) + "%" }}
+                />
                 <span
                   className="bg-info"
                   style={{ width: anteil(ist) - anteil(ist - monat) + "%" }}
                 />
                 {soll > 0 && (
                   <span
-                    className="absolute inset-y-0 border-r-2 border-foreground"
+                    className="absolute inset-y-0 border-r-2 border-foreground/75"
                     style={{ right: 100 - anteil(soll) + "%" }}
                   />
                 )}
               </span>
             </SharedTooltipTrigger>
-            <div className="rounded-sm border px-3 py-2">{details}</div>
+            <div className="mt-2 border-t border-border/60 pt-2">{details}</div>
           </details>
         );
       })}

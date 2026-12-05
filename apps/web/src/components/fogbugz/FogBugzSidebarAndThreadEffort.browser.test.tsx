@@ -1,0 +1,332 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { createMemoryHistory } from "@tanstack/react-router";
+import {
+  FogBugzError,
+  ProjectId,
+  WS_METHODS,
+  type FogBugzActiveXtTimer,
+  type FogBugzStopXtTimerInput,
+  type FogBugzThreadLink,
+} from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import "~/index.css";
+import { AppRoot } from "~/AppRoot";
+// Compile the lazy chat view before the integrated journeys enter their test timeout.
+import "~/components/ChatView";
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { fogbugzEnvironment } from "~/state/fogbugz";
+import { FogBugzThreadContext } from "./FogBugzThreadContext";
+import {
+  ENVIRONMENT_ID,
+  installFakeEnvironment,
+  threadWithHistory,
+  type FakeDriver,
+} from "../../../test/fakeEnvironment";
+import { render } from "../../../test/render";
+
+vi.mock(
+  "../../../../../packages/client-runtime/src/connection/driver.ts",
+  async (importOriginal) => {
+    const [actual, { fakeDriver }, Layer] = await Promise.all([
+      importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+      import("../../../test/fakeEnvironment"),
+      import("effect/Layer"),
+    ]);
+    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+  },
+);
+vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
+  ...(await original()),
+  trackRpcRequestSent: () => {},
+}));
+
+function withClientSettingsScope() {
+  const scope = new DisposableStack();
+  scope.adopt(getClientSettings(), __setClientSettingsForTests);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    panelAnimationDurationMs: 0,
+  });
+  return scope;
+}
+
+it("renders the running XpertTimer indicator in the sidebar header, opens its case beside the active thread, and stops with account binding", async () => {
+  const baseUrl = "https://fogbugz.example/FogBugz/";
+  const connectionId = "sidebar-xt-active";
+  let timerState: FogBugzActiveXtTimer = {
+    active: true,
+    serverNow: "2026-12-05T20:00:00Z",
+    uuidXtTime: "{TIME-54795}",
+    uuidXtProject: "{XT-1}",
+    clientName: "MGGM",
+    projectPath: "OPS > Core",
+    projectLabel: "MGGM > OPS > Core",
+    secondsActive: 3725,
+    minutesToday: 135,
+    syncConfirmed: true,
+    paused: false,
+    activeTimers: 1,
+    caseId: 54795,
+    caseTitle: "Demo-Fall Sidebar Timer",
+  };
+  const stopPayloads: Array<typeof FogBugzStopXtTimerInput.Type> = [];
+
+  const thread = threadWithHistory("sidebar-xt-thread", 1);
+  const environment = installFakeEnvironment([thread], {
+    fogbugzIssues: true,
+    [WS_METHODS.fogbugzStatus]: () =>
+      Effect.succeed({
+        connection: {
+          id: connectionId,
+          baseUrl,
+          username: "dev@example.test",
+          personId: 7,
+          personName: "Alex Developer",
+          authenticated: true,
+        },
+        projects: [
+          {
+            projectId: ProjectId.make("project-render"),
+            fogbugzProjectId: 12,
+            fogbugzProjectGroupId: null,
+          },
+        ],
+      }),
+    [WS_METHODS.fogbugzActiveXtTimer]: () => Effect.succeed(timerState),
+    [WS_METHODS.fogbugzStopXtTimer]: (input: typeof FogBugzStopXtTimerInput.Type) => {
+      stopPayloads.push(input);
+      timerState = { active: false, serverNow: "2026-12-05T20:05:00Z" };
+      return Effect.void;
+    },
+  });
+  appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId: ENVIRONMENT_ID, input: {} }));
+  appAtomRegistry.refresh(
+    fogbugzEnvironment.activeXtTimer({ environmentId: ENVIRONMENT_ID, input: {} }),
+  );
+
+  using _settings = withClientSettingsScope();
+  await page.viewport(1440, 900);
+  using _env = environment;
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  // AppRoot already wraps RouterProvider with the configured memory history.
+  await using screen = await render(<AppRoot router={router} />, { router: false });
+
+  const timerPill = screen.getByTestId("sidebar-fogbugz-xt-timer");
+  await expect.element(timerPill).toBeVisible();
+  expect(timerPill.element().textContent).toMatch(/1:02:0[5-9]/);
+  expect(timerPill.element().textContent).toContain("#54795");
+
+  // Open details popover to inspect full FogBugz timer details.
+  await userEvent.click(timerPill.getByRole("button", { name: /XpertTimer details/ }));
+  await expect.element(page.getByText("MGGM > OPS > Core")).toBeVisible();
+  await expect.element(page.getByText("Demo-Fall Sidebar Timer")).toBeVisible();
+  await expect.element(page.getByText("Synced")).toBeVisible();
+  await expect.element(page.getByText(/Σ 2:15/)).toBeVisible();
+
+  // Clicking the case link opens the native FogBugz tab beside the active thread without leaving the route.
+  await userEvent.click(page.getByRole("button", { name: /#54795/ }));
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const threadKey = scopedThreadKey({ environmentId: ENVIRONMENT_ID, threadId: thread.id });
+  expect(useRightPanelStore.getState().byThreadKey[threadKey]?.isOpen).toBe(true);
+
+  // Stop directly from the header stop button and verify account-bound payload.
+  await userEvent.click(timerPill.getByRole("button", { name: "Stop XpertTimer" }));
+  await vi.waitFor(() =>
+    expect(stopPayloads).toEqual([
+      {
+        connectionId,
+        baseUrl,
+        personId: 7,
+        uuidXtTime: "{TIME-54795}",
+      },
+    ]),
+  );
+  await expect.element(timerPill).not.toBeInTheDocument();
+});
+
+it("handles paused, conflict, pending sync, locked stop reason, and stop errors in the sidebar XT indicator", async () => {
+  const baseUrl = "https://fogbugz.example/FogBugz/";
+  let mode: "pausedLocked" | "conflictError" | "inactive" = "pausedLocked";
+  const thread = threadWithHistory("sidebar-xt-states", 1);
+  const environment = installFakeEnvironment([thread], {
+    fogbugzIssues: true,
+    [WS_METHODS.fogbugzStatus]: () =>
+      Effect.succeed({
+        connection: {
+          id: "sidebar-xt-states",
+          baseUrl,
+          username: "dev@example.test",
+          personId: 7,
+          personName: "Alex Developer",
+          authenticated: true,
+        },
+        projects: [],
+      }),
+    [WS_METHODS.fogbugzActiveXtTimer]: () => {
+      if (mode === "inactive") {
+        return Effect.succeed({ active: false, serverNow: "2026-12-05T20:10:00Z" });
+      }
+      if (mode === "pausedLocked") {
+        return Effect.succeed({
+          active: true,
+          serverNow: "2026-12-05T20:00:00Z",
+          uuidXtTime: "{TIME-PAUSED}",
+          projectLabel: "Client > Project",
+          secondsActive: 120,
+          syncConfirmed: false,
+          paused: true,
+          activeTimers: 1,
+          stopUnavailableReason: "Stop disabled until desktop sync completes.",
+        });
+      }
+      return Effect.succeed({
+        active: true,
+        serverNow: "2026-12-05T20:05:00Z",
+        uuidXtTime: "{TIME-CONFLICT}",
+        projectLabel: "Client > Conflict",
+        secondsActive: 90,
+        minutesToday: 45,
+        syncConfirmed: false,
+        paused: false,
+        activeTimers: 2,
+      });
+    },
+    [WS_METHODS.fogbugzStopXtTimer]: () => Effect.fail(new FogBugzError({ code: "case_action" })),
+  });
+  appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId: ENVIRONMENT_ID, input: {} }));
+  appAtomRegistry.refresh(
+    fogbugzEnvironment.activeXtTimer({ environmentId: ENVIRONMENT_ID, input: {} }),
+  );
+
+  using _settings = withClientSettingsScope();
+  await page.viewport(1440, 900);
+  using _env = environment;
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  // AppRoot already wraps RouterProvider with the configured memory history.
+  await using screen = await render(<AppRoot router={router} />, { router: false });
+
+  const timerPill = screen.getByTestId("sidebar-fogbugz-xt-timer");
+  await expect.element(timerPill).toBeVisible();
+  expect(timerPill.element().textContent).toContain("0:02:00");
+  expect(timerPill.element().querySelector('button[aria-label="Stop XpertTimer"]')).toBeNull();
+  await expect
+    .element(timerPill.getByRole("img", { name: "Stop disabled until desktop sync completes." }))
+    .toBeVisible();
+
+  await userEvent.click(timerPill.getByRole("button", { name: /XpertTimer details/ }));
+  await expect.element(page.getByText("XT paused")).toBeVisible();
+  await expect.element(page.getByText("Sync pending")).toBeVisible();
+  await expect.element(page.getByText("Stop disabled until desktop sync completes.")).toBeVisible();
+  expect(page.elementLocator(document.body).element().textContent).not.toContain("Today: Σ");
+
+  // Switch to conflict timer and verify stop failure shows toast and refreshes.
+  mode = "conflictError";
+  appAtomRegistry.refresh(
+    fogbugzEnvironment.activeXtTimer({ environmentId: ENVIRONMENT_ID, input: {} }),
+  );
+  await expect.element(page.getByText("XT conflict: 2 running")).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Stop", exact: true }));
+  await expect.element(page.getByText("Could not stop XpertTimer")).toBeVisible();
+
+  // Switch to inactive and confirm pill hides.
+  mode = "inactive";
+  appAtomRegistry.refresh(
+    fogbugzEnvironment.activeXtTimer({ environmentId: ENVIRONMENT_ID, input: {} }),
+  );
+  await expect.element(timerPill).not.toBeInTheDocument();
+});
+
+it("renders compact Context-style FogBugz effort bars inside 280px Thread Details including small values, decimals, warning/error tones, and tooltips", async () => {
+  const thread = threadWithHistory("thread-effort-bars", 1);
+  const baseUrl = "https://fogbugz.example/FogBugz/";
+  const receivedIncludeAufwand: Array<boolean | undefined> = [];
+  const linked: typeof FogBugzThreadLink.Type = {
+    threadId: thread.id,
+    projectId: ProjectId.make("project-render"),
+    caseId: 54795,
+    title: "Billing breakdown case",
+    url: `${baseUrl}default.asp?54795`,
+    aufwand: {
+      hrsBillableEst: 10.5,
+      hrsCurrEst: 12.25,
+      hrsXtTotal: 15.75,
+      hrsXtBillable: 11.25,
+      hrsXtCurrentMonthTotal: 4.5,
+      hrsXtCurrentMonthBillable: 3.25,
+      sAbrechnungsregeln: "Billable monthly",
+    },
+  };
+
+  const environment = installFakeEnvironment([thread], {
+    fogbugzIssues: true,
+    [WS_METHODS.fogbugzStatus]: () =>
+      Effect.succeed({
+        connection: {
+          id: "thread-effort-bars",
+          baseUrl,
+          username: "dev@example.test",
+          personId: 7,
+          personName: "Alex Developer",
+          authenticated: true,
+        },
+        projects: [],
+      }),
+    [WS_METHODS.fogbugzThread]: (input: { threadId: string; includeAufwand?: boolean }) => {
+      receivedIncludeAufwand.push(input.includeAufwand);
+      return Effect.succeed(input.includeAufwand ? linked : { ...linked, aufwand: undefined });
+    },
+  });
+  appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId: ENVIRONMENT_ID, input: {} }));
+  appAtomRegistry.refresh(
+    fogbugzEnvironment.thread({
+      environmentId: ENVIRONMENT_ID,
+      input: { threadId: thread.id, includeAufwand: true },
+    }),
+  );
+  using _env = environment;
+  await using screen = await render(
+    <div style={{ width: "280px" }} className="p-2">
+      <FogBugzThreadContext
+        threadRef={{ environmentId: ENVIRONMENT_ID, threadId: thread.id }}
+        display="details"
+      />
+    </div>,
+  );
+
+  const effortBlock = screen.getByTestId("thread-details-fogbugz-effort");
+  await expect.element(effortBlock).toBeVisible();
+  expect(receivedIncludeAufwand).toContain(true);
+  expect(effortBlock.element().textContent).toContain("Customer approval");
+  expect(effortBlock.element().textContent).toContain("11.25 h / 10.5 h");
+  expect(effortBlock.element().textContent).toContain("Total estimate");
+  expect(effortBlock.element().textContent).toContain("15.75 h / 12.25 h");
+
+  // Neither row overflows the 280px thread details container horizontally.
+  expect(effortBlock.element().scrollWidth).toBeLessThanOrEqual(
+    effortBlock.element().clientWidth + 1,
+  );
+
+  // Warning tone on row 1 (11.25 > 10.5 <= 12.075) and error tone on row 2 (15.75 > 12.25 * 1.15).
+  expect(effortBlock.element().querySelector(".bg-warning")).not.toBeNull();
+  expect(effortBlock.element().querySelector(".bg-error")).not.toBeNull();
+
+  await userEvent.hover(screen.getByText("Customer approval"));
+  await expect.element(page.getByText("Billable monthly")).toBeVisible();
+
+  await userEvent.hover(screen.getByText("Total estimate"));
+  await expect.element(page.getByText("Over target")).toBeVisible();
+});

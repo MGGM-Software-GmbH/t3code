@@ -35,6 +35,22 @@ export function createFogBugzEnvironmentAtoms<R, E>(
       tag: WS_METHODS.fogbugzUpdateCase,
       onSuccess,
     }),
+    activeXtTimer: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "fogbugz:active-xt-timer",
+      tag: WS_METHODS.fogbugzActiveXtTimer,
+      refreshTrigger,
+      refreshIntervalMs: 30_000,
+    }),
+    startXtTimer: createEnvironmentRpcCommand(runtime, {
+      label: "fogbugz:start-xt-timer",
+      tag: WS_METHODS.fogbugzStartXtTimer,
+      onSuccess,
+    }),
+    stopXtTimer: createEnvironmentRpcCommand(runtime, {
+      label: "fogbugz:stop-xt-timer",
+      tag: WS_METHODS.fogbugzStopXtTimer,
+      onSuccess,
+    }),
     manageCaseGit: createEnvironmentRpcCommand(runtime, {
       label: "fogbugz:manage-case-git",
       tag: WS_METHODS.fogbugzManageCaseGit,

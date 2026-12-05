@@ -41,7 +41,7 @@ export function IssueCommentComposer({
   );
 }
 
-export function IssueCommentForm({
+function IssueCommentForm({
   environmentId,
   projectId,
   ownerKey,

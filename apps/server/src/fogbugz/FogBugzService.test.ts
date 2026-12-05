@@ -1328,4 +1328,548 @@ describe("FogBugz integration persistence and access", () => {
       );
     },
   );
+
+  it.effect(
+    "submits staged changes atomically with attachments, handles XT timer RPCs, and enriches thread links with aufwand",
+    () => {
+      const test = fixture();
+      const recorded: Array<{
+        cmd: string | null;
+        isFormData: boolean;
+        fields: Record<string, string>;
+      }> = [];
+      test.fetch.mockImplementation(async (_url, init) => {
+        const fields: Record<string, string> = {};
+        let isFormData = false;
+        if (init?.body instanceof FormData) {
+          isFormData = true;
+          for (const [key, val] of init.body.entries()) {
+            if (typeof val === "string") fields[key] = val;
+            else fields[key] = val.name;
+          }
+        } else {
+          for (const [key, val] of new URLSearchParams(String(init?.body)).entries()) {
+            fields[key] = val;
+          }
+        }
+        const cmd = fields.cmd ?? null;
+        recorded.push({ cmd, isFormData, fields });
+        if (cmd === "logon")
+          return new Response("<response><token>private-token</token></response>");
+        if (cmd === "viewPerson")
+          return new Response(
+            "<response><person><ixPerson>7</ixPerson><sFullName>Test Person</sFullName></person></response>",
+          );
+        if (cmd === "listProjects")
+          return new Response(
+            "<response><projects><project><ixProject>12</ixProject><sProject>Project 12</sProject></project></projects><projectGroups/></response>",
+          );
+        if (cmd === "listCategories")
+          return new Response(
+            "<response><categories><category><ixCategory>1</ixCategory><nIconType>1</nIconType></category></categories></response>",
+          );
+        if (cmd === "listStatuses")
+          return new Response(
+            "<response><statuses><status><ixStatus>1</ixStatus><sStatus>1 ToDo</sStatus><ixCategory>1</ixCategory><fDeleted>false</fDeleted><fResolved>false</fResolved><iOrder>1</iOrder></status><status><ixStatus>9</ixStatus><sStatus>Resolved</sStatus><ixCategory>1</ixCategory><fDeleted>false</fDeleted><fResolved>true</fResolved><iOrder>2</iOrder></status></statuses></response>",
+          );
+        if (cmd === "listEligiblePeople")
+          return new Response(
+            "<response><fCanEditInternalFields>true</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Person 7</sFullName></person><person><ixPerson>8</ixPerson><sFullName>Person 8</sFullName></person></people></response>",
+          );
+        if (cmd === "search" && fields.cols === "ixBug,fallaufwand")
+          return new Response(
+            "<response><cases><case><ixBug>42</ixBug><fallaufwand><hrsBillableEst>8</hrsBillableEst><hrsCurrEst>10</hrsCurrEst><hrsXtTotal>4</hrsXtTotal><hrsXtBillable>3</hrsXtBillable><hrsXtCurrentMonthTotal>1</hrsXtCurrentMonthTotal><hrsXtCurrentMonthBillable>1</hrsXtCurrentMonthBillable></fallaufwand></case></cases></response>",
+          );
+        if (cmd === "search")
+          return new Response(
+            `<response><cases><case ixBug="42" operations="edit,assign,resolve,close"><ixBug>42</ixBug><ixBugEventLatest>501</ixBugEventLatest><ixStatus>1</ixStatus><sTitle>Case 42</sTitle><ixProject>12</ixProject><ixArea>1</ixArea><sProject>Project 12</sProject><sStatus>1 ToDo</sStatus><fOpen>true</fOpen><ixPersonAssignedTo>7</ixPersonAssignedTo><sPersonAssignedTo>Person 7</sPersonAssignedTo><ixPriority>2</ixPriority><sPriority>Normal</sPriority><ixCategory>1</ixCategory><sCategory>Bug</sCategory><dtOpened>2025-12-01T00:00:00Z</dtOpened><dtCaseNotified></dtCaseNotified><dtLastUpdated>2026-01-01T00:00:00Z</dtLastUpdated></case></cases></response>`,
+          );
+        if (cmd === "assign" || cmd === "edit")
+          return new Response(
+            `<response><case><ixBug>42</ixBug><ixBugEventLatest>502</ixBugEventLatest><ixStatus>${fields.ixStatus ?? "1"}</ixStatus><ixPersonAssignedTo>${fields.ixPersonAssignedTo ?? "7"}</ixPersonAssignedTo><fOpen>true</fOpen></case></response>`,
+          );
+        if (cmd === "getActiveXtTimer")
+          return new Response(
+            `<response><activeXtTimer><![CDATA[${JSON.stringify({
+              active: true,
+              serverNow: "2026-12-05T20:00:00Z",
+              uuidXtTime: "{TIME-42}",
+              caseId: 42,
+              caseTitle: "Case 42",
+              secondsActive: 45,
+              minutesToday: 60,
+            })}]]></activeXtTimer></response>`,
+          );
+        if (cmd === "startXtTimer")
+          return new Response("<response><xtMutation>{}</xtMutation></response>");
+        if (cmd === "stopActiveXtTimer")
+          return new Response(
+            '<response><stoppedXtTimer stoppedCount="1" discardedShort="1" /></response>',
+          );
+        return new Response("<response/>");
+      });
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+        yield* seed;
+        const service = yield* FogBugzService;
+
+        // Disconnected activeXtTimer returns inactive instead of failing.
+        expect((yield* service.activeXtTimer()).active).toBe(false);
+
+        const connection = yield* service.connect(credentials);
+        yield* service.linkProject({ projectId, fogbugzProjectId: 12 });
+        yield* service.linkThread({ threadId, caseId: 42 });
+
+        // thread() without includeAufwand performs zero remote HTTP calls.
+        const countBeforeLocalThread = recorded.length;
+        const localLinked = yield* service.thread(threadId);
+        expect(localLinked?.caseId).toBe(42);
+        expect(localLinked?.aufwand).toBeUndefined();
+        expect(recorded.length).toBe(countBeforeLocalThread);
+
+        // thread(..., { includeAufwand: true }) fetches fallaufwand.
+        const linked = yield* service.thread(threadId, { includeAufwand: true });
+        expect(linked?.aufwand).toMatchObject({ hrsBillableEst: 8, hrsXtBillable: 3 });
+
+        const target = {
+          caseId: 42,
+          connectionId: connection.id,
+          baseUrl: connection.baseUrl,
+          personId: connection.personId,
+        };
+
+        // Invalid combinations are rejected before hitting FogBugz.
+        const emptyResult = yield* service
+          .updateCase({ ...target, latestEventId: 501, change: { kind: "submitChanges" } })
+          .pipe(Effect.flip);
+        expect(emptyResult.code).toBe("case_action");
+
+        const resolveInternalResult = yield* service
+          .updateCase({
+            ...target,
+            latestEventId: 501,
+            change: { kind: "submitChanges", statusId: 9, intern: true },
+          })
+          .pipe(Effect.flip);
+        expect(resolveInternalResult.code).toBe("case_action");
+
+        const xtConflictResult = yield* service
+          .updateCase({
+            ...target,
+            latestEventId: 501,
+            change: { kind: "submitChanges", xtFallId: 77, xtProjectUuid: "{XT-1}" },
+          })
+          .pipe(Effect.flip);
+        expect(xtConflictResult.code).toBe("case_action");
+
+        // Atomic multi-field + comment + attachment submission.
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: {
+            kind: "submitChanges",
+            title: "Updated title",
+            priorityId: 1,
+            personId: 8,
+            xtFallId: 77,
+            body: "Batch comment",
+            intern: true,
+            ohneMail: true,
+            attachments: [
+              {
+                name: "report.txt",
+                mimeType: "text/plain",
+                contentBase64: Buffer.from("content", "utf8").toString("base64"),
+              },
+            ],
+          },
+        });
+        const submitCall = recorded.find((entry) => entry.cmd === "assign");
+        expect(submitCall?.isFormData).toBe(true);
+        expect(submitCall?.fields).toMatchObject({
+          sTitle: "Updated title",
+          ixPriority: "1",
+          ixPersonAssignedTo: "8",
+          ixXtFall: "77",
+          sEvent: "Batch comment",
+          fInternalEvent: "1",
+          fSuppressNotificationEmails: "1",
+          nFileCount: "1",
+          File1: "report.txt",
+        });
+
+        // XT timer query, start, and stop RPCs.
+        const active = yield* service.activeXtTimer();
+        expect(active).toMatchObject({ active: true, uuidXtTime: "{TIME-42}", caseId: 42 });
+        yield* service.startXtTimer({ ...target, requestId: "req-42" });
+        // startXtTimer generates a UUID when requestId is omitted.
+        yield* service.startXtTimer(target);
+        expect(recorded.at(-1)?.fields.requestId).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+        );
+        // startXtTimer and stopXtTimer reject mismatched account bindings.
+        const startConflict = yield* service
+          .startXtTimer({ ...target, connectionId: "other-connection" })
+          .pipe(Effect.flip);
+        expect(startConflict.code).toBe("case_conflict");
+        const stopConflict = yield* service
+          .stopXtTimer({
+            connectionId: "other-connection",
+            baseUrl: connection.baseUrl,
+            personId: connection.personId,
+            uuidXtTime: "{TIME-42}",
+          })
+          .pipe(Effect.flip);
+        expect(stopConflict.code).toBe("case_conflict");
+
+        yield* service.stopXtTimer({
+          connectionId: connection.id,
+          baseUrl: connection.baseUrl,
+          personId: connection.personId,
+          uuidXtTime: "{TIME-42}",
+        });
+        expect(recorded.at(-1)?.cmd).toBe("stopActiveXtTimer");
+      }).pipe(
+        Effect.provide(
+          test.service.pipe(
+            Layer.provideMerge(test.dependencies),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "enforces submitChanges guards for category+status, resolved cases, close/reopen, closed cases, attachments, and thread aufwand auth errors",
+    () => {
+      const test = fixture();
+      let caseState: "open" | "resolved" | "closed" = "open";
+      let aufwandMode: "ok" | "http503" | "authError" = "ok";
+      let timerAuthError = false;
+      const recorded: Array<{
+        cmd: string | null;
+        isFormData: boolean;
+        fields: Record<string, string>;
+      }> = [];
+      test.fetch.mockImplementation(async (_url, init) => {
+        const fields: Record<string, string> = {};
+        let isFormData = false;
+        if (init?.body instanceof FormData) {
+          isFormData = true;
+          for (const [key, val] of init.body.entries()) {
+            fields[key] = typeof val === "string" ? val : val.name;
+          }
+        } else {
+          for (const [key, val] of new URLSearchParams(String(init?.body)).entries()) {
+            fields[key] = val;
+          }
+        }
+        const cmd = fields.cmd ?? null;
+        recorded.push({ cmd, isFormData, fields });
+        if (cmd === "logon")
+          return new Response("<response><token>private-token</token></response>");
+        if (cmd === "viewPerson")
+          return new Response(
+            "<response><person><ixPerson>7</ixPerson><sFullName>Test Person</sFullName></person></response>",
+          );
+        if (cmd === "listProjects")
+          return new Response(
+            "<response><projects><project><ixProject>12</ixProject><sProject>Project 12</sProject></project></projects><projectGroups/></response>",
+          );
+        if (cmd === "listCategories")
+          return new Response(
+            "<response><categories><category><ixCategory>1</ixCategory><nIconType>1</nIconType></category><category><ixCategory>2</ixCategory><nIconType>2</nIconType></category></categories></response>",
+          );
+        if (cmd === "listStatuses") {
+          if (fields.ixCategory === "2") {
+            return new Response(
+              `<response><statuses>
+                <status><ixStatus>20</ixStatus><sStatus>Feature Open</sStatus><ixCategory>2</ixCategory><fDeleted>false</fDeleted><fResolved>false</fResolved><iOrder>1</iOrder></status>
+                <status><ixStatus>21</ixStatus><sStatus>Feature Done</sStatus><ixCategory>2</ixCategory><fDeleted>false</fDeleted><fResolved>true</fResolved><iOrder>2</iOrder></status>
+              </statuses></response>`,
+            );
+          }
+          return new Response(
+            `<response><statuses>
+              <status><ixStatus>1</ixStatus><sStatus>Active</sStatus><ixCategory>1</ixCategory><fDeleted>false</fDeleted><fResolved>false</fResolved><iOrder>1</iOrder></status>
+              <status><ixStatus>9</ixStatus><sStatus>Resolved (Fixed)</sStatus><ixCategory>1</ixCategory><fDeleted>false</fDeleted><fResolved>true</fResolved><iOrder>2</iOrder></status>
+              <status><ixStatus>10</ixStatus><sStatus>Resolved (Wont Fix)</sStatus><ixCategory>1</ixCategory><fDeleted>false</fDeleted><fResolved>true</fResolved><iOrder>3</iOrder></status>
+            </statuses></response>`,
+          );
+        }
+        if (cmd === "listEligiblePeople")
+          return new Response(
+            "<response><fCanEditInternalFields>true</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Person 7</sFullName></person><person><ixPerson>8</ixPerson><sFullName>Person 8</sFullName></person></people></response>",
+          );
+        if (cmd === "search" && fields.cols === "ixBug,fallaufwand") {
+          if (aufwandMode === "http503") return new Response("Unavailable", { status: 503 });
+          if (aufwandMode === "authError")
+            return new Response('<response><error code="3">Not logged on</error></response>');
+          return new Response(
+            "<response><cases><case><ixBug>42</ixBug><fallaufwand><hrsBillableEst>8</hrsBillableEst><hrsCurrEst>10</hrsCurrEst><hrsXtTotal>4</hrsXtTotal><hrsXtBillable>3</hrsXtBillable><hrsXtCurrentMonthTotal>1</hrsXtCurrentMonthTotal><hrsXtCurrentMonthBillable>1</hrsXtCurrentMonthBillable></fallaufwand></case></cases></response>",
+          );
+        }
+        if (cmd === "search") {
+          const ops =
+            caseState === "open"
+              ? "edit,assign,resolve,close"
+              : caseState === "resolved"
+                ? "edit,assign,reactivate,close"
+                : "edit,reopen";
+          const fOpen = caseState === "closed" ? "false" : "true";
+          const ixStatus = caseState === "resolved" ? "9" : "1";
+          return new Response(
+            `<response><cases><case ixBug="42" operations="${ops}"><ixBug>42</ixBug><ixBugEventLatest>501</ixBugEventLatest><ixStatus>${ixStatus}</ixStatus><sTitle>Case 42</sTitle><ixProject>12</ixProject><ixArea>1</ixArea><sProject>Project 12</sProject><sStatus>Status</sStatus><fOpen>${fOpen}</fOpen><ixPersonAssignedTo>7</ixPersonAssignedTo><sPersonAssignedTo>Person 7</sPersonAssignedTo><ixPriority>2</ixPriority><sPriority>Normal</sPriority><ixCategory>1</ixCategory><sCategory>Bug</sCategory><dtOpened>2025-12-01T00:00:00Z</dtOpened><dtCaseNotified></dtCaseNotified><dtLastUpdated>2026-01-01T00:00:00Z</dtLastUpdated></case></cases></response>`,
+          );
+        }
+        if (
+          cmd === "edit" ||
+          cmd === "assign" ||
+          cmd === "resolve" ||
+          cmd === "reactivate" ||
+          cmd === "close" ||
+          cmd === "reopen"
+        ) {
+          const fOpen = cmd === "close" ? "false" : "true";
+          return new Response(
+            `<response><case><ixBug>42</ixBug><ixBugEventLatest>502</ixBugEventLatest><ixStatus>${fields.ixStatus ?? (caseState === "resolved" ? "9" : "1")}</ixStatus><ixPersonAssignedTo>${fields.ixPersonAssignedTo ?? "7"}</ixPersonAssignedTo><fOpen>${fOpen}</fOpen></case></response>`,
+          );
+        }
+        if (cmd === "getActiveXtTimer") {
+          if (timerAuthError) {
+            return new Response('<response><error code="3">Not logged on</error></response>');
+          }
+          return new Response(
+            `<response><activeXtTimer><![CDATA[{"active":false,"serverNow":"2026-12-05T20:00:00Z"}]]></activeXtTimer></response>`,
+          );
+        }
+        return new Response("<response/>");
+      });
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+        yield* seed;
+        const service = yield* FogBugzService;
+        const connection = yield* service.connect(credentials);
+        yield* service.linkProject({ projectId, fogbugzProjectId: 12 });
+        yield* service.linkThread({ threadId, caseId: 42 });
+        const target = {
+          caseId: 42,
+          connectionId: connection.id,
+          baseUrl: connection.baseUrl,
+          personId: connection.personId,
+        };
+        const validFile = {
+          name: "log.txt",
+          mimeType: "text/plain",
+          contentBase64: Buffer.from("ok", "utf8").toString("base64"),
+        };
+
+        // Invalid Base64 is rejected BEFORE any remote call.
+        const countBeforeBadFile = recorded.length;
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: {
+                kind: "submitChanges",
+                attachments: [{ name: "bad.txt", mimeType: "text/plain", contentBase64: "YQ=" }],
+              },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+        expect(recorded.length).toBe(countBeforeBadFile);
+
+        // Attachments-only submit succeeds; whitespace body with flags only is rejected.
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: { kind: "submitChanges", attachments: [validFile] },
+        });
+        expect(recorded.at(-1)).toMatchObject({ cmd: "edit", isFormData: true });
+
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: { kind: "submitChanges", body: "   ", intern: true, ohneMail: true },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+
+        // Category + status switch uses target category's statuses; old-category status is rejected.
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: { kind: "submitChanges", categoryId: 2, statusId: 20 },
+        });
+        expect(recorded.at(-1)?.fields).toMatchObject({ ixCategory: "2", ixStatus: "20" });
+
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: { kind: "submitChanges", categoryId: 2, statusId: 1 },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+
+        // Resolve with explicit personId equal to current assignee still sends ixPersonAssignedTo.
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: { kind: "submitChanges", statusId: 9, personId: 7 },
+        });
+        expect(recorded.at(-1)?.cmd).toBe("resolve");
+        expect(recorded.at(-1)?.fields).toMatchObject({ ixStatus: "9", ixPersonAssignedTo: "7" });
+
+        // xtFallId: null + xtProjectUuid is valid; xtFallId: 77 + xtProjectUuid: null is rejected.
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: { kind: "submitChanges", xtFallId: null, xtProjectUuid: "{XT-1}" },
+        });
+        expect(recorded.at(-1)?.fields).toMatchObject({ ixXtFall: "0", uuidXtProject: "{XT-1}" });
+
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: { kind: "submitChanges", xtFallId: 77, xtProjectUuid: null },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+
+        // Close rejects intern and metadata fields, allows comment + attachment.
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: { kind: "submitChanges", operation: "close", title: "Nope" },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: { kind: "submitChanges", operation: "close", intern: true },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: {
+            kind: "submitChanges",
+            operation: "close",
+            body: "Done",
+            attachments: [validFile],
+          },
+        });
+        expect(recorded.at(-1)).toMatchObject({ cmd: "close", isFormData: true });
+
+        // Already-resolved case (without "resolve" in operations): switch between resolved statuses works, reactivate + intern fails.
+        caseState = "resolved";
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: { kind: "submitChanges", statusId: 10 },
+        });
+        expect(recorded.at(-1)?.cmd).toBe("edit");
+        expect(recorded.at(-1)?.fields.ixStatus).toBe("10");
+
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: { kind: "submitChanges", statusId: 1, intern: true },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+
+        // Closed case: open-only metadata rejected, xtProject + comment allowed, reopen + intern allowed, reopen + metadata rejected.
+        caseState = "closed";
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: { kind: "submitChanges", title: "Blocked on closed" },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: { kind: "submitChanges", xtFallId: 77 },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: { kind: "submitChanges", body: "Closed note", xtProjectUuid: "{XT-2}" },
+        });
+        expect(recorded.at(-1)?.fields).toMatchObject({
+          sEvent: "Closed note",
+          uuidXtProject: "{XT-2}",
+        });
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: { kind: "submitChanges", operation: "reopen", personId: 8 },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: { kind: "submitChanges", operation: "reopen", body: "Reopening", intern: true },
+        });
+        expect(recorded.at(-1)?.cmd).toBe("reopen");
+        expect(recorded.at(-1)?.fields).toMatchObject({ sEvent: "Reopening", fInternalEvent: "1" });
+
+        // thread({ includeAufwand: true }): HTTP 503 preserves authenticated: true; code 3 marks authenticated: false.
+        aufwandMode = "http503";
+        const after503 = yield* service.thread(threadId, { includeAufwand: true });
+        expect(after503?.aufwand).toBeUndefined();
+        expect((yield* service.status()).connection?.authenticated).toBe(true);
+
+        aufwandMode = "authError";
+        const afterAuthErr = yield* service.thread(threadId, { includeAufwand: true });
+        expect(afterAuthErr?.aufwand).toBeUndefined();
+        expect((yield* service.status()).connection?.authenticated).toBe(false);
+
+        // activeXtTimer returns inactive when connection is unauthenticated (no HTTP call).
+        const countBeforeUnauthTimer = recorded.length;
+        expect((yield* service.activeXtTimer()).active).toBe(false);
+        expect(recorded.length).toBe(countBeforeUnauthTimer);
+
+        // Reconnect and verify activeXtTimer code 3 flips authenticated to false.
+        yield* service.connect(credentials);
+        timerAuthError = true;
+        expect((yield* service.activeXtTimer().pipe(Effect.flip)).code).toBe("authentication");
+        expect((yield* service.status()).connection?.authenticated).toBe(false);
+      }).pipe(
+        Effect.provide(
+          test.service.pipe(
+            Layer.provideMerge(test.dependencies),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      );
+    },
+  );
 });
