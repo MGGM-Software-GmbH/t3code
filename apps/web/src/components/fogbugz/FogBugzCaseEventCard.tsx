@@ -159,64 +159,11 @@ export function FogBugzCaseEventCard({
       }`}
     >
       <div className="px-3 py-2">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 flex-1 text-sm leading-5 text-foreground/90">
-            {isPinnedCard && (
-              <span className="-mt-0.5 mr-1.5 inline-flex h-4.5 items-center gap-1 rounded-sm bg-fogbugz-link/15 px-1.5 align-middle text-2xs leading-none font-medium text-fogbugz-link">
-                <PinIcon aria-hidden className="size-3 shrink-0" />
-                <span className="[text-box:trim-both_cap_alphabetic]">
-                  <T>Pinned</T>
-                </span>
-              </span>
-            )}
-            {event.intern && (
-              <span className="-mt-0.5 mr-1.5 inline-flex h-4.5 items-center gap-1 rounded-sm bg-warning/20 px-1.5 align-middle text-2xs leading-none font-semibold">
-                <LockIcon aria-hidden className="size-3 shrink-0" />
-                <span className="[text-box:trim-both_cap_alphabetic]">
-                  <T>Internal</T>
-                </span>
-              </span>
-            )}
-            <strong className="wrap-anywhere font-semibold text-foreground/90">
-              {event.evtDescription
-                ? decodeHTML(event.evtDescription)
-                : [event.verb, event.author].filter(Boolean).join(" · ")}
-            </strong>
-            {event.createdAt && (
-              <time
-                dateTime={event.createdAt}
-                className="ml-2 inline-block text-xs text-foreground/75 tabular-nums"
-              >
-                {formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
-              </time>
-            )}
-            {event.ohneMail && (
-              <span className="ml-1.5 inline-block text-xs text-muted-foreground">
-                ({gt("No email")})
-              </span>
-            )}
-            {event.revisedAt && (
-              <span className="ml-1.5 inline-block text-xs text-muted-foreground">
-                ·{" "}
-                {gt("Edited by {name} · {date}", {
-                  name: event.revisedBy ?? gt("Unknown"),
-                  date: formatGermanTimestamp(event.revisedAt, { includeWeekday: false }),
-                })}
-              </span>
-            )}
-            {!isPinnedCard && event.angepinnt && onJumpToPinned && (
-              <button
-                type="button"
-                onClick={onJumpToPinned}
-                className="ml-2 inline-flex cursor-pointer items-center gap-1 align-baseline text-xs text-fogbugz-link hover:underline"
-              >
-                <PinIcon aria-hidden className="size-3" />
-                <T>Pinned above</T>
-              </button>
-            )}
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-1">
+        <div className="flow-root text-sm leading-6 text-foreground/90">
+          <div
+            data-slot="fogbugz-event-actions"
+            className="float-right -mt-0.5 -mb-1 ml-2 flex flex-wrap items-center justify-end gap-0.5 sm:mt-0 sm:-mb-0.5 sm:gap-1"
+          >
             {allowEventReactions && event.canAddReaction && canWrite && (
               <Popover open={reactionPickerOpen} onOpenChange={setReactionPickerOpen}>
                 <PopoverTrigger
@@ -390,6 +337,60 @@ export function FogBugzCaseEventCard({
               </SharedTooltipTrigger>
             )}
           </div>
+
+          {isPinnedCard && (
+            <span className="-mt-0.5 mr-1.5 inline-flex h-4.5 items-center gap-1 rounded-sm bg-fogbugz-link/15 px-1.5 align-middle text-2xs leading-none font-medium text-fogbugz-link">
+              <PinIcon aria-hidden className="size-3 shrink-0" />
+              <span className="[text-box:trim-both_cap_alphabetic]">
+                <T>Pinned</T>
+              </span>
+            </span>
+          )}
+          {event.intern && (
+            <span className="-mt-0.5 mr-1.5 inline-flex h-4.5 items-center gap-1 rounded-sm bg-warning/20 px-1.5 align-middle text-2xs leading-none font-semibold">
+              <LockIcon aria-hidden className="size-3 shrink-0" />
+              <span className="[text-box:trim-both_cap_alphabetic]">
+                <T>Internal</T>
+              </span>
+            </span>
+          )}
+          <strong className="mr-2 wrap-anywhere font-semibold text-foreground/90">
+            {event.evtDescription
+              ? decodeHTML(event.evtDescription)
+              : [event.verb, event.author].filter(Boolean).join(" · ")}
+          </strong>
+          {event.createdAt && (
+            <time
+              dateTime={event.createdAt}
+              className="mr-1.5 inline-block text-xs text-foreground/75 tabular-nums"
+            >
+              {formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
+            </time>
+          )}
+          {event.ohneMail && (
+            <span className="mr-1.5 inline-block text-xs text-muted-foreground">
+              ({gt("No email")})
+            </span>
+          )}
+          {event.revisedAt && (
+            <span className="mr-1.5 inline text-xs text-muted-foreground">
+              ·{" "}
+              {gt("Edited by {name} · {date}", {
+                name: event.revisedBy ?? gt("Unknown"),
+                date: formatGermanTimestamp(event.revisedAt, { includeWeekday: false }),
+              })}
+            </span>
+          )}
+          {!isPinnedCard && event.angepinnt && onJumpToPinned && (
+            <button
+              type="button"
+              onClick={onJumpToPinned}
+              className="inline-flex cursor-pointer items-center gap-1 align-baseline text-xs text-fogbugz-link hover:underline"
+            >
+              <PinIcon aria-hidden className="size-3" />
+              <T>Pinned above</T>
+            </button>
+          )}
         </div>
 
         {event.changes && (

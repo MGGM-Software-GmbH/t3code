@@ -56,6 +56,7 @@ function parityFixture(
   options: {
     mostRecentEventFirst?: boolean;
     allowEventReactions?: boolean;
+    revisedEvent903?: boolean;
     threads?: FakeThread[];
   } = {},
 ) {
@@ -167,6 +168,12 @@ function parityFixture(
       canTogglePin: true,
       canToggleInternal: true,
       canAddReaction: true,
+      ...(options.revisedEvent903
+        ? {
+            revisedAt: "2026-12-05T12:30:00Z",
+            revisedBy: "Alex Developer",
+          }
+        : {}),
       ...(options.allowEventReactions ? { reactions: [] } : {}),
     },
   ];
@@ -1178,7 +1185,9 @@ it("keeps FogBugz event header icon order (Edit rightmost) and preserves scroll 
     .querySelectorAll<HTMLLIElement>("section ol")[0]!
     .querySelector("li")!;
   const headerButtons = Array.from(
-    pinnedCard.querySelector(".flex.shrink-0")!.querySelectorAll<HTMLButtonElement>("button"),
+    pinnedCard
+      .querySelector('[data-slot="fogbugz-event-actions"]')!
+      .querySelectorAll<HTMLButtonElement>("button"),
   );
   expect(headerButtons.map((btn) => btn.getAttribute("aria-label"))).toEqual([
     "Add reaction",
@@ -1238,4 +1247,75 @@ it("keeps FogBugz event header icon order (Edit rightmost) and preserves scroll 
     .toBeVisible();
   expect(scroller.scrollTop).toBeGreaterThan(100);
   expect(Math.abs(noticedCard.getBoundingClientRect().top - beforeNoticeCardTop)).toBeLessThan(2);
+});
+
+it("wraps narrow FogBugz event headers across the full card width from line two without hanging indents", async () => {
+  const { environment } = parityFixture({ allowEventReactions: true, revisedEvent903: true });
+  using _env = environment;
+  await using screen = await mountRoute("/issues");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "#100 External ticket without XT project" }),
+  );
+  await expect.element(screen.getByText("Latest follow-up comment")).toBeVisible();
+
+  const targetCard = screen.container
+    .querySelectorAll<HTMLLIElement>("section ol")[1]!
+    .querySelector("li")!;
+  const actions = targetCard.querySelector<HTMLElement>('[data-slot="fogbugz-event-actions"]')!;
+  const header = actions.parentElement!;
+
+  const measureHeaderLines = () => {
+    const rects: DOMRect[] = [];
+    const walker = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      if (actions.contains(node)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const rect of Array.from(range.getClientRects())) {
+        if (rect.width > 0.5 && rect.height > 0.5) {
+          rects.push(rect);
+        }
+      }
+    }
+    const grouped: Array<{ top: number; minLeft: number; maxRight: number }> = [];
+    for (const rect of rects.toSorted((a, b) => a.top - b.top || a.left - b.left)) {
+      const existing = grouped.find((line) => Math.abs(line.top - rect.top) < 6);
+      if (existing) {
+        existing.minLeft = Math.min(existing.minLeft, rect.left);
+        existing.maxRight = Math.max(existing.maxRight, rect.right);
+      } else {
+        grouped.push({ top: rect.top, minLeft: rect.left, maxRight: rect.right });
+      }
+    }
+    return grouped;
+  };
+
+  // Desktop baseline: actions sit flush-right and stay clear of header text.
+  const desktopHeaderRect = header.getBoundingClientRect();
+  const desktopActionsRect = actions.getBoundingClientRect();
+  const desktopLines = measureHeaderLines();
+  expect(desktopLines.length).toBeGreaterThanOrEqual(1);
+  expect(Math.abs(desktopActionsRect.right - desktopHeaderRect.right)).toBeLessThan(2);
+  expect(desktopLines[0]!.maxRight).toBeLessThanOrEqual(desktopActionsRect.left + 1);
+
+  // Narrow mobile viewport: line 2 onward spans underneath the floated action icons with flush-left alignment.
+  await page.viewport(375, 700);
+  await vi.waitFor(() => {
+    expect(header.getBoundingClientRect().width).toBeLessThan(360);
+  });
+
+  const mobileHeaderRect = header.getBoundingClientRect();
+  const mobileActionsRect = actions.getBoundingClientRect();
+  const mobileLines = measureHeaderLines();
+  expect(mobileLines.length).toBeGreaterThanOrEqual(2);
+  expect(mobileLines[1]!.top).toBeGreaterThanOrEqual(mobileActionsRect.bottom - 2);
+  expect(mobileLines[1]!.maxRight).toBeGreaterThan(mobileActionsRect.left);
+  expect(Math.max(...mobileLines.slice(1).map((line) => line.maxRight))).toBeGreaterThan(
+    mobileActionsRect.left + 80,
+  );
+  for (const wrappedLine of mobileLines.slice(1)) {
+    expect(Math.abs(wrappedLine.minLeft - mobileHeaderRect.left)).toBeLessThan(2);
+  }
 });
