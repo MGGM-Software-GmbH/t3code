@@ -8,6 +8,7 @@ import {
   issueTrackerKey,
   type HeldIssuePage,
 } from "@t3tools/client-runtime/issue-list";
+import { parseFogBugzEventFragment } from "@t3tools/client-runtime/issue-links";
 import { issueTrackerDetailText } from "@t3tools/client-runtime/state/issue-trackers";
 import { issueEntryKey } from "@t3tools/client-runtime/state/issues";
 import type {
@@ -554,14 +555,14 @@ export function IssuesPage() {
       !search.tracker ||
       !search.scope ||
       !search.key ||
-      !search.selectedProjectId
+      (!search.selectedProjectId && search.tracker !== "fogbugz")
     )
       return;
     useRightPanelStore.getState().openIssue(rightPanelRef, {
       ...(search.selectedEnvironmentId === undefined
         ? {}
         : { environmentId: search.selectedEnvironmentId }),
-      projectId: search.selectedProjectId,
+      projectId: search.selectedProjectId ?? "",
       ...(search.selectedHost === undefined ? {} : { host: search.selectedHost }),
       tracker: search.tracker,
       scope: search.scope,
@@ -1047,9 +1048,28 @@ export function IssuesPage() {
                 <FogBugzIssueDetail
                   key={`${panelEnvironmentId}:${renderedSurface.id}`}
                   environmentId={panelEnvironmentId}
-                  projectId={renderedSurface.projectId as ProjectId}
+                  projectId={
+                    renderedSurface.projectId ? (renderedSurface.projectId as ProjectId) : undefined
+                  }
                   caseId={Number(renderedSurface.key)}
                   host={renderedSurface.host}
+                  initialEventId={parseFogBugzEventFragment(renderedSurface.url)}
+                  onOpenCase={(nextCaseId, nextProjectId) =>
+                    selectEntry({
+                      environmentId: panelEnvironmentId,
+                      projectId: nextProjectId ?? ("" as ProjectId),
+                      tracker: TrackerKind.make("fogbugz"),
+                      ...(renderedSurface.host === undefined ? {} : { host: renderedSurface.host }),
+                      scope: "fogbugz",
+                      key: String(nextCaseId),
+                      url: renderedSurface.host?.startsWith("fogbugz:")
+                        ? new URL(
+                            `default.asp?${nextCaseId}`,
+                            renderedSurface.host.slice("fogbugz:".length),
+                          ).href
+                        : "",
+                    })
+                  }
                 />
               ) : renderedSurface.kind === "issue" ? (
                 <IssueDetailPanel

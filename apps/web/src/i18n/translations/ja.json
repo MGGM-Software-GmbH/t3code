@@ -1,47 +1,4 @@
 {
-  "dede8028d70b1a11": "{hours} h",
-  "41f0d0a7f3964480": "Customer approval",
-  "0c2acb015313ab0c": "Billable XT hours",
-  "b1c6fe66c8c28213": "Remaining budget",
-  "1117dcaf96406de8": "Total estimate",
-  "2e1e22c9c0e0f7d8": "Total XT hours",
-  "977fd93feb4e639c": "Remaining effort",
-  "75ad871d6d1cd763": "Of which this month",
-  "7d39d7fe43c2e5e5": "Over target",
-  "040bf15bd39e7287": "Billable share",
-  "74c1c49f6bb48cba": "Billing rules",
-  "3325026bb78b6aca": "Area: {area}",
-  "1b4a65c7c42b0ba2": "Milestone: {milestone}",
-  "4884ebdfdb32944a": "Internal case",
-  "c8a954759c0147fb": "Release: {name}",
-  "192838675e0be3db": "Test release: {date}",
-  "42e4d06258402d05": "Live release: {date}",
-  "84f9bc7b3a37d768": "Unpublished",
-  "d8d3eb7f061b7f60": "Risk: {risk}",
-  "c5bc723c0b4475f0": "Unrated",
-  "af3d81238e8baedd": "Low",
-  "b2ac3183408cf717": "Medium",
-  "31e4cd294be7530f": "High",
-  "1de36ca50e73ce0d": "Critical",
-  "21955b52a358a025": "Test status: {status}",
-  "e6baa947ba04f6c7": "Untested",
-  "d1af58ce5b3bb345": "In testing",
-  "edb9bc067fe3638c": "Passed",
-  "82f486be2545c26e": "Intentionally untested",
-  "279dcc71134a4b74": "Test owner: {name}",
-  "bcbb8b6efb6529a0": "Release details could not be loaded.",
-  "72a5ec8ff26f5f01": "Unread notifications: {count} · {date}",
-  "ee225d9471242fdd": "Since {date}",
-  "f7ce9740222feaea": "Internal",
-  "fb7b792f0b978d7f": "No email",
-  "640a0e6d9323b687": "しばらくお待ちください",
-  "e8280e9009a855ce": "選択肢がありません",
-  "04366bd061d7984a": "ケースを閉じる",
-  "8d842817e650c802": "担当者: {name}",
-  "ed55acd3d552ce42": "ケースを再開",
-  "6c6e16b9488f8b91": "スクロールしてすべて読んでください。",
-  "035aab5e99159bd8": "{count, plural, other {… 途中の {hidden} 文字は表示されていません。}} テキストの末尾:",
-  "011b1ef726fa9928": "それぞれの部分をスクロールしてすべて読んでください。",
   "4bcfa3b976a421cf": "サイドチャット",
   "23be753133ae6950": "スレッド",
   "0001ae5846061bb6": "{machine} 上のスレッド",
@@ -72,6 +29,7 @@
   "986b0873f913a840": "{organization} のポリシーでは、Webhook タスクは許可されていません。",
   "eebc538e25b09fe2": "{organization} のポリシーでは、ブラウザーの Cookie のインポートは許可されていません。",
   "7642a133db05f164": "{organization} のポリシーでは、このマシンのローカルサーバーを他のデバイスで開くことは許可されていません。",
+  "e0856d6a402ad821": "{organization} のポリシーでは、プロジェクトのワークツリーレイアウトコマンドは許可されていません。",
   "39f6771b49f9b3b6": "デフォルトを使用",
   "45bb0e90e1c42046": "戻ってきたとき",
   "d8fa0a55446bbb0d": "キャッシュの期限切れ前 (ベータ)",
@@ -118,6 +76,7 @@
   "cd03eb1b84271c02": "エージェント",
   "bfe1a60f3f9c60fb": "ターン {turn} · {what}",
   "dfdaa6255a416140": "{turns, plural, one {直近 {turns} ターン} other {直近 {turns} ターン}}の概要、{textTurns, plural, =0 {メッセージ本文なし} one {最後のターンのメッセージ本文} other {直近 {textTurns} ターンのメッセージ本文}}{truncated, select, yes {、収まる長さに短縮済み} other {}}",
+  "260c6b45f52d2f27": "直近 {textTurns} ターンでのあなたのメッセージとエージェントの返信の本文を追加します。",
   "afac52a5cc2dc801": "回答を送信できませんでした。もう一度お試しください。",
   "79d776428f4d0650": "ファイルを読み込めませんでした。再接続してもう一度お試しください。",
   "3ea34cbb1ca5ba9b": "プレビューをキャンセルしました。",
@@ -451,6 +410,7 @@
   "834ca879c14c167b": "作業中",
   "582d6df7dfab86fb": "一時停止中",
   "ea6583ce92507ee3": "スリープ中",
+  "7150557773b3818b": "待機中",
   "7ea8cb8af281ce93": "待機中",
   "1347868f2523140e": "完了",
   "57d76c4614054271": "停止",
@@ -462,6 +422,7 @@
   "d3890f4eb1508781": "自身のステップを実行中",
   "3e7ced10c9482af0": "{step} が作業中",
   "237e1bcb1cf1bdec": "{step} でスリープ中",
+  "efbeb3993ee2c3f5": "{pool} を待機中",
   "3f7b17ac5a20c8d2": "{run} を実行",
   "0306f5f324b8aaa5": "{count} 件の実行が進行中",
   "e8fd779b84a202a2": "待機中",
@@ -733,6 +694,7 @@
   "56b4ff3993c93eca": "{host} から互換性のないサーバー設定が送信されました。",
   "368c4d4f99c66bfb": "クライアントとサーバーを互換性のあるバージョンに更新してください。",
   "e5fd422e445391fc": "アップロードに失敗しました。タップして再試行してください。",
+  "13b14784f8707ddd": "0 バイト",
   "b2bc6bd92ea24e5c": "{size} MB",
   "88f84178edbb7f57": "{size} KB",
   "5a78fd0a1d8e9945": "{count} MB",
@@ -1385,17 +1347,26 @@
   "d1d2b3130458bf2e": "アセンブリ",
   "06ca993fa4236249": "何でも聞いてください。@ でファイル、$ でスキル、/ でコマンド",
   "279a7589a1c78b0d": "コンテキストメニュー",
+  "2bdeaa094b0c84f5": "サーバー環境の T3CODE_VSCODE_REMOTE_CLI を true または false に設定してください。",
+  "9d27f675747d87a1": "{editor} を利用できません（コード 69）。この環境に接続したウィンドウを開いて、もう一度お試しください。",
+  "fec7a9b4ef85d162": "{editor} が終了コード {code} を返しました。詳細を確認するには、この環境のターミナルでコマンドを実行してください。",
+  "7d444ebf7acfb480": "{editor} から応答がありません。ウィンドウがこの環境に接続されていることを確認して、もう一度お試しください。",
+  "17e3b8ec5c8035d8": "この環境では {editor} を開けません。",
+  "ee6f6291618321b4": "この環境で {editor} が見つかりません。コマンドがインストールされ、PATH に含まれていることを確認してください。",
+  "b2f99f58485edeec": "この環境で {editor} を起動できません。この環境のターミナルでコマンドを実行できるか確認してください。",
+  "15d9812aadaa1fc9": "{editor} でこのパスを開けません。",
+  "a9b663922945a4fa": "この接続では、この環境でエディターを開けません。",
+  "4503a8c585ce2047": "エディターのコマンドが失敗しました。",
   "54f1a9e3c9e146cd": "エディター",
   "c3b46a31a4d3999b": "エディターで開く",
   "2efbbd9bb89efd31": "{editor} で開く",
   "67fd3c00f56c013d": "環境が選択されていないため、{targetPath} を開けません。",
   "f683a9f4ff08d092": "環境 {environmentId} で {targetPath} を開けるエディターがありません。",
-  "a9b663922945a4fa": "この接続では、この環境でエディターを開けません。",
   "868596d482a1a2bd": "開く",
   "f58caaa68c09fbeb": "プログラムから開く",
+  "75b6d7c3bc9c72da": "{editor} で開けませんでした",
   "415d9fed5542d278": "ファイルを開けませんでした",
   "1d1bbe5b700afe63": "ファイルを表示できません",
-  "75b6d7c3bc9c72da": "{editor} で開けませんでした",
   "31dc19d033af2774": "リンクを開けません。",
   "029d8d0201aed231": "システム設定を開けません。",
   "9af3083226778d3c": "Open VSX から不正な形式のテーマ詳細が返されました。",
@@ -1571,10 +1542,14 @@
   "64e17b9414ed5dd4": "{duration} 後に期限切れ",
   "85632ff85a7d923d": "このファイルはこのコンピューターでは利用できません。",
   "3d2036743bbda4c9": "ファイルをドラッグできません",
+  "94d32abc2c01c541": "{editor} の応答を待っています…",
+  "2d52dc551266fd05": "エディターを開けませんでした",
   "111a308f2cba6e4b": "バージョンが一致しません。クライアントとサーバーを同じ T3 Code バージョンに揃えてください。",
   "4eb599c7f36c99ba": "そのテーマファイルは有効な JSON ではありません。",
   "29a5ff50ce55c4f9": "VS Code テーマ",
   "10348092dfed8b11": "その VS Code テーマには \"editor.background\" の色がないため、パレットを作成できません。",
+  "206811f6f441bfc7": "このプロジェクトは独自のコマンドでワークツリーを準備しますが、現在の内容はまだ誰も承認していません。この接続では承認できません。ターミナルを使用できるクライアントから承認してください。",
+  "b8087c9a70c26da9": "ワークツリーレイアウトコマンドを承認できませんでした。",
   "6dff8d487001c6cf": "レスポンシブ",
   "f5f61c338cc5aeb5": "ブラウザーのデバイスツールバー",
   "3b4eb5b5ec5e60cb": "ブラウザーのデバイスプリセット",
@@ -1874,6 +1849,7 @@
   "d1cfebdc64096517": "ファイル選択",
   "c504287bfea90f78": "プロジェクトの内容を検索",
   "f9153168b50dcc15": "コマンドパレット",
+  "afad235e8f7afecf": "Open Fogbugz Cases",
   "cdf970e90a304cef": "この接続ではホストのフォルダーを参照できません。",
   "2ff0807c6ca9cb7d": "ローカルフォルダー",
   "264d9bfa6806e746": "ディスク上のフォルダーを参照",
@@ -1921,7 +1897,6 @@
   "1d17dc60c59e0524": "プロジェクトのピン留めを解除",
   "5cfaaa20c460c328": "プロジェクトをピン留め",
   "24adf508b4c5d6b5": "プロジェクトの設定",
-  "60e47b3da5901619": "設定 · {section}",
   "0c659f9a193255dd": "プロジェクトを追加できませんでした",
   "4b3fc098d5a08a66": "Windows 形式のパスは Windows でのみサポートされます。",
   "2c2637dc1e236fb4": "相対パスを使うにはアクティブなプロジェクトが必要です。",
@@ -2011,6 +1986,7 @@
   "f844c41fac2d339c": "現在",
   "69154433587763c0": "一致するアクションはありません。",
   "90c3a382ecefa0ce": "一致するコマンド、プロジェクト、スレッドはありません。",
+  "60e47b3da5901619": "設定 · {section}",
   "a03e4c1348ad9ba8": "システム",
   "8bf65a425f50d140": "ライト",
   "d604bc5cf3386f00": "ダーク",
@@ -2024,16 +2000,27 @@
   "b8ec049821ce511c": "権限: {label}",
   "f0d4573b2e03e2a7": "権限",
   "38695f22426981d6": "{path} をプレビュー",
+  "ab6f67e74cbcdf48": [
+    "FogBugz #",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
   "7af7f00b85cc2930": "操作の確認",
   "8b418a02b73f49b8": "この操作には確認が必要です。",
   "e74139c17fab1fa1": "確認",
+  "4a18481bea4b4ad5": "{environmentLabel} に新しいデバイスがサインインしました",
+  "4144ab6aa487528a": "{device} が {product} 経由で接続しました。心当たりがない場合は確認してください。",
+  "a10cfdb27152c757": "{count, plural, other {{count} 台のデバイス}}が {product} 経由で接続しました。心当たりがない場合は確認してください。",
+  "4672f332c89dbcd9": "確認",
   "775a3e99e2638341": "デバイスが {environmentLabel} への接続を求めています",
   "a8befcb9f1c61f60": "{device}。コード {code} が表示されている場合のみ承認してください。",
   "ac48cc297029db41": "承認",
   "c12ca3fea745def0": "デバイスを承認できませんでした",
   "af63f05ed2f5eeb3": "拒否",
   "b735bab216b27041": "デバイスを拒否できませんでした",
-  "4672f332c89dbcd9": "確認",
   "913fc23f62321556": "未来の有効な日時を選択してください。",
   "9485a52216cfc0d5": "正の期間を入力してください。",
   "9bc551235d78e133": "スケジュールの種類",
@@ -2086,6 +2073,7 @@
   "9614272348cc04cf": "最新のターン",
   "605eca74c2ded999": "プロジェクトフォルダー",
   "e6ae3a0fbf3eb49e": "この選択では差分ファイルの内容を利用できません。",
+  "707dcfa79035726d": "ファイルを開けません",
   "70ce7bcd1b31f269": "差分の範囲: {scope}",
   "136a9f06ea0fb95e": "コミット {sha} を開く",
   "adf30e52bcbb12c6": "ファイルへのアクセスを確認しています...",
@@ -2127,6 +2115,8 @@
   "b2c35cd235de63e0": "変更を読み込んでいます...",
   "bcbd16c97c6c1215": "この選択には正味の変更がありません。",
   "7e9cb3ca9f5470ae": "この選択に使用できるパッチがありません。",
+  "ccd5fc4db08374d7": "{count, plural, other {{count} 個のテストファイルを非表示}}",
+  "a92edf8d81354772": "テストファイルを表示",
   "e797245c587e7e29": "変更ファイル一覧のサイズを変更",
   "99c76aa12c632a36": "{section} のファイル",
   "3e9ddb26c2c59bcc": "変更",
@@ -2218,7 +2208,6 @@
   "693e5ab425b5ca03": "アップストリームから {ref} を更新しました",
   "21c91dccca84c8c7": "{ref} はすでに同期されています。",
   "b878f0bae5cf772e": "エディターを開く機能は利用できません。",
-  "707dcfa79035726d": "ファイルを開けません",
   "0282c27e763f6e1d": "Git の初期化に失敗しました",
   "72941c977ef9beab": "{term, select, mr {HEAD が切り離されています: プッシュとマージリクエストの操作を有効にするには、ブランチを作成してチェックアウトしてください。} cr {HEAD が切り離されています: プッシュと変更リクエストの操作を有効にするには、ブランチを作成してチェックアウトしてください。} other {HEAD が切り離されています: プッシュとプルリクエストの操作を有効にするには、ブランチを作成してチェックアウトしてください。}}",
   "9130ab3c1d3a51e4": "{name} の Git 操作",
@@ -2488,10 +2477,14 @@
   "ac0de2a59d9c8860": "デバイス",
   "1354df9fb7278843": "iOS シミュレーターまたは Android エミュレーターを表示します。",
   "fdcd9643e2e63b15": "このスレッドの作業を続けたまま、別の質問をします。",
+  "2ed352b8825c59b9": "Fogbugz-Cases",
+  "96d9b12fcd67dc1a": "FogBugz-Case-Git",
   "1944f04b75ddf26d": "{label} のスレッド",
   "314cfeebf191ba0d": "承認が必要",
   "4e5b7363441a3831": "入力が必要",
   "97af4e74a5f95e5e": "実行中",
+  "14603c1e7da873f0": "Link this thread to a FogBugz case and allow source control access to open its Git files.",
+  "7dbd46504461f453": "Browsing cases requires a saved thread in a project with a FogBugz mapping.",
   "600c62b8da136fcd": "サーフェスを開く",
   "c4b6840ff21311a0": "プロファイルでブラウザーを開く",
   "c3c740f0509a6666": "{title} を閉じる",
@@ -2569,6 +2562,9 @@
   "d07ed4990bbb5323": "スレッドの操作を利用できません",
   "82e555245a78f961": "この接続では、選択した 1 つ以上のスレッドを変更できません。",
   "e54720cac68f2adb": "すべてのプロジェクト",
+  "fd250edc3c8b3ca0": "Unknown project",
+  "099a9776d362aba2": "Idle 24h",
+  "d03d0b0478d53383": "Idle Projects",
   "ac47f86df1c31a4a": "ブランチをコピーできませんでした",
   "4e6305459e784fea": "スレッド ID をコピーできませんでした",
   "5a79b7c910831c76": "スレッドのタイトルは空にできません",
@@ -2703,6 +2699,24 @@
   "3260b22f72f7effb": "{tooltipLead}: {title}",
   "feac8e54b30c5a03": "ターミナルのプロセスが実行中",
   "fc2c9a91f498ad6b": "{count, plural, other {{count} 個のターミナルプロセスが実行中。ターミナルを開く}}",
+  "06d3fe3e6b255d15": [
+    "他 ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 件"
+  ],
+  "f1b18820c0ab93ac": [
+    "他 ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 件をリンクされた項目で表示"
+  ],
   "56f37ff8ca568059": "スタック",
   "6831e9a46cbd8939": "チェーン",
   "9aa9e74a3b7eee91": "チャットに追加",
@@ -2745,6 +2759,24 @@
   "a707abf0a4a73ffa": "ターミナルを閉じる ({shortcut})",
   "9206ecf328948f90": "ターミナルを閉じる",
   "9b1326a11cfe3308": "このスレッドにはまだターミナルセッションがありません。",
+  "49eda70cfd56e621": "ワークツリースレッドの開始時と、そのフォルダーの復元時に実行されます",
+  "188ccaa1199f5611": "スレッドのワークツリーが削除されるときに実行されます",
+  "7e8476e7306acabe": "このプロジェクトにワークツリーコマンドの実行を許可しますか？",
+  "8e11914556fd8b13": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " は ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "t3.json"
+    },
+    " にある独自のコマンドでワークツリースレッドを準備します。コマンドはこの環境のマシン上で、あなたの権限で、エージェントのサンドボックスの外で実行されます。コマンドの内容が変わるたびに、もう一度確認されます。"
+  ],
+  "46807acd02a4ff72": "承認して続行",
   "2ac142f34e5dabc2": "新しいワークツリーのリポジトリ: {selection}",
   "c514773a8031f00b": "リポジトリを絞り込む",
   "e32b730f6d27753f": "このスレッドが作業するリポジトリを選択してください",
@@ -2767,6 +2799,8 @@
   "b8226cf1bb23db88": "プレビュー動画の添付ファイル、{name}、{size}",
   "a9d980bcd5975ffe": "添付ファイル、{name}、{size}",
   "182d4f1beb135a6f": "{name} はこの下書きと一緒に保存されませんでした。送信するにはもう一度添付してください。",
+  "912e4456cffdd7e7": "Source removed. This comment retains the last known snapshot.",
+  "59fd8df1e465247a": "Source changed. This comment cannot be assigned to the current lines.",
   "3c00a11e86f58071": "注釈付きのプレビュー切り抜き",
   "2a191ccd9fbf02af": "このコンテキストは利用できなくなりました。削除するか、もう一度添付してください。",
   "2015dc02d7941a79": "スクリーンショットを利用できません",
@@ -2784,9 +2818,9 @@
   "db7b3a938c45e56c": "更新 {version} をダウンロードできます",
   "9a951140b69ba740": "更新をダウンロードしています ({percent}%)",
   "7fdece033260e9fb": "更新をダウンロードしています",
+  "52e1d4a487c0cf4b": "{version} のインストールに失敗しました。クリックして再試行してください。",
   "09ef51903e99e876": "更新をダウンロードしました。クリックすると再起動してインストールします。",
   "d62631cab06d2b80": "更新 {version} をダウンロードしました。クリックすると再起動してインストールします。",
-  "52e1d4a487c0cf4b": "{version} のインストールに失敗しました。クリックして再試行してください。",
   "78a04e0e625c0990": "更新に失敗しました",
   "c24de5eb69373a55": "この {build} ビルドは {track} のリリースを無視します。切り替えを完了するには、設定で更新トラックを確認してください。",
   "b02ae45a6109c93b": "最新の状態です",
@@ -3074,6 +3108,8 @@
   "4f14e3fc3a216f44": "実行中のプロセスが停止し、履歴が消去されます。",
   "16ce8443044b45fd": "{count, plural, other {{count} 個のターミナル}}を閉じますか？",
   "a9697e470d40706a": "実行中のプロセスが停止し、履歴が消去されます: {labels}。",
+  "f3c70064a22a0c76": "{terminalLabel} {lineStart} 行目",
+  "8ba6febaabeb6f14": "{terminalLabel} {lineStart}–{lineEnd} 行目",
   "ef4bae5c5f3684f4": "記録された変更前の内容",
   "5e4a0e56a0788d86": "記録された変更後の内容",
   "6d5a8b471a561b9d": "エクスプローラー",
@@ -3335,6 +3371,9 @@
   "f2a955905704b91d": "{hours}時間{minutes}分",
   "3609f564a63c8eca": "{minutes}分",
   "9251bb742f60720d": "{hours}時間",
+  "035aab5e99159bd8": "{count, plural, other {… 途中の {hidden} 文字は表示されていません。}} テキストの末尾:",
+  "011b1ef726fa9928": "それぞれの部分をスクロールしてすべて読んでください。",
+  "6c6e16b9488f8b91": "スクロールしてすべて読んでください。",
   "a1e982c6047c0860": "引用された応答に移動: {label}",
   "c156140c3f5ebb75": "返信先の応答に移動: {label}",
   "f8031a49c6e9fe25": "引用されたアシスタントのテキストを表示: {label}",
@@ -3373,9 +3412,6 @@
   "b90e87f4b7125237": "詳細",
   "16dc67f5429d8bae": "バックグラウンドの作業",
   "2188eee8f81b0f51": "サブエージェントを開く",
-  "ec9e0be8ec693302": "すべてのフォルダーを折りたたむ",
-  "b791dd86f7991cc0": "すべてのフォルダーを展開",
-  "55b936e3014e16c8": "差分を開く",
   "28bb7ce40dfd349a": "質問への回答にターミナルの出力は追加できません。",
   "801cb8edea94b8f6": "先に質問に回答するか閉じてから、チャットに追加してください。",
   "aa5507f20d94d5a9": "質問への回答でファイルを送信するには、このサーバーを更新してください",
@@ -3491,6 +3527,10 @@
     " からの承認が必要です"
   ],
   "1b1131295f62c44c": "プロバイダーのプロセスが終了しています。応答するには子スレッドを中断または再起動してください。",
+  "d6fccecf2a163769": "Auto-redeem banked reset at 0% weekly limit",
+  "30427ff2dfe7316c": "Auto-redeem at 0%",
+  "d602f784040d3ff0": "Redeem a banked reset when a Codex account has no weekly allowance left. Applies to all Codex accounts on this environment, even when the picker is closed.",
+  "638b1a9fce2881cf": "FogBugz #{wert1}",
   "da66023072c473d1": [
     "出力を読み込めませんでした: ",
     {
@@ -3605,12 +3645,12 @@
   "35e0b8f7418b4a86": "クリックでキューに追加、{modifier}+クリックで軌道修正",
   "eed080cf5eb25bfd": "履歴の {tokens} トークンを要約してから送信",
   "e4116d7f64a6f593": "送信前に履歴の {tokens} トークンを圧縮",
-  "d6143c122719b099": "維持",
-  "7335dc479a68818e": "圧縮",
   "b2411ad43ce3b143": "次の送信では {tokens} トークンすべてを維持します。",
   "ab6720311ff3140d": "次の送信では先に {tokens} トークンを圧縮します。",
   "1486a422ba77a084": "クリックすると先に圧縮します",
   "b971f881c5dc4fca": "クリックすると完全な履歴を維持します",
+  "d6143c122719b099": "維持",
+  "7335dc479a68818e": "圧縮",
   "89426e9b039148d7": "音声入力に失敗しました",
   "2220a0fbb5b6fa47": "モデルをダウンロードしています {percent}%",
   "5c05b24be2880672": "録音中",
@@ -3687,10 +3727,10 @@
   "4e0710d19dfc2e7e": "このレポートを T3 チームに送信しますか？",
   "87d0ae0723ba75d1": "この内容だけがこのマシンから送信されます。「送信」を押すまで何も送信されません。",
   "bf19826f81484328": "会話を含める",
-  "260c6b45f52d2f27": "直近 {textTurns} ターンでのあなたのメッセージとエージェントの返信の本文を追加します。",
   "ddb7e6f8ce99e657": "このマシンでエージェントを実行できる人だけが、送信または拒否できます。",
   "03c1eb603c112f47": "送信しない",
   "653405e4ed498d9f": "送信",
+  "76cf478e5674fd12": "{count, plural, other {{count} 件一致}}",
   "262955d6eb632f9b": "ゲストリンクをコピーする際にクリップボード API を利用できませんでした。",
   "f1a4f2b04cdbb4ef": "ゲストリンクをクリップボードにコピーできませんでした。",
   "cf3490a604e44d31": "ゲストリンクを作成できませんでした。",
@@ -3837,14 +3877,6 @@
     " アプリが閉じられました"
   ],
   "dff97202cbdaec5b": "アプリを表示",
-  "705cf2b2ee4e0e42": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " アプリがページを離れたため停止しました"
-  ],
   "796b81c4875c4feb": [
     {
       "i": 1,
@@ -3858,6 +3890,14 @@
       "v": "v"
     },
     " サーバーが必要です。使うにはサーバーを更新してください。"
+  ],
+  "705cf2b2ee4e0e42": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " アプリがページを離れたため停止しました"
   ],
   "5ef18e4d39b398bf": [
     {
@@ -3977,6 +4017,9 @@
   "656e11e9444ed41e": "プロジェクトのモデルを検索しています...",
   "4a1b2d720142a885": "モデルが見つかりません",
   "1b4fa45dbaca4b1d": "プロバイダー設定",
+  "e57ba6bd9f48677b": "{wert1}% remaining",
+  "ac03b7576111b0d8": "{wert1} (local time)",
+  "add971565dbb8e97": "not reported",
   "b16ecc66f9dc0600": "{label}: 設定で無効になっています。",
   "a2a2f2c9350c53c9": "{label}: 利用できません。{message}",
   "089043f7a037d2df": "{label}: 制限あり。{message}",
@@ -3986,6 +4029,19 @@
   "afe27891aab8cf37": "{label}: 準備ができていません。",
   "2f77cc3105ddd7f8": "プロバイダー",
   "3b205a1c17c06fbd": "お気に入り",
+  "d3538bbce3c72988": [
+    "Next banked reset expiry:",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
   "a06eb47a82969918": "サブエージェント",
   "d567966a45ff32be": "サブエージェントの作業",
   "4740c38b2edd194d": "読み取り専用です。これらのサブエージェントはメッセージを受け付けません。",
@@ -4018,11 +4074,11 @@
   "8413f3e7f703f14e": "スレッドの詳細パネルの切り替え",
   "a728e041b203714a": "スレッドの詳細の切り替え ({shortcut})",
   "5417d84fba7b6b84": "スレッドの詳細の切り替え",
-  "586edda3a01b9305": "ターミナルドロワーの切り替え",
   "d395686a462b77d2": "ターミナルドロワーの切り替え ({shortcut})",
+  "586edda3a01b9305": "ターミナルドロワーの切り替え",
   "c2fdb28a7ae3921b": "ターミナルドロワーを利用できません",
-  "8acd97d5e80bddd3": "右パネルの切り替え",
   "fdc7805c136f3f7b": "右パネルの切り替え ({shortcut})",
+  "8acd97d5e80bddd3": "右パネルの切り替え",
   "d47ad54e98d33190": "右パネルを利用できません",
   "7e4b0afa9879fd43": "パネルのサイズを戻す",
   "8381e38420ae57f3": "パネルを最大化",
@@ -4097,8 +4153,10 @@
   "ae51240f58f43cb1": "独立して実行",
   "6e213186f9f6f071": "親を開く",
   "b83b455bf8a8194e": "キュー内のメッセージを送信できませんでした",
+  "99e045a6f11e2fde": "キュー内のメッセージを移動できませんでした",
   "a0b523c9c5f35982": "{count, plural, other {キュー内のメッセージ {count} 件}}",
   "973e99fa86d7f531": "キュー内のメッセージ {position}/{total}、未送信",
+  "2c5808f8e4bcaae7": "キュー内の{position}番目のメッセージを移動（ドラッグまたは上下の矢印キー）",
   "0f6087c4f53c7f17": "このメッセージでターンを開始 ({shortcut})",
   "adab89933af02669": "圧縮をスキップしてこのメッセージを送信 ({shortcut})",
   "d8aaf932f90429c4": "このコマンドをキューの先頭に移動 ({shortcut})",
@@ -4161,8 +4219,6 @@
   "ac7416afe98ba5f8": "ターミナルの抜粋、{label}",
   "bf04d61dc50685dc": "{lineStart} 行目",
   "000e3bef072f07c8": "{lineStart}–{lineEnd} 行目",
-  "f3c70064a22a0c76": "{terminalLabel} {lineStart} 行目",
-  "8ba6febaabeb6f14": "{terminalLabel} {lineStart}–{lineEnd} 行目",
   "b3336a0e9a6e3fba": "キャプチャしたターミナルの出力",
   "8d24730972ce4fd3": "ターミナルの抜粋、{label}、期限切れ",
   "dd8f1439c88ef92b": "ターミナルのコンテキストの期限が切れました。メッセージに含めるには {label} を削除して追加し直してください。",
@@ -4494,11 +4550,11 @@
   "0647cef26e3b1fa5": "スナップショットが大きすぎてコピーできません。",
   "c036ab3d20c54b5b": "あなた",
   "6b2294cfd43aee15": "{name} (ゲスト)",
-  "d1d1fed744318218": "軌道修正 · 読み取り待ち",
-  "75948010e112a8f4": "軌道修正",
   "1ccc41732907ca74": "エージェントがこれを読み取るのを待っています。軌道修正のメッセージは、実行中のコマンドが終わった後、ステップの合間に読み取られます。",
   "ae3f487ebde9db74": "最初はキューに追加され、その後アクティブなターンの軌道修正に昇格しました",
   "4f2ec8c81b4efb22": "アクティブなターンを軌道修正しました",
+  "d1d1fed744318218": "軌道修正 · 読み取り待ち",
+  "75948010e112a8f4": "軌道修正",
   "d201a2c11fc08817": "ここから編集",
   "5b30ae788fdc4fd0": "送信しています…",
   "b8e1cd0265566143": [
@@ -4605,6 +4661,7 @@
       "c": "」を読み取っています"
     }
   ],
+  "91aadfc843c600de": "Google アカウントを確認",
   "a2aaca7ff8310186": "チャットを開く",
   "a3048aaa541b7744": "アクティビティ",
   "4a3cbccb2beedeb0": "画像",
@@ -4642,8 +4699,9 @@
   "75cdbffdefbbae3a": "超高速モード オン",
   "79c3a186139f8c86": "高速モード オン",
   "a772b49a38a3db40": "何が問題でしたか？",
-  "b29e1856c4aab31f": "このマシン",
   "0cb5a221e9e13a4e": "エージェントはここで T3 Code のログとソースを読み取り、修正の適用や投稿の前に確認します。",
+  "b29e1856c4aab31f": "このマシン",
+  "275a97b4af3c6482": "ターミナル用のコマンドをコピー",
   "e7588632064e0364": "コピーしました",
   "996f7752fa033da6": [
     "または次を実行: ",
@@ -4657,20 +4715,24 @@
       }
     }
   ],
-  "275a97b4af3c6482": "ターミナル用のコマンドをコピー",
   "2b07985d23563374": "{time} に再開",
   "a4b4e5eb6d313af9": "{time} にリセット済み",
   "c0c3aa756405c1df": "{time} にリセット",
   "a7bfaa71c8b3030b": "リセット時刻が不明です。手動で再試行してください",
+  "1a4b78b6c9dec724": "Model at capacity",
+  "1d4c484edb12f324": "Automatic retry cancelled. Use Play to resume.",
+  "e7ee71114dea15f9": "Retry with the same model {wert1}",
+  "a3111bc5032b9249": "Use Play to retry with the same model",
   "77a70e5c3fd83ed8": "ChatGPT の使用量の上限に達しました",
   "c6c8d924b76b5a14": "ChatGPT プランを他のアプリで使用する際の、ワークスペースの上限に達しました。",
   "babea77bd5527a74": "リセット時刻を過ぎました。スレッドを手動で再試行してください。",
   "cca055677065c161": "自動再開を変更できませんでした",
-  "0233fffeb2b0c531": "自動再開をキャンセル",
-  "df86826bcb3eb1c3": "今すぐ再開",
-  "f89ef34bbf5911ee": "リセット時に再開",
   "b3fb8cf724de33c2": "今すぐ再開",
   "51a1a709a4972f7e": "リセットまでスヌーズ",
+  "0233fffeb2b0c531": "自動再開をキャンセル",
+  "df86826bcb3eb1c3": "今すぐ再開",
+  "e817a07907ea17c5": "Schedule retry",
+  "f89ef34bbf5911ee": "リセット時に再開",
   "79f13fade1c35ead": "このコンテキストは利用できなくなりました。",
   "90d2d202109eff30": "送信しています…",
   "11472a9116247cf2": "動画の添付ファイル、{label}、{size}",
@@ -4682,7 +4744,6 @@
   "7f0f9b1ee42892db": "出力は利用できなくなりました。",
   "e470bb79fa74a6ae": "ツール出力の画像",
   "e8c80b6d40c0944c": "検索結果",
-  "76cf478e5674fd12": "{count, plural, other {{count} 件一致}}",
   "8d1906900b5c95c7": [
     "終了コード ",
     {
@@ -4691,6 +4752,7 @@
       "v": "v"
     }
   ],
+  "55b936e3014e16c8": "差分を開く",
   "83c29850641c8935": "キュー内",
   "8402f099f88fd0e0": "実行中",
   "c5f5b73e92221a6a": "待機中",
@@ -4907,6 +4969,7 @@
   "49ff70bd86ad6554": "{query} に一致するプルリクエストはありません。",
   "df212af6691e3607": "このリポジトリにプルリクエストは見つかりませんでした。",
   "3fd6afd30a7c5f7e": "スレッドを再開できませんでした。",
+  "4526a0a4e79e5eed": "Could not refresh review comments.",
   "911a6569f6186971": "注釈を下書きに添付しました",
   "c7f1a1feb620ef35": "現在送信できません。現在の操作を完了してから送信してください。",
   "ec460eacd0e94528": "前のメッセージをまだ送信中です。",
@@ -4962,6 +5025,8 @@
   "70b12bc1e1a26abb": "圧縮が終わったら、もう一度退避してください。",
   "f6b1ef37f7587664": "退避する前に、ドロップしたファイルをもう一度添付するか削除してください",
   "120167bbfb6d5939": "このプロンプトを退避する前に、ファイルのアップロードが終わるまでお待ちください",
+  "410dded6e21c280d": "退避がいっぱいです",
+  "1af8d12ac21cb183": "退避できるプロンプトは {max} 件までです。空きを作るには、どれかを復元するか削除してください。入力欄はそのままにしてあります。",
   "afdf475db3ca2af7": "このプロンプトを退避できませんでした",
   "3f5c37167aa5034f": "ブラウザーのストレージが書き込みを拒否したため、入力欄はそのままです。サイトのデータを空けて、もう一度お試しください。",
   "41ba6c0b5c5e8b22": "退避したプロンプトは再読み込みすると失われます",
@@ -4973,6 +5038,7 @@
   "13cf3cd978eef92a": "添付ファイルをこのマシンに保持",
   "a4ca7da61227002d": "自動ルーティングを選ぶ前に添付ファイルを削除し、選択したマシンで添付し直してください。",
   "512d8afab852df1a": "マシンを切り替えられませんでした",
+  "ee3ea4351c88e7d7": "このプロジェクトは利用できなくなりました。",
   "32e421d1e2dfdaff": "マシンを確認しています…",
   "0db14066bd4ce117": "自動で分散を利用できません",
   "55b562c00e37321b": "エージェントを強制停止できませんでした",
@@ -5378,6 +5444,8 @@
   "ac18a5e35195a258": "Android エミュレーター",
   "94215375ea2558b8": "実行中",
   "f8a65d4d662389b0": "停止",
+  "381ceed77cb8b2b3": "{name} を停止",
+  "5b9fda36b610d25c": "停止",
   "b1687c7b2b91e569": "{name} を開く",
   "4b4ef3f2e2ed2c56": "{name} を起動",
   "08098a6fb84e8a34": "開く",
@@ -5399,6 +5467,7 @@
   ],
   "e902f208c4e6146f": "Android の仮想デバイスが見つかりません。Android Studio の Device Manager で作成してから、更新してください。",
   "d9a71f3db685cb0e": "デバイスを更新",
+  "1d372f6d555dde3c": "すべてのデバイスを停止",
   "4ad8ced64defdf73": "インタラクティブな 3D デバイス。画面をドラッグして操作します。画面の外をドラッグするか 2 本指でスワイプすると回転します。",
   "84e4baf07ad8883d": "この環境を有効にすると、ここまたはリモートのデバイスホストで実行されるシミュレーターやエミュレーターを開けます。",
   "771365c337509a82": "この環境の新しいエージェントセッションが、ローカルとリモートのデバイスを起動して操作できるようにします。必要なツールは自動的にセットアップされます。",
@@ -5555,15 +5624,20 @@
   "48d7d2bee4c40a5a": "スクリーンショットの撮影に失敗しました。もう一度お試しください。",
   "d48deeb7c5f630c2": "予期しない Android の折りたたみの応答です。",
   "f32c20d2aab69630": "折りたたみコマンドに失敗しました ({status})。",
+  "d5ea0941e51a2dad": "Source changed. This comment refers to the selected snapshot, not the current lines.",
+  "79ae43d8b6d1cce4": "コメントを編集",
   "c05ae9b20227f416": "コメントを削除",
   "e8c281b1a85ac547": "コメントを追加…",
   "f2160b630793c7b4": "{rangeLabel} 行にコメント",
+  "e0d02dd3945636a0": "Save comment",
   "8d12e0769f6d5eb8": "コメント",
   "40ef11933aa35e8e": "⌘/Ctrl Enter で送信",
   "ee90d50efb2fe9fb": "差分を読み込んでいます…",
   "1601d7e39a52c48f": "差分の読み込みを再試行",
   "b7b137472adb6989": "差分の部分プレビュー",
   "f0d79aa56f06663f": "このファイルは大きすぎて全体を表示できません。件数にはすべての変更が含まれます。",
+  "ec9e0be8ec693302": "すべてのフォルダーを折りたたむ",
+  "b791dd86f7991cc0": "すべてのフォルダーを展開",
   "7fdde2b893ba1b9d": "削除",
   "e58ce271d835b447": "追加",
   "07b9970b662ab70d": "Mermaid のソースを表示",
@@ -5659,6 +5733,12 @@
   "a2bded0a93096ada": "更新しています…",
   "d01b4e0c6eb73eed": "ファイルを更新",
   "67e51fb7f3d0c0c0": "ファイルを検索",
+  "cb47b5907e24179f": "New file",
+  "117072c3108e16ff": "New folder",
+  "80af318ba589018b": "Upload files",
+  "50a0781c5495e5f4": "Upload case files",
+  "6a5795cb6764c9d3": "Delete selected",
+  "cb33a4d83db4588f": "case root",
   "cd70aabc7dad56a8": "メンションをコピー",
   "3c3e2a86f7fb439d": "メンションをコピーできませんでした",
   "b3a779a7cf9fccab": "このプロジェクトのチャットを開いてから、もう一度お試しください。",
@@ -5667,12 +5747,22 @@
   "69858f722a57708c": "{projectName} のファイルを検索",
   "e1e1094e43a5f3d7": "{error} クリックして再試行してください。",
   "ddb58ada5516a46d": "{projectName} のファイル",
+  "33d5ee88f2414368": [
+    "Drop files into ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
   "bb60a3700a8053c6": "他にも一致する項目があります。検索を絞り込んでください。",
   "ffe1f2305d0a274d": "ファイルを読み込んでいます…",
   "723d88a5fa7e2fdd": "一致するファイルはありません。",
   "f8d6e9a1a2870a5c": "ファイルエクスプローラー",
   "109edd252917113b": "ファイルエクスプローラーのサイズを変更",
   "37cbd2ecc659a007": "ファイル",
+  "befa89471a19ebc2": "Commented lines were removed.",
+  "746e1ac7f4e2ebaa": "Comment location could not be identified.",
   "b5188f172f59ca79": "この接続ではホストのファイルを読み取れません。",
   "c3c5d36466ad2191": "プレビューブラウザーでファイルを開く",
   "97fedb7c865fd062": "ファイルエクスプローラーを非表示",
@@ -5683,6 +5773,25 @@
   "ef2c08da078e1973": "ファイルのプレビューを読み込めません。",
   "bc03e11dd5872fd5": "ワークスペースの画像を読み込めません。",
   "078f2b8cc66de67c": "ファイルのプレビューを読み込めません。",
+  "cca32497ca3c0ae2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "Last known location: ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    "."
+  ],
   "fa1583b41113bf2e": "ファイルへのアクセスを確認しています...",
   "94e68b57b9d38925": "読み取り専用の接続です。未保存の編集は、書き込みアクセスが戻るまで保持されます。",
   "944f4dc367eea775": [
@@ -5727,7 +5836,6 @@
   "6ad6c8fbb630657d": "ファイルを利用できません。",
   "9450d1827ef336a1": "別のコピーが進行中です。",
   "8f48999eb6d9e2e3": "{count, plural, other {{formatted} 行}}",
-  "13b14784f8707ddd": "0 バイト",
   "b75105bef8f564a4": "最初の 1,024 列を表示しています。ソースと保存ではすべての列が保持されます。",
   "2a6e1b1f209c3888": "このファイルは空です。",
   "192fc79eb3b5b2cb": "この図にはリソース URL、マークアップ、ノードのメタデータ、またはカスタム構成が含まれています。安全に確認するには Mermaid のソースを表示してください。",
@@ -5911,6 +6019,299 @@
   "4333d220c55ba5e4": "ワークスペースのクエリに失敗しました。",
   "422c1671dfcfe474": "''{path}'' は存在しません。",
   "20194b81e50497ad": "フォルダーを読み込めません。",
+  "dede8028d70b1a11": "{hours} h",
+  "41f0d0a7f3964480": "Customer approval",
+  "0c2acb015313ab0c": "Billable XT hours",
+  "b1c6fe66c8c28213": "Remaining budget",
+  "1117dcaf96406de8": "Total estimate",
+  "2e1e22c9c0e0f7d8": "Total XT hours",
+  "977fd93feb4e639c": "Remaining effort",
+  "75ad871d6d1cd763": "Of which this month",
+  "7d39d7fe43c2e5e5": "Over target",
+  "040bf15bd39e7287": "Billable share",
+  "74c1c49f6bb48cba": "Billing rules",
+  "c3ea24ac809a5ed5": "Title",
+  "e44870bff2865e77": "Category",
+  "0c36167349cae3f2": "Area",
+  "2c59f9de93dc7307": "Prio {id}",
+  "8cfaa098250ffd84": "Priority",
+  "64b7c117d2aaa6e6": "XT project",
+  "c78c0974dbdb66c2": "ラベル",
+  "e88fad14b84ff645": "Metadata review is queued.",
+  "4f578af7b7f5692c": "Metadata suggestions are currently being generated.",
+  "c1db6aabea765491": "Automatic metadata review failed.",
+  "842abc592d1ff60e": "Automatic review produced no changes.",
+  "e45784e6d3d3e186": "Initial review pending for externally opened case.",
+  "1b9a4295a3f98d63": "Initial review & metadata suggestions",
+  "dd6df3e964da5536": "Apply all",
+  "1931bc876b7377f1": "Field",
+  "4842a70a611cde2a": "現在",
+  "b476228f558fab19": "Suggestion",
+  "e321d312eb7386a8": "Apply",
+  "927cb48154a25f55": "Matches",
+  "7eb32019ff38cd67": "Thumbs up",
+  "f50e9880d890895b": "Thumbs down",
+  "2a30f78f53d7b0b5": "Laugh",
+  "fbf2a002da3c1281": "Hooray",
+  "55d1452722a3cbf6": "Confused",
+  "30d58fc8131e3efd": "Heart",
+  "25245dce44aac66b": "Rocket",
+  "3925979396365474": "Eyes",
+  "fb7b792f0b978d7f": "No email",
+  "d4c55e6374cbde14": "Edited by {name} · {date}",
+  "9839e78be028f168": "Toggle reaction {key} ({count})",
+  "267d3df96fb70644": "Add reaction",
+  "8a51ee5e4662b88d": "Link copied",
+  "950a6eadbb9f8c34": "Copy link to event",
+  "0b798db79bb01712": "Edit entry",
+  "9e7cdc9bc4e4cb6b": "Unpin entry",
+  "502bac3121c6b513": "Pin entry",
+  "f0b1e743c027fcec": "Make entry public",
+  "5466b13e601dd888": "Mark entry internal",
+  "d4682e574f1cc96e": "Notified {date}",
+  "d57772bbd65f2a19": "Edit entry text",
+  "b67dfd6af7548dc9": "Pinned",
+  "e9ad4262becf4128": "Internal",
+  "c19f58101bdffccf": "Pinned above",
+  "0ebb54584213a42c": [
+    "Notification confirmed",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "f510356291976f4f": "Undo",
+  "5a024bcc743beb2d": "No email",
+  "122024321e4712dc": "Make entry public?",
+  "fa130be19b4c5085": "Mark entry internal?",
+  "e182c7a96cd84b27": "External users with access to this case will be able to read this entry.",
+  "a67432740242d9ab": "This entry will only remain visible to internal MGGM users.",
+  "19c9610d9238d836": "Could not read the case file",
+  "0b8a99f607e47622": "Could not update case Git.",
+  "2b0a250533aa5fbb": "Could not change case files.",
+  "9d476f613d3c5842": "Drop individual files. Create folders in the case file tree first.",
+  "32ed3934a9798e7d": "Could not upload case files.",
+  "601a53cb5c185233": "Case Git actions",
+  "6dc8f75bc86a296e": "Save or discard the open file before using Git actions",
+  "ff255d2c45c78b9d": "Commit case files",
+  "bbff7193a65214a5": "Revert case files",
+  "39b46e1a6b980188": "Commit all local file changes and publish case commits to FogBugz.",
+  "330e6cdaba49105d": "Discard all uncommitted changes in this case checkout, including new files. Existing commits and ignored files are kept.",
+  "9f2943c46a4fc8c9": "Commit and publish",
+  "8b2c842e0f21cf71": "変更を破棄",
+  "5e42ecffd43b9d3c": "Delete case files",
+  "ab7321d8f4380439": "Source control permission is required to prepare case files.",
+  "0fde65c945c07df5": "Loading case…",
+  "7cad8afca4cb2613": "Link this thread to a FogBugz case to open its Git files.",
+  "8c138bbd91923a5c": "Preparing case Git checkout…",
+  "bd1e7e958a9d2fc2": "Updating case files…",
+  "17c26fc7cf2118fc": [
+    {
+      "t": "GitCommitHorizontal",
+      "i": 1
+    },
+    "Commit…"
+  ],
+  "c5acc39f514ca83d": [
+    {
+      "t": "RotateCcw",
+      "i": 1
+    },
+    "Revert…"
+  ],
+  "4abf3b3c1b2ab5fd": [
+    {
+      "t": "RefreshCw",
+      "i": 1
+    },
+    "Update"
+  ],
+  "a6b82cca5ecfd8bf": "No uncommitted changes.",
+  "2e463c1f880b8d56": "Commit message",
+  "287a094d5b398dd1": [
+    "Delete “",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    "” and any files inside it from this checkout?"
+  ],
+  "0da379a78e76414e": [
+    "Name in ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "bd7d208255507a1d": "Restricted case",
+  "4adb23fd9205c99d": "Parent case:",
+  "eb4b9b73ea66e93d": "Duplicate of:",
+  "06811941e6fc2c96": [
+    "Subcases (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " open,",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " closed)"
+  ],
+  "a845dbfa0dde3666": [
+    "Subcases (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " open)"
+  ],
+  "b4e13dea7b44229f": [
+    "Show ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " closed subcases"
+  ],
+  "088ddb6891237532": "Related cases",
+  "baa83ebc9ffd7909": "Duplicates",
+  "87d627aebf8943dc": "Remove label {name}",
+  "60d19f004e2eef22": "Edit labels",
+  "7eddbaac5fb6b91d": "Filter labels…",
+  "78bcdfbd2f6d3dfc": "Filter labels",
+  "166e4903e8ae7b37": "ラベル",
+  "383b6b56a48ebe64": "No matching labels",
+  "cad849d07caf72b6": "Select environment",
+  "2921a30608525f3c": "Unable to open FogBugz case",
+  "ed78e9a89e5d1984": "Unable to process the case",
+  "54f0cb25ea38d8ae": "Search cases",
+  "7bf66ff0e9fce53a": "Case status",
+  "b2be70822d55f16a": "Open",
+  "7f7f6116f1c8f3a9": "Closed",
+  "a499c791eb893aff": "All statuses",
+  "e15c1a5064076784": "Assignee",
+  "7de3036828d27225": "自分に割り当て",
+  "354be6ceb1c3d693": "All assignees",
+  "2686221a3452a463": "T3 project",
+  "a2101ca2dba870fb": "All linked projects",
+  "e1f2a980218a1d4c": "Refreshing cases…",
+  "6c626f8c496c460b": "Loading cases…",
+  "c74b5449283aa2e1": "Case actions for #{wert1}",
+  "ee71a2d27ef992ee": "Fogbugz Cases",
+  "07f6ddc377d4d9a1": "Connect to an environment to load cases.",
+  "d05f56d2129e990b": "Search",
+  "115c69de3202f664": "開く",
+  "987796c2241442d7": "Closed",
+  "3b5c47a544990370": "All statuses",
+  "95b3315d03ef3288": "Assigned to me",
+  "166dce8b067ef85d": "All assignees",
+  "e50d2e59f203338e": "All linked projects",
+  "a3cd3aa772e07082": "Connect FogBugz",
+  "a54836e7e9eb638b": "Set up your account in Settings > MGGM.",
+  "ac9afec38998fed1": "Link a project",
+  "4fa6427dbfeb451a": "Assign a FogBugz project or group in Settings > Projects.",
+  "16b6ac1fed3f7de1": "No matching cases",
+  "c4a3236b92f236c3": "Change the search or filters, or refresh the list.",
+  "db89367b182189de": "Priority",
+  "95cbbe8d3c13e8f2": "Assigned to",
+  "e29aa628f19225cf": "作成日時",
+  "e74a14ffc15ecb32": "通知日時",
+  "fa1c5fb0735a6288": "最終更新日時",
+  "3eb056e2fa28f34d": "Showing the first 200 results. Narrow your search.",
+  "6672a18b56815053": "Issue をリンクできませんでした",
+  "5fb273ac66588155": "{count, plural, other {{count} 件のスレッドからリンク}}",
+  "bdb2f1444e74c895": "Issue をスレッドにリンク",
+  "ccbeda7327cdc5e1": "ケースを更新",
+  "5fb15f86c3159627": "Case title",
+  "6164e1261124f9bf": "Save title",
+  "25528fa2a1cefa4c": "Cancel title edit",
+  "7b4fa0f856528bb0": "タイトルを編集",
+  "4601f6bb7cb0a312": "Prio {id} · {name}",
+  "8d842817e650c802": "担当者: {name}",
+  "3325026bb78b6aca": "Area: {area}",
+  "1b4a65c7c42b0ba2": "Milestone: {milestone}",
+  "038556e21aa8b1cb": "Undecided",
+  "eb44a0a087135353": "XT: {project}",
+  "482ed82faa6cd279": "Remove XT project",
+  "b1449c26b437216f": "XT case:",
+  "4884ebdfdb32944a": "Internal case",
+  "bf0351d5eeb41bb6": "Due: {date}",
+  "72a5ec8ff26f5f01": "Unread notifications: {count} · {date}",
+  "ee225d9471242fdd": "Since {date}",
+  "c8a954759c0147fb": "Release: {name}",
+  "192838675e0be3db": "Test release: {date}",
+  "42e4d06258402d05": "Live release: {date}",
+  "84f9bc7b3a37d768": "Unpublished",
+  "d8d3eb7f061b7f60": "Risk: {risk}",
+  "c5bc723c0b4475f0": "Unrated",
+  "af3d81238e8baedd": "Low",
+  "b2ac3183408cf717": "Medium",
+  "31e4cd294be7530f": "High",
+  "1de36ca50e73ce0d": "Critical",
+  "21955b52a358a025": "Test status: {status}",
+  "e6baa947ba04f6c7": "Untested",
+  "d1af58ce5b3bb345": "In testing",
+  "edb9bc067fe3638c": "Passed",
+  "82f486be2545c26e": "Intentionally untested",
+  "279dcc71134a4b74": "Test owner: {name}",
+  "bd8e87512fd9bdf2": "未割り当て",
+  "bcbb8b6efb6529a0": "Release details could not be loaded.",
+  "a34257e0631f0509": "Pinned at top",
+  "ac1d1d7b64573100": "Refreshing case…",
+  "4f113bb0bc732b3d": "Clear",
+  "e8280e9009a855ce": "選択肢がありません",
+  "e6843bb7f7942888": "現在の FogBugz アカウントまたはプロジェクトでは、このケースを表示できません。",
+  "d60459c1ef55ebf8": [
+    "Prio ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "04366bd061d7984a": "ケースを閉じる",
+  "ed55acd3d552ce42": "ケースを再開",
+  "c0c08b361db1bc73": "Confirm all",
+  "504184ce6d33fd87": "Pinned entries",
+  "6cd8cd7b81097c73": "Jump to pinned entry",
+  "6132580bfb749b18": "Confirm all notifications?",
+  "8743697bc35b4ab2": [
+    "Mark all ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " unread notifications for case #",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " as confirmed?"
+  ],
+  "289d43595d10759e": "Unable to prepare FogBugz case files",
+  "999666e32f2324ce": "FogBugz case number",
+  "bcc1469a06cd3b7f": "Open FogBugz case",
+  "51d40d135f82d3b5": "FogBugz-Case-Git",
+  "1b3eb59ee8a6b934": "Unlink FogBugz case",
+  "6f417047b0caf11c": "Link FogBugz case",
+  "0e6d90e91e4c3ec5": "Link case",
   "0061fff77e36bd4f": "サーバーに接続できませんでした。",
   "04dfdd46e3dd4a2e": "問題が発生しました。もう一度お試しください。",
   "084bb2d8127a508d": "送信済み",
@@ -5959,7 +6360,6 @@
     },
     "にクローズ"
   ],
-  "166e4903e8ae7b37": "ラベル",
   "cdac45c7efe1cfcc": "なし",
   "115e0df4e8da2704": "担当者",
   "7dd58ad67a6de5ba": "なし",
@@ -5988,8 +6388,6 @@
   "c1ff5afd83b1e027": "Issue を更新",
   "8ab83a75cae667a2": "この Issue を更新できませんでした",
   "78398e2d7d040498": "Issue のタイトル",
-  "7b4fa0f856528bb0": "タイトルを編集",
-  "c78c0974dbdb66c2": "ラベル",
   "ba8f9bd99a417bc9": "ラベルの変更には、このトラッカーのトリアージのアクセス権が必要です。",
   "c2ed09c676ad0e9a": "担当者",
   "29104e67cd9cd72b": "担当者の変更には、このトラッカーのトリアージのアクセス権が必要です。",
@@ -6020,19 +6418,15 @@
   "4dc86e84bb5ece63": "ユーザーを読み取れませんでした",
   "4103b6b8e0ff3f46": "ここに表示されている以外にもユーザーがいます。",
   "4a9e547eda5a1d3b": "Issue のリンクを解除できませんでした",
-  "6672a18b56815053": "Issue をリンクできませんでした",
   "a0295b5f63009ecf": "サーバーが拒否しました。",
-  "5fb273ac66588155": "{count, plural, other {{count} 件のスレッドからリンク}}",
   "938b14127a3c907d": "リンクされたスレッド",
   "5bde91110c65afca": "{label}。コマンドパレットで検索します。",
   "1d1268c1a332a292": "このスレッドとのリンクを解除",
   "882a7614e3caa566": "このスレッドにリンク",
-  "bdb2f1444e74c895": "Issue をスレッドにリンク",
   "6a717189b43e9f0e": "オープン",
   "f8700aef3eb2cf71": "クローズ",
   "c9735ce17719123b": "すべて",
   "f9edae1d2428d3de": "全員",
-  "7de3036828d27225": "自分に割り当て",
   "327dac9345397460": "自分が作成",
   "5a9ffea109fc6990": "自分へのメンション",
   "844f6c8d82ecce5d": "最近更新",
@@ -6047,7 +6441,11 @@
   "297613ddcf68d031": "並べ替え",
   "4aa8190ec693085e": "トラッカーで絞り込む",
   "d44aed6ee67982dd": "Issue を更新",
+  "043ed931475cebd1": "課題一覧に戻る",
+  "bec5afb92367b555": "{count} 件のトラッカー",
   "df23678c28c56593": "すべてのプロジェクトが非表示です",
+  "dee82fdabed40f5b": "トラッカーを選択すると課題が表示されます。",
+  "50d0eefcbc70f840": "このフィルターに一致する Issue はありません。",
   "2ccf231996dc89c2": "読み取れるトラッカーがありません",
   "ffdb63a22901a1fa": "リモートが対応トラッカー上にあるプロジェクトを追加してください。",
   "403e9debff81d7df": [
@@ -6059,7 +6457,6 @@
     " 読み込めた Issue を表示しています。"
   ],
   "952ef13679903db1": "一致するものはありません。",
-  "50d0eefcbc70f840": "このフィルターに一致する Issue はありません。",
   "c9cae7bac5f42342": "さらに読み込む",
   "54f59582f641cbaf": "Issue",
   "01e7836447bcad93": "自分に割り当てられた Issue",
@@ -6671,8 +7068,6 @@
   "1b381201aba745c2": "報告されたチェックはありません",
   "a6d75a4380173c60": "チェックを開く: {summary}",
   "be3d1766bad18693": "チェック: {summary}",
-  "425e4a3d6c5c2867": "{count, plural, other {{count} 件失敗}}",
-  "fd63b391898889f9": "{count, plural, other {{count} 件が操作待ち}}",
   "cb116c139cdace98": "報告されたチェックはありません",
   "60b56e201607c7ec": "チェックの詳細が古くなっています。更新するにはプルリクエストを更新してください。",
   "e74cd4e960cbb5e5": "行が省略されたファイルでは、変更されていない行を表示できません。",
@@ -6688,7 +7083,6 @@
   "2250f241daadd71b": "エージェントに追加",
   "be9b06fae29cc07a": "すべてのコミット",
   "5ef391d5403d7bdd": "{count, plural, other {さらに表示 (残り {count} 件)}}",
-  "ccd5fc4db08374d7": "{count, plural, other {{count} 個のテストファイルを非表示}}",
   "c12871955b159db4": "{app} で確認済み",
   "98b353c208fd7977": "確認済み",
   "d65b870952bbe4f0": "これらの確認済みマークはホストではなく、ここに保存されます",
@@ -6697,7 +7091,6 @@
   "a35be3a33a60ada9": "この差分の一部は表示されませんでした",
   "74c7bae34db3147e": "行コメントは変更全体をもとに作成されます",
   "4050f873dc790f8f": "差分のオプション",
-  "a92edf8d81354772": "テストファイルを表示",
   "48be78e4550011d3": "{term, select, mr {マージリクエストの差分を読み込んでいます...} cr {変更リクエストの差分を読み込んでいます...} other {プルリクエストの差分を読み込んでいます...}}",
   "e76a1455903eef18": "{term, select, mr {このマージリクエストにはファイルの変更がありません。} cr {この変更リクエストにはファイルの変更がありません。} other {このプルリクエストにはファイルの変更がありません。}}",
   "50abbcbc41691cb5": "このコミットにはファイルの変更がありません。",
@@ -6712,8 +7105,8 @@
   "1239149344bb4b2b": "差分が大きすぎて表示できません。",
   "3ab928741d208f41": "読み込んでいます...",
   "3e272ae9c5b76744": "差分を読み込む",
-  "d4ccbc96f4d05950": "変更あり",
   "c12888742e7bd0ce": "確認済みにした後で、このファイルに新しいプッシュがありました。",
+  "d4ccbc96f4d05950": "変更あり",
   "6594b013f63d2a3a": "確認済み",
   "687f81dd084a5ab0": "この差分の残りを読み込めませんでした。",
   "cf44cf4e3479ea7a": "すべてのコミット",
@@ -6910,6 +7303,19 @@
   "36b7fbe31bde05f3": "このリポジトリにはラベルがありません。",
   "2764eab1d2853980": "このリポジトリにはここに表示されている以上のラベルがあります。残りはホストで適用してください。",
   "5e5917c3b907c7d6": "適用済み",
+  "4affc3da49f673c2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": "がコメントしました"
+    }
+  ],
   "404ee0e0134b60ae": "すべてのホストで「{query}」を検索しています",
   "ca612a0074954046": "確認しています...",
   "8b04f78f836b6c11": "このフィルターに一致する項目はありません",
@@ -6992,7 +7398,6 @@
   "c0257180840458bc": "{count, plural, =1 {解決済みの会話} other {{count} 件の解決済みの会話}}",
   "9e65f6bc12538296": "解決済み",
   "d74fc95719fe5478": "未解決",
-  "79ae43d8b6d1cce4": "コメントを編集",
   "1eadc7b869a55c68": "さらにコメントを読み込む",
   "3f9bc820dffd099f": "返信",
   "7975bd47236d8207": "この会話に返信",
@@ -7025,8 +7430,8 @@
   "1df18577b47fe833": "一致するアクセス権を持つユーザーはいません。",
   "605ed234cd084078": "アクセス権を持つユーザーを読み取れませんでした。",
   "3e63297ce2f404d6": "依頼済み",
-  "ad822604a0059e71": "説明内で一致",
   "3625557b4fc8ba68": "説明内で一致",
+  "ad822604a0059e71": "説明内で一致",
   "ff1f73cd2455d0f6": "このリポジトリで利用できるマージ方法はありません。",
   "59b38d59700e0a5f": "クローズ",
   "25aa6faba20377ca": "#{number} をクローズ",
@@ -7052,19 +7457,27 @@
     }
   ],
   "ce703d4ba40dc9b4": "スタックをマージしています...",
+  "8a883c4fbc127b68": "スタックの自動マージを有効にしています...",
   "ac7feb9c583b02a0": "スタックをリベースしています...",
   "cb0f63bbb0b68d94": "スタックをマージできませんでした",
+  "5fb2a26ae31e8983": "スタックの自動マージを有効にできませんでした",
   "c8a943fa15a56b2b": "スタックをリベースできませんでした",
   "ec22caeb8b949ed1": "ホストがリベースを拒否しました。リベースは、きれいに適用できない最初のコミットで停止します。",
   "ead3e2bac1a8d231": "スタックのマージリクエストが完了しました",
+  "986d0dcbf4dd0098": "スタックの自動マージを有効にしました",
   "d7079b5ac269c65e": "スタックをリベースしました",
   "5631b32be0ce48d3": "{host} がスタックをマージしたか、マージキューに追加しました。",
+  "f3ed1f63c8a3eef2": "要件が満たされると、{host} が #{number} までのスタックをマージします。",
+  "bd536a0a1754f6cb": "スタックの自動マージをキャンセルできませんでした",
+  "bb90ac3b2f3a72d5": "ホストが自動マージのキャンセルを拒否しました。更新してもう一度お試しください。",
   "2d3b55018a54287e": "ホストでスタックを確認しています…",
   "eea55205e46d2e3d": "スタック {number}、レイヤー {position}/{size}",
   "b6f729119107a145": "{count, plural, other {スタックを '#'{number} まで {base} にマージ ({term, select, mr {マージリクエスト {count} 件} cr {変更リクエスト {count} 件} other {プルリクエスト {count} 件}})}}",
   "d4bfcdc6bb7676a3": "{count, plural, other {{term, select, mr {マージリクエスト {count} 件をマージしますか？} cr {変更リクエスト {count} 件をマージしますか？} other {プルリクエスト {count} 件をマージしますか？}}}}",
+  "9c28753c777c37b7": "{count, plural, other {{term, select, mr {マージリクエスト {count} 件を自動マージしますか？} cr {変更リクエスト {count} 件を自動マージしますか？} other {プルリクエスト {count} 件を自動マージしますか？}}}}",
   "b9f2a24a3757f6c9": "{count, plural, other {{term, select, mr {マージリクエスト {count} 件をリベースしますか？} cr {変更リクエスト {count} 件をリベースしますか？} other {プルリクエスト {count} 件をリベースしますか？}}}}",
   "d1bcf19eb2753fff": "#{number} と、その下の未マージのレイヤーを {method} で {base} にマージします。{host} はマージまたはキューへの追加の前にルールを確認し、マージ後に残りのスタックをリベースします。",
+  "a86b49982e18784d": "#{number} と、その下の未マージのレイヤーがすべて {host} の要件を満たしたら、{method} で {base} にマージします。すぐにマージされる場合があります。",
   "31d2f22f5a282719": "リモートブランチを下から順に {base} にリベースします。これによりブランチの履歴が書き換えられ、チェックが再実行される場合があります。途中のレイヤーで失敗しても、それまでの更新は残ります。",
   "a0adf78733c368ae": "スタックをマージ",
   "140dc384c58b74f3": "スタックをリベース",
@@ -7100,8 +7513,19 @@
     },
     ")"
   ],
+  "b1afda5c964deee4": [
+    "スタックを自動マージ (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "33d18dda74f6d7b3": "スタックの自動マージをキャンセル",
   "30440f98e929440a": "スタックをリベース",
   "13718a03e3144142": "マージするすべてのレイヤーがオープンで、レビューの準備完了である必要があります。",
+  "012c67c7f1a99e33": "スタックを自動マージ",
   "4aafe1baf113088a": "スタックをマージ",
   "0292da19054f2a04": "スタックを読み込んでいます…",
   "583869e6df57abeb": "このプルリクエストはスタックに含まれなくなりました。",
@@ -7185,19 +7609,6 @@
       "t": "span",
       "i": 2,
       "c": "がレビューしました"
-    }
-  ],
-  "4affc3da49f673c2": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": "がコメントしました"
     }
   ],
   "04ea50285b00dcdd": "概要",
@@ -7326,6 +7737,9 @@
   "9b0647af63a7d8c1": "以前の変更を承認",
   "abe99679224fea5e": "以前の変更に対して変更をリクエスト",
   "6b31ad910278ff72": "以前の変更に対するレビューは却下されました",
+  "425e4a3d6c5c2867": "{count, plural, other {{count} 件失敗}}",
+  "fd63b391898889f9": "{count, plural, other {{count} 件が操作待ち}}",
+  "948185631ef288e6": "{count, plural, other {{count} 件実行中}}",
   "aaf22207b2f18c45": "{workflows, plural, other {{workflows} 個のワークフロー}}と{checks, plural, other {{checks} 件のチェック}}が対応待ち",
   "c51411813ebafcc1": "{count, plural, other {{count} 個のワークフローが承認待ち}}",
   "4946778c8e18a1db": "{count, plural, other {{count} 件のチェックが対応待ち}}",
@@ -7348,6 +7762,7 @@
   "9c4f7322e1443e70": "ホストが拒否しました。このリポジトリで自動マージが有効になっていて、書き込みアクセス権があることを確認してください。",
   "2202c977a2602b94": "{total} 件中 {closed} 件のプルリクエストをクローズしました",
   "14a07a8f2b0df4dc": "{closed, plural, other {{closed} 件のプルリクエストをクローズしました}}",
+  "c8db1a06d52308c3": "Added to a new thread",
   "48e3a799c1225e8d": "スレッドのプルリクエストを更新できません",
   "7e8a1a9a7355ac10": "プロジェクトの内容を検索…",
   "acd933aed79835b4": "{project} のファイルの内容を検索",
@@ -7562,6 +7977,7 @@
   "e4e5b75bba51396c": "Bearer トークン（任意）",
   "e62cedcbcdbafc75": "管理キー",
   "f1b3d0634ec035cb": "ラベル (省略可)",
+  "b35256ca61016104": "ソースを追加",
   "52814dd6f7d0a15c": "ハブを追加",
   "27b770d3402abfa2": "詳細設定",
   "584595dfcadab699": "アートワーク",
@@ -7571,6 +7987,7 @@
   "d5dc7576fd468be7": "標準",
   "3141408bf3874e64": "広い",
   "831badd18b64547e": "全幅",
+  "6287212fed0deec6": "チャットに合わせる",
   "a96255594ebf2ce3": "文字",
   "1ee44eb65708a8aa": "バー",
   "7670f789e0d8672a": "アートワークを表示するのは組み込みのテーマだけのため、このテーマではバージョン表示を使用します。",
@@ -7588,12 +8005,11 @@
   "03338c6aec8edacd": "大きな画面でメッセージと入力欄を広げられる幅を設定します。",
   "92785adb251da88c": "チャットの幅をデフォルトにリセット",
   "4d457bcce0c0e272": "チャットの幅",
-  "7d7f65967cc821e3": "HTML プレビューの幅",
+  "81f3a196537bbee0": "標準 (デフォルト)",
   "70ce0af7f78d5957": "チャット内の HTML プレビューをメッセージより広く表示します。メッセージは中央のままです。",
   "f2b119bf02ae2558": "HTML プレビューの幅をデフォルトにリセット",
-  "6287212fed0deec6": "チャットに合わせる",
+  "7d7f65967cc821e3": "HTML プレビューの幅",
   "dc8e85ea0364649c": "チャットに合わせる (デフォルト)",
-  "81f3a196537bbee0": "標準 (デフォルト)",
   "e79e5388f669495f": "入力欄での推論レベルの表示を、名前 (High など) またはバーから選択します。",
   "7f0365c7e4e8bcbf": "推論レベルの表示をデフォルトにリセット",
   "14bf40f765172a50": "推論レベルの表示",
@@ -8386,7 +8802,6 @@
   "e6886a7f77b73a8e": "{platform} は利用不可",
   "b0b7610d9860d18d": "このマシンでは未設定です。",
   "f5b66c481aa3e4df": "編集",
-  "b35256ca61016104": "ソースを追加",
   "3b20ef0670ae4b0b": "SSH 経由のマシン",
   "121ccffacb6b8c6d": "Expo Simulators",
   "130b55a1410a8030": "Simlock プール (アルファ版)",
@@ -8475,7 +8890,6 @@
   "a2d779b25fa4a143": "強制終了",
   "dbe99ef5d6f0cbc0": "プロセス",
   "ae6be3b731a97a6c": "CPU 時間",
-  "4842a70a611cde2a": "現在",
   "7e09fc7d5ec8c2b1": "平均",
   "f43cf926f684788a": "ピーク",
   "7a0e38a775cd4e6d": "最大メモリ",
@@ -8647,6 +9061,74 @@
   "7ee376c7db73ab57": "リンク日時",
   "e9f7a62ecd609a46": "最終到達",
   "70bae47e93a2f207": "エラー全体を表示",
+  "4c53fddd8743e633": "Auto-Settle on",
+  "d52b3d6bf9f2a013": "混在",
+  "9dd54a353f73bd26": "Auto-Unsettle On reactivate",
+  "31570650c58f5e6e": "Auto-Analyze New Cases",
+  "6f9501d359a1542b": "Starts an analysis-only agent run for newly created cases assigned to you, or also after a later assignment. Uses the project's default model and may incur costs.",
+  "4a87c6774076107c": "Select a default model for this scope to run automatic case analysis.",
+  "a8c6f22b127d9db5": "Case-Git checkout folder",
+  "c1450f64ebbe76ac": "Absolute or project-relative path. Threads share {folder}/FB12345; empty keeps per-thread checkouts. For SVN projects, adding this folder to svn:ignore is recommended.",
+  "1d1b2a838ad48c43": "Separate per-thread checkouts",
+  "fcadd522b8f89fde": "FogBugz project or group",
+  "ba08cd0944c82a85": "FogBugz project for {wert1}",
+  "9cbb50cbc8676886": "FogBugz project",
+  "ddbbe3b7198d7e7c": "Loading projects…",
+  "b19ba67249bf53a4": "Group: {wert1}",
+  "44ceda1bb7430dc7": "FogBugz area",
+  "17000b8eba4ef45c": "FogBugz area for {wert1}",
+  "8407b96614cf63c0": "Loading areas…",
+  "9b402907312dd25a": "All areas",
+  "c7b610ccf16fd11b": "Area {wert1}",
+  "0ee44694148257bb": "Not linked",
+  "d1540535963566cf": [
+    "Group: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "b326bad60cfa2e2d": "Set up connection",
+  "3530fabda9aa918a": "All areas",
+  "75411d31942d034f": "Connected as {wert1}.",
+  "f62b343ae66c0311": "Base URL",
+  "e3ee6087fe537392": "FogBugz base URL",
+  "ca2c1237f26bfbff": "Account E-Mail",
+  "e106fa62c74eb674": "FogBugz account",
+  "182a659d70f8ea72": "Password",
+  "519c5e1662feb4b8": "Password (optional)",
+  "5815ab24da216489": "Changing the account clears its project and thread links.",
+  "82eaffc5af484063": "Sign in with your existing FogBugz account.",
+  "9b0c19226daa426e": "Leave empty to keep your current sign-in. Changing the URL keeps your project and thread links.",
+  "24b6297315342bf7": "FogBugz password",
+  "97322307767841af": "Account password",
+  "997a2067317806bc": "Keep current sign-in",
+  "fd3ef68c512d3405": "Enter your password to save these connection changes.",
+  "cad2f8e6636a6f0d": "Unsaved connection changes. Save changes to apply and verify them.",
+  "bc714daca44e1826": "変更を保存",
+  "8c4f4ec4de08ed72": "接続",
+  "d4193f039d896123": "Connection verified: {wert1}.",
+  "b1823a42ec066784": "Disconnected. T3 threads and FogBugz cases are preserved.",
+  "bfdcdf0797e26cb3": "FogBugz compatibility",
+  "ba4cc2028b63cc06": "FogBugz automation",
+  "7de703a696b1aabd": "Sign in again to reconnect FogBugz.",
+  "bb71ddda2fa86e7a": [
+    "Could not check integration features:",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Use Test connection to retry."
+  ],
+  "e21546f5558d80e1": "Integration features have not been checked. Use Test connection to check this FogBugz version.",
+  "81eaf5657dab6a90": "Project groups are not supported by this FogBugz version. You can link individual projects. Existing group links are preserved but cannot load cases until FogBugz is updated.",
+  "e98d3d994321409f": "Automatic browser sign-in is not supported by this FogBugz version. Sign in directly in the Browser panel.",
+  "d1ef0fa93f3ecf89": "Case-Git is not supported by this FogBugz version. Threads and cases remain available; case files and automatic file synchronization require a FogBugz update.",
+  "6f7ec4827dd45a9d": "All integration features are supported.",
+  "eda8829bc2a872d7": "Update FogBugz to enable these features, then use Test connection to check again.",
   "e4099af6d85770ff": "「{font}」は等幅フォントではありません",
   "a8448493d83279e2": "コードとターミナルには固定幅フォントが必要なため、現在のフォントを維持しました。",
   "e8622c39abe68f9d": "デフォルト",
@@ -8778,9 +9260,13 @@
   "ed83b25c71c98a20": "各プロジェクトに {tracker} の {scope} を1つ以上選択します。その Issue はリポジトリ自身の Issue と並べて表示され、エージェントは別の {scope} を指定されない限り、最初の {scope} に新しい Issue を作成します。",
   "19c2d5e81ff8f89a": "{project} の {tracker} {scope}",
   "68e061510b765772": "未バインド",
+  "99d51127f573296b": "別のアカウント",
+  "8ec2c57414669b79": "2つ目の {tracker} ワークスペースまたはユーザーを接続します。",
+  "99963c0142e17f00": "新しい {tracker} アカウント用です。",
   "a2d95d39d3398bda": "資格情報が拒否されました",
   "9eae463720500113": "サーバーに保存されています。",
   "b6e27ab2537ef874": "作成する",
+  "6d8e4ebc889bace9": "アカウントを追加",
   "13ef526271b0f5d4": "すべての条件をクリア",
   "d1938a629f039515": "条件を削除",
   "84a605b241ce65b7": "グループとその条件を削除",
@@ -8882,7 +9368,6 @@
   "4d5e1036410e2a18": "{command} のショートカットを編集: {shortcut}",
   "a974eca924f7ed52": "未割り当て",
   "337a261bf1551d16": "{command} のキーボードショートカット",
-  "bd8e87512fd9bdf2": "未割り当て",
   "4da9b09518a3f47a": "{command} の操作",
   "5cbab536dac9dc5f": "割り当てを解除",
   "cd710f3021f96ea8": "削除",
@@ -8927,6 +9412,9 @@
   "f0e853acd2006d53": "リンクされた環境",
   "ef10c2dff987f3ea": "このサーバーの T3 ホームにある workflows フォルダーのファイルから、複数ステップのワークフローを実行します。コマンドパレットから開けます。オフの間はそのフォルダーの内容は実行されず、実行はオンに戻るまで待機します。",
   "2dadb2359422121c": "ワークフロー",
+  "933dabf0700708af": "各ワークフローが履歴に残すスキップされた実行の数です。古いスキップされた実行は削除されます。何かを行った実行は常に残ります。",
+  "f172d7e5deb24f75": "保持するスキップされた実行をデフォルトに戻す",
+  "ba94015389f327bc": "保持するスキップされた実行",
   "13e86eb5d8287a71": "Claude または Codex のターンの後、空の入力欄に次のメッセージの予測を表示します。Tab で使用します。毎回、プランでキャッシュされたリクエストが 1 つ追加されます。Codex 0.165 以降が必要です。Claude のスレッドは再起動時に更新されます。",
   "d4b2a2ec812aafb0": "次のプロンプトを提案",
   "298c7150a7621c80": "Simlock デバイスホスト",
@@ -8934,7 +9422,6 @@
   "f9904f78d3003f58": "高速ワークツリーチェックアウト",
   "9c2f647882522302": "選択したマシンでは、エージェントのフィードバックモードが異なります。",
   "31bbf7bf8c0a5279": "エージェントのフィードバック",
-  "d52b3d6bf9f2a013": "混在",
   "ec7623deed751c05": [
     "スレッドをゲストと共有します。ゲストはブラウザーでライブで閲覧し、あなたが承認したメッセージを送信できます。T3 Connect が必要です。サインインして、",
     " ",
@@ -9046,6 +9533,21 @@
   "06ed78c51947fdb7": "T3 Code が再起動し、このコンピューターで再びサーバーを実行します。",
   "5741e027bc5d5e4c": "再起動してオフにする",
   "e09686bd65886c10": "再起動してオンにする",
+  "a2af8b308068156a": "デフォルトにリセット",
+  "b1cc98c299246314": "pd-secrets によるブラウザーへのログインを許可",
+  "d580e58771dadd32": "信頼できるエージェントとログインページでのみ使用してください。入力された認証情報は両方から読み取れます。選択した環境に適用されます。",
+  "56c73bee6e191fe0": "Subversion",
+  "df6aeac841c232e6": "Runs svn update in ~/.claude/ daily at 06:00 and 13:00, in the environment’s local time.",
+  "1acc15b13820f8bf": "Requires a T3 environment with a ~/.claude/.svn/ directory. Select an environment with an SVN working copy.",
+  "1b3be838ab81bfab": "Auto-SVN-Update ~/.claude/",
+  "3448e7110cee297c": "Redeem a banked reset during its last hour before expiry, even when the model picker is closed. Applies to Codex accounts on this environment.",
+  "94cc31bd19464843": "Reset Redeem expiring banked resets to default",
+  "c4c5ba504adce2a3": "Redeem expiring banked resets",
+  "207f986ade776117": "Layout",
+  "78c310c8df8e0b96": "Group idle threads by activity and project, with compact project cards and group separators.",
+  "ece7e79a4074098c": "Reset MGGM thread layout to default",
+  "6072c915b4477ebb": "MGGM thread layout",
+  "72be593692663630": "スレッド一覧の下に FogBugz のケース一覧へのショートカットを表示します。",
   "b8c82ba62b34f0e4": "マイク (優先順)",
   "9fe08946d6dbd618": "保存済みのマイク",
   "8101bb8e3c7427bf": "{name} を上へ移動",
@@ -9109,6 +9611,10 @@
   "dfabc4c20ab78d41": "その検索に一致するライセンスはありません。",
   "a6f0345697704afa": "オープンソースの通知を読み込んでいます…",
   "9268a10862868fe5": "パネルのアニメーションプレビューを再生",
+  "14fdec436d8cd0f8": "Bash script on this environment, run after successful sign-in. Use an absolute path or ~/; leave empty to skip.",
+  "7116efc4de391dc6": "Reset pd-secrets post-login script to default",
+  "f9b3e1850f2ff5fd": "Post-login script",
+  "55246d5fe32f1ffe": "No script",
   "1c16849175c9fdd3": "{signal} を送信",
   "3e2c2cacab23110c": [
     {
@@ -9236,7 +9742,6 @@
   "b76e857a764ea02a": "{environment} の {path} のグループ化ルール",
   "e6e55f343639ae71": "デフォルト ({mode})",
   "87158e7b8e714bc6": "ここで設定するには、サイドバーからプロジェクトを追加してください。",
-  "ee3ea4351c88e7d7": "このプロジェクトは利用できなくなりました。",
   "062d19d24615e108": "プロジェクト名を空にすることはできません",
   "303af9de2741db90": "プロジェクト名を変更できませんでした",
   "f578154800d7af01": "プロジェクトのアイコンを更新できませんでした",
@@ -9272,6 +9777,28 @@
   "d2ad2df4c015f417": "グループ化ルールは、各チェックアウトがサイドバーのどのプロジェクトグループに入るかを決めます。変更すると、チェックアウトが別のプロジェクトに移動することがあります。",
   "0bdf6ae2117b6c23": "設定が見つかりませんか？上でこのプロジェクトを選択したまま、他の設定ページに移動できます。",
   "3310e10f1efdc9bd": "アイコンを選択",
+  "a9cb97fca6a6576b": "作成コマンド",
+  "90f45a354884ccdd": "削除コマンド",
+  "0cdc8cdbed3e5eae": "ワークツリーレイアウト",
+  "c17b25519e2b194e": "ワークツリーレイアウトのコマンドを読み込めませんでした",
+  "78e308ada516928b": "コマンドを承認できませんでした",
+  "a0c772d32a233da6": "承認を取り消せませんでした",
+  "5ccd5614c65f8d1f": "{kind} コマンドの承認を取り消す",
+  "80c3794a5fa12f3a": "{kind} コマンドを承認",
+  "f206891e124c77b0": [
+    "このプロジェクトの ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "t3.json"
+    },
+    " は、独自のコマンドでワークツリースレッドを準備します。コマンドはこの環境のマシン上で、あなたの権限で、ここで承認された内容のとおりにのみ実行されます。内容が変わったコマンドは、もう一度承認が必要です。"
+  ],
+  "8e73b883d41d4102": "オフ",
+  "f6a91589456cca50": "承認済み",
+  "c92657bb7f2293ff": "承認が必要",
+  "f1e5c1be1ac92361": "承認",
+  "fcb5f3c4d4753326": "この接続ではコマンドを承認できません。ターミナルを使用できるクライアントを使ってください。",
   "65ccf4f8e049003e": "名前、アイコン、チェックアウト、アクションを管理するプロジェクトを選択してください。",
   "067beea7d8f6e2c9": "すべての環境を表示",
   "1bf6da50131340d4": "アクセントカラーの色相",
@@ -9308,7 +9835,6 @@
   "31ec0bc3424717ae": "サインインをキャンセル",
   "99bb27b91bab1824": "アカウントを変更",
   "bab85ed5989ef4df": "サインインを再試行",
-  "8c4f4ec4de08ed72": "接続",
   "032f6dd7ca55ec6f": "{environment} で {provider} からサインアウトしますか？このサインインを共有している実行中のスレッドは停止します。スレッドの履歴は保持されます。",
   "58239cd7288bdc37": "プロバイダーのサインイン用ターミナルは利用できなくなりました。",
   "99fff7aa0034e316": "プロバイダーのサインイン用ターミナルに入力を送信できませんでした。",
@@ -9865,6 +10391,12 @@
   "730403cb7148f085": "送信先のスレッド",
   "89555f39918ea6cc": "スレッドを検索",
   "178b06c26acf84d5": "すべてのスレッドを検索...",
+  "79f9ab280094d5eb": "Monthly weekdays are not available here",
+  "1f41516b2ca0eb5b": "Update this environment to schedule a weekday of each month.",
+  "98e95191ecca16d8": "Repeat",
+  "af115fe96798d68a": "Week of month",
+  "3d6b0d3f296a27d0": "Every week",
+  "ee6590d81a6db8dd": "{wert1} of every month",
   "a74b135340d3080e": "スケジュールタスクが未完成です",
   "f6a02b75da2751c7": "タイトル、プロンプト、プロジェクト、モデルを追加してください。",
   "ef4c41fe7b4ea12c": "無効なフィルター",
@@ -9951,6 +10483,15 @@
   "a844a27ea5562bea": "集約すると、最初の配信からの期間が終了したときに最新のペイロードで 1 回だけ実行します。キーが空の場合は通常どおり実行します。",
   "3251afd79525a3fd": "署名を必須にする",
   "c44384bc2871dca0": "本文の有効な HMAC-SHA256 署名がないリクエストを拒否します。",
+  "81be1b0bf35f07dd": "Every week",
+  "2138840b70e824ff": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " of every month"
+  ],
   "aceef99b454c3fd2": "実行時刻",
   "06c1387ed52a09c7": "毎週",
   "c252355a8f2e8f2d": "実行間隔",
@@ -9965,7 +10506,6 @@
   "0c816bce39329beb": "{label} を編集",
   "02f531b974fc3dd5": "1Password プロバイダーを追加",
   "acbf0b4710755dc1": "個人",
-  "bc714daca44e1826": "変更を保存",
   "787b3fff435313e4": [
     {
       "i": 1,
@@ -10106,6 +10646,7 @@
   "d549b07e6da417d6": "このアプリと、対象リリースがデータベースに対応している接続済みのすべてのマシンを切り替えます。",
   "a7963e0a4a243657": "更新トラック",
   "0dbc9c6e12b33a8f": "ホストされたアプリのリリースチャネルを切り替えます。",
+  "49f140aff6a00b3d": "FogBugz のグローバルケース一覧",
   "fe5ee6266a8106e0": "テーマ",
   "3540317917c8f48b": "システムに従う",
   "64c8eaaee17ddc77": "テーマの組み合わせ",
@@ -10155,6 +10696,13 @@
   "31c08fdf005eb2ba": "リセットされる項目: {settings}。",
   "53de7aafe0afc10d": "テーマの設定を元に戻せませんでした",
   "006bfa1846fe5dd2": "自動的に対応済みにするまでの非アクティブ日数",
+  "afd0f5501f4c9589": "Seconds before showing a slow-request warning. Set to 0 to disable.",
+  "dfb29cb2b2c7c76a": "Reset slow request warning threshold to default",
+  "b8bcf30a6a6e1da8": "Slow request warning threshold (seconds)",
+  "d5a1be4c34f08bc1": "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.",
+  "fa7d9b49c4c5cb61": "Minutes before retrying a model-capacity stop with the same model. Set to 0 to disable. Play resumes immediately.",
+  "1f4cb0bc6df52dea": "Model capacity retry delay (minutes)",
+  "6b40bde0c7d99404": "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.",
   "d9b0fbd680d5f175": "サイドバー",
   "d5dfd89c9a281386": "プロジェクトのグループ化をデフォルトにリセット",
   "cd5452cc9e13c818": "プロジェクトのグループ化",
@@ -11139,7 +11687,6 @@
   "b0d0aebadc521ed1": "保存されたブラウザーのキャプチャを、この日数が経過したら削除します。古いキャプチャのリンクは開けなくなります。",
   "fe4208562792c313": "古いローテーション済みログを削除",
   "8debac9c8e9cff47": "使われていないローテーション済みのログファイルを、この日数が経過したら削除します。現在のログは保持されます。",
-  "8e73b883d41d4102": "オフ",
   "80d58a3fd4e4212a": "プロジェクト",
   "de770505be25f1ff": "フォルダー",
   "ada7b9a4d96959d2": "スレッド",
@@ -11635,6 +12182,7 @@
   "817dbf1c068b62e7": "音声をテキストに変換する場所です。",
   "710d3e4f0243014c": "選択した環境 (利用不可)",
   "61088464d1b7174d": "利用できない環境",
+  "800966eb58181745": "モデルが対応している言語を確認しています…",
   "2b3e8ee4f31d1433": "「自動」では Mac の言語を使用します。言語は初回使用時にダウンロードされます。",
   "71184e5a54a69f1d": "プロバイダーが言語を自動的に検出します。",
   "ffb2653eb2d9fc1a": "{model} が言語を自動的に検出します。",
@@ -11798,7 +12346,6 @@
   "6340f81c024cfe12": "{environment} から継承",
   "49a60879f4348f46": "環境で設定",
   "ec6d6d39d1fd1bef": "組み込みのデフォルト",
-  "a2af8b308068156a": "デフォルトにリセット",
   "fc0af4b7a59ec012": "チェックアウトを選ぶにはプロジェクトを選択してください。",
   "9b6a2667a8af7869": "この環境は利用できなくなりました。",
   "514934c5c2d1d6ae": "このチェックアウトは、選択したプロジェクトと環境では利用できなくなりました。",
@@ -11815,6 +12362,7 @@
   "79b768229c9ef672": "メンテナンス",
   "54b188d65247e42f": "試験的機能",
   "af4b7734da1d5ce7": "音声",
+  "8992625b001441c0": "MGGM",
   "4ec62c39ca3192bf": "ソース管理と Issue",
   "f2bf529f85e05494": "共有とアクセス",
   "7cf24feddad00a5e": "環境設定",
@@ -11861,6 +12409,7 @@
   "cb309dc06cf679ae": "スヌーズ プリセット 時刻 後で 今夜 明日 来週 リマインド snooze",
   "6751449c6188912d": "使用量 クォータ レート制限 リセット 再開 復旧 続行 usage limit",
   "0aedae6a82c09429": "使用量 クォータ レート制限 リセット 復旧 続行 usage limit",
+  "688984c859c2bc7c": "Model capacity retry delay",
   "85dbcfec2d41f534": "非表示 折りたたみ 実行中 監視中 スレッド 受信トレイ サイドバー 棚 作業中 working",
   "405a2295152c9d77": "ベータ フォルダー プロジェクト ツリー クラシック サイドバー beta folders",
   "de42c4690914cee4": "ベータ シンプルなサイドバー フォルダー 行 複数行 ブランチ プルリクエスト 詳細 beta boring sidebar",
@@ -11870,9 +12419,6 @@
   "6826fa9579c22035": "ベータ 共有 ゲスト 招待 リンク チームメイト 閲覧 T3 Connect トンネル beta share guest",
   "f10c06cba0cdf7fe": "ベータ リンク 別のマシン VPS ピア エージェント そこで作業 委任 beta link machine",
   "bc0b409d89ce086e": "ベータ ワークフロー 永続 実行 自動化 ステップ スケジュール webhook フォルダー beta workflow",
-  "933dabf0700708af": "各ワークフローが履歴に残すスキップされた実行の数です。古いスキップされた実行は削除されます。何かを行った実行は常に残ります。",
-  "f172d7e5deb24f75": "保持するスキップされた実行をデフォルトに戻す",
-  "ba94015389f327bc": "保持するスキップされた実行",
   "4b2669dcdb7d3776": "ワークフロー 履歴 保持 削除 古い スキップ 実行 webhook workflow history retention skipped runs",
   "4a21cf825a2045b0": "ベータ Tab 補完 次のメッセージを予測 Claude Codex ゴーストテキスト autocomplete",
   "fea2dc36585c4a20": "Simlock デバイスホスト (アルファ版)",
@@ -11904,6 +12450,7 @@
   "c62e6427de46783e": "通知 サウンド アラート 完了 入力 承認 デスクトップ notification sound",
   "39267ba6064b8fac": "通知 トースト ポップアップ 完了 入力 承認 失敗 notification toast",
   "c32fde5fa4e76709": "言語 ロケール 翻訳 english 英語 deutsch ドイツ語 español スペイン語 français フランス語 português ポルトガル語 brasil chinese 中文 中国語 japanese 日本語 korean 한국어 韓国語 russian русский スウェーデン語 swedish svenska ロシア語 sprache idioma langue 语言 言語 언어 язык language",
+  "85dabd4bbe43d6e9": "Slow request warning threshold",
   "6ebe7130c2aedf31": "タイムスタンプ 時計 ロケール システム ブラウザー OS 12 時間制 24 時間制 timestamp clock",
   "23f7dd84f1f777f0": "出力 トークン 段落 バッファー 待機 ターン レガシー streaming",
   "28595b22d495356e": "差分 空白を無視 スペース 編集 デフォルト diff whitespace",
@@ -12048,11 +12595,31 @@
   "8d7631ea8e21d4f8": "ショートカットを押してください…",
   "d39dd343104c5458": "ショートカットを変更",
   "9c73aa0c2e2b4e7d": "ショートカットを選択",
+  "efc75c8e8c896b20": "pd-secrets sign-in interrupted on {wert1}",
+  "74d5d89dba1ea713": "The environment disconnected.",
+  "7e21333a0956c2ac": "pd-secrets is disconnected on {wert1}",
+  "ec704f3bd0265925": "This session cannot manage environment credentials.",
+  "b2964e8ef9d2a550": "Could not check pd-secrets",
+  "1bd6e081673149f1": "pd-secrets is connected",
+  "518ade3e1cb837d0": "pd-secrets is connected on {wert1}",
+  "42c2073fabe05829": "pd-secrets setup failed on {wert1}",
+  "5cf38b579f06d6e3": "Could not sign in to pd-secrets on {wert1}",
+  "417c18fc311c169a": "pd-secrets TOTP",
+  "1e7cc09a959df34b": "pd-secrets password",
+  "0e8b26d3c6169e71": "Signing in to pd-secrets",
+  "15cf2f99230d6452": "Sign in to pd-secrets",
+  "bb29f5c8171137bc": "TOTP code",
+  "c3c6c6b87e9d18ff": "Password Depot password",
+  "388ad6ab79cbf0ee": "Waiting for the environment to reconnect.",
+  "3c4e2f4ec76effcf": "Verify code",
+  "b86f260a9e3a690f": "check failed",
+  "8ccc8bdc63dc2f37": "Signing in and completing setup…",
+  "62f00defec23cc38": "Continue in background",
   "300a948f90c4d75c": "戻る",
   "2a50e229df85d553": "進む",
   "8aa6404c8018ea67": "T3 Code ホーム",
+  "ac9543bc015a0dbf": "Fogbugz Cases",
   "8e9626aa27cb188a": "Issue",
-  "9d2fc1003e82feb1": "使用量",
   "20283eb1dd6119f9": "{count, plural, other {{count} 個の添付ファイル}}",
   "ffedb03b620f97a9": "未送信の下書き",
   "90a349d827d1dcf5": "下書きを破棄",
@@ -12065,6 +12632,7 @@
   "27727bda79d97ffa": "プロジェクトとして追加できるのはフォルダーのみです",
   "eb9f51eb8bd8a43c": "スレッドにファイルをドロップすると添付できます。",
   "671a8b8ab44e83e2": "フォルダーをドロップしてプロジェクトを追加",
+  "fbcd3ef924b4c7a9": "Last activity",
   "3134603052b8f460": "、対応が必要",
   "18fc8976ddb6783d": "、失敗",
   "10ae251c9435642b": "、完了",
@@ -12076,8 +12644,11 @@
   "bcda2ccaa871dc46": "現在のプロジェクトで新しいスレッド: Shift+クリック ({shortcut})",
   "aa5c379423baace1": "現在のプロジェクトで新しいスレッド: Shift+クリック",
   "9d9d32b401d2931a": "{count, plural, one {{count} terminal process running} other {{count} terminal processes running}}",
+  "643c4b50feadc874": "Worktree: {path} ({branch})",
+  "fb7c44da0f0825ea": "Worktree: {path}",
   "ade06f6723949b39": "Error occurred",
   "021fe65858278fe9": "Snooze thread",
+  "162ce6c96258a8b8": "Dismiss {wert1} notification",
   "e7c18f33bc1326f7": "Setting up",
   "26375cafb52d0503": "Goal",
   "ad78fae7d373cf21": "Working",
@@ -12093,8 +12664,8 @@
   "2dd9d295c882ef65": "{count, plural, one {{count} linked issue} other {{count} linked issues}}",
   "8cf699ae75fd8067": "Pinned",
   "e9ced65134f2f36c": "Wake thread now",
-  "374dac09151d4578": "Pending",
   "a8f30f631e2b010e": "Waiting to sync with its environment",
+  "374dac09151d4578": "Pending",
   "aca5896600bf173e": "You're currently checked out on another branch.",
   "f665b5be60d8c144": [
     "Handed off from ",
@@ -12113,6 +12684,15 @@
   "f8fec76a8dea38d4": "Unsent draft",
   "b0b811c800c8af57": "Unpin thread",
   "4fca00950ff1db87": "Regenerating title",
+  "95f833efd5244749": [
+    "Dismiss ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " notification"
+  ],
   "467c8192b9726ba6": "Un-settle thread",
   "9e8470dfcf1004d6": "Settle thread",
   "a75fb28f41e65d1d": "{count, plural, =1 {対応済み、} other {対応済み {count} 件、}}",
@@ -12159,14 +12739,12 @@
   "c1a9fe8e24876f1d": "{count, plural, other {実行中の {count} 個のスレッドは中断されます。}}",
   "ecdf5f108ecc71d0": "{count, plural, other {{count} 件は再起動後に再開できます。}}",
   "0576c87870fb6389": "更新",
-  "948185631ef288e6": "{count, plural, other {{count} 件実行中}}",
   "3d9a2f6b9c114039": "プロバイダー",
   "f4baf8deafbb227d": "スキップ",
   "f938bb483eb3d189": "最後に再起動",
+  "f13e08bd3614112e": "そのマシンで T3 Code を更新してください",
   "9bca02be2b4d612a": "未接続",
   "2dcc418b6a13b83c": "手動での更新が必要",
-  "f13e08bd3614112e": "そのマシンで T3 Code を更新してください",
-  "3c3348c36a2695af": "そのマシンで更新トラックを変更してください",
   "fa8faa732a2688ef": "{channel} チャネル",
   "e65649675cb4cbaa": "オフ",
   "a1e7c08d9ef315c7": "読み込み中",
@@ -12183,6 +12761,7 @@
   "3ac986d604a2ad62": "このアプリは切り替えられません: サーバーが接続されていないため、データベースを確認できません。",
   "3bbb6e9ade0cf7e1": "そこで `{command}` を実行してください",
   "e7194946af611278": "プレビュービルドを実行中",
+  "3c3348c36a2695af": "そのマシンで更新トラックを変更してください",
   "f5eac23351c99297": "その Mac で Mac アプリを切り替えてください",
   "d7444fbde9a80f04": "1 分未満",
   "09c1af20e9323765": "{seconds} 秒後に再起動",
@@ -12240,6 +12819,78 @@
   "c6cf1b06e0433ca3": "セットアップの進行状況",
   "e0167c02ca493094": "{step}、ステップ {number}、{summary}",
   "6389dee75a7cb536": "{step}、ステップ {number}",
+  "5f30e6ffc74ef187": "Open Codex Forecast",
+  "5542a047844aa987": "Click to open Codex Forecast.",
+  "71b78e6b92311e69": "Loading forecast…",
+  "30c183a51c21f14f": "Forecast unavailable. A current estimate could not be read.",
+  "abd81e36a7011f0a": "Codex reset forecast",
+  "a38d690696263d51": "Statistical estimate, not a guaranteed reset.",
+  "09554224cf218fd1": "Chance within 24 hours",
+  "4f5cc63f152f4ab3": [
+    "Chance within ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " hours"
+  ],
+  "6ec044d9735311ca": "24-hour uncertainty range",
+  "a7cbc839631dbe27": [
+    "Last reset:",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    {
+      "t": "time",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "k": "_gt_value_3",
+        "v": "v"
+      }
+    }
+  ],
+  "84d04ff009eb0a80": [
+    "Time since last reset:",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "6f9b863fe10acb42": "Last reset: not reported",
+  "042c442562bd7fd4": [
+    "Forecast from",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    {
+      "t": "time",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "k": "_gt_value_3",
+        "v": "v"
+      }
+    },
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    "(local time). Updated every 60 minutes."
+  ],
+  "5f5d1a5f4aef71ab": "LunarWerx forecast of additional Codex resets. Separate from your regular account reset.",
   "5434b97f68b55d8f": "ペース超過: 期間の経過より速く消費しています",
   "4e518c48e00f45a9": "期間に対して適正なペース",
   "53e1b6487b5ddd6a": "ペース以下: 期間の残りに余裕があります",
@@ -12330,14 +12981,15 @@
   "9e5383009cd3f93b": "使用量の指標",
   "67070d5478b6aeec": "上限を更新",
   "93a3e5869ba37c86": "使用量を更新",
+  "9d2fc1003e82feb1": "使用量",
   "5dc5cdee2153cd8d": "上限を表示するには環境に接続してください。",
   "a9b664b4dc630ffa": "使用量を表示するには環境に接続してください。",
   "d2d071e45a2d6b89": "上限を表示するには環境を選択してください。",
   "c9180daea905a0a6": "使用量を表示するには環境を選択してください。",
   "f0297ec79e896a13": "{environment}: {error}",
+  "61571f4542da9903": "{count, plural, other {{formatted} セッション}}",
   "b01bf98dd90ee819": "API の推定額",
   "bab34b28e9ee8e88": "価格不明の使用量の詳細",
-  "61571f4542da9903": "{count, plural, other {{formatted} セッション}}",
   "2a57181a9d128463": "コストの {share} · {tokens} トークン",
   "d8a6a99fbdda0d3e": "トークンの {share} · {cost}",
   "ae86762909d453d2": "1 時間ごとの処理トークン",
@@ -12415,7 +13067,6 @@
   "c6fa2905d56a750c": "保存しました",
   "d9e3a6d46b5fb3e2": "変更の適用先: {destination}",
   "faa23eb0efd2a753": "保留中の変更を破棄",
-  "8b2c842e0f21cf71": "変更を破棄",
   "3a7b46756fabebb2": "失敗した保存を再試行",
   "444207c5e39fb191": "カスタムのモデル価格",
   "551ebfb727b3c9a4": "価格とマッピングは、選択した環境の過去と今後のすべての使用量に適用されます。",
@@ -12436,6 +13087,65 @@
   "37069a5ef57ee9fa": "プロバイダー別の 1 時間ごとのコスト",
   "aa73a1b4208bc912": "プロバイダー別の 1 日ごとの処理トークン",
   "5c3c0e3a9f3e4717": "プロバイダー別の 1 日ごとのコスト",
+  "b36fb4e03f815504": "Usage details",
+  "082da73bf39e1156": "Click for usage details.",
+  "b815517a89897f40": "Combined percentage unavailable: plan capacities are unknown or not comparable.",
+  "1ba3067d380a8b05": "No account-wide seven-day limit reported.",
+  "865b2d337160674f": " · {wert1} accounts, weighted by plan allowance",
+  "a80b15385953dde8": "Weekly period elapsed: not reported",
+  "ce40f4891028f7bd": "Weekly period elapsed: {wert1} of 7 days{wert2}",
+  "935667694a891af5": "; {wert1} periods not reported.",
+  "dd8ab69dbab3c939": "Banked resets: not reported",
+  "1e9621aeeee107c7": "Banked resets{wert1}: {wert2}",
+  "2618f719f70ea08b": "; {wert1} accounts not reported.",
+  "8af4b38898057feb": "Reported reset {wert1}; awaiting updated limits.",
+  "d1bee805c8f36d2e": "Next regular reset: {wert1} (local time)",
+  "704aa959538bef9d": "Reset {wert1}",
+  "9cf23f083f7972a5": "Reset not reported",
+  "406cf17d189659b3": "Plan capacity unknown",
+  "c857c8be9de91e96": "{wert1}× Plus allowance",
+  "3cc1f794a13362a3": "Period not reported",
+  "0ad7129610c185d0": "{wert1} of 7 days elapsed",
+  "b60f459fb8db2e35": " · {wert1} banked resets",
+  "bb93a6b25a665caf": "Updated {wert1}{wert2}. ",
+  "1c85b4d0c20fe79e": "Weekly limit, all accounts",
+  "9d0d140b8a0adc64": "Weekly limit, {wert1}",
+  "1adcb13cb72e241e": "Next banked reset expiry: ",
+  "a65b8555371d94f1": [
+    {
+      "t": "time",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    "(local time)"
+  ],
+  "8e6cd74a25516aeb": [
+    "(",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% remaining)"
+  ],
+  "62df421af7bf6c4c": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ": weekly limit unavailable"
+  ],
+  "0e4537e499b33191": "Outer ring: weekly allowance remaining. Inner segments: seven days elapsed. +N: banked resets.",
   "0bd41ff995d36a66": "キャッシュの読み取り",
   "3f0dfe0cb15a3272": "キャッシュの書き込み",
   "1c9d860be42b1c02": "出力",
@@ -12507,8 +13217,9 @@
   "672a3dae06b39402": "専用のページで開く",
   "7755500a4cde5066": "ペインを閉じる",
   "b8dcbc93a2ca1861": "この実行には含まれなくなりました。",
-  "115c69de3202f664": "開く",
   "a2bbf464a3be4882": "{count, plural, =1 {1 回目の試行} =2 {2 回目の試行} =3 {3 回目の試行} other {{count} 回目の試行}}",
+  "0398ca6c1d24b92d": "待機中、次の番",
+  "0af6d5ffd5166214": "{count, plural, other {待機中、前に {count} 件}}",
   "e39f89c909df4db0": "実行を再開できませんでした",
   "865f034346b82f47": "{title} をキャンセルしますか？エージェントは停止し、この実行は再開できなくなります。",
   "6bc75632fd9c9136": "実行をキャンセルできませんでした",
@@ -12535,11 +13246,17 @@
   "dd7a1e58c2553933": "{duration} 後にスリープ解除",
   "95cc952724dd7310": "まもなくスリープ解除",
   "3cc34921c0128593": "実行中",
-  "e777db2880f53a46": "回答なし",
   "dc90739d391a5e67": "あなたの回答: {choice}",
+  "4e96712d839ccbff": "{who}の回答: {choice}",
+  "e777db2880f53a46": "回答なし",
+  "201490988858b511": "{by} が取り下げ",
   "389f2563b5b763fd": "短いステップ",
+  "99451a5d2d40440f": "{by} が取り下げました。",
+  "3ee30a50b70fffab": "{by} が取り下げました: {reason}",
+  "92e129bf413a1220": "取り下げ済み",
   "a41c8d758121ad81": "スリープ",
   "9db248b770096984": "待機",
+  "49be26a27dcb30e5": "待機",
   "c76124517af28686": "{duration} 実行中",
   "89102905bf09b0e8": "ライブで見る",
   "bdf338cdff4118f0": "トランスクリプト",
@@ -12572,6 +13289,46 @@
   "8bffb377e2a6a7de": "そのバージョンはもう登録されていません",
   "f92d9132f7b85d1a": "ステップを読み込んでいます…",
   "6ebc59f64c761a49": "まだ何もありません。",
+  "19097cfb8f5a79cf": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "の回答: ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "k": "_gt_value_3",
+        "v": "v"
+      }
+    }
+  ],
+  "e7bbf693910057bf": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "の回答: ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "k": "_gt_value_3",
+        "v": "v"
+      }
+    },
+    ": ",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    }
+  ],
   "a759dccd157d7dae": [
     "あなたの回答: ",
     {
@@ -12602,6 +13359,14 @@
       "v": "v"
     }
   ],
+  "3759768c5d342c22": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "に回答"
+  ],
   "c98009be9a273b31": "実行を開く",
   "c8eb9be36d4d51ad": [
     {
@@ -12626,6 +13391,15 @@
   ],
   "02dfe6c63fd0b8a1": "理由を追加",
   "19abd94828a3bdbc": "先にエージェントに質問",
+  "e114d37b32ab0dc7": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "には理由が必要です。"
+  ],
+  "46d614fa7b4bf1e5": "ワークフローの実行",
   "a18721fa8f328361": "要対応",
   "bbf24e7920c1e86b": "実行中",
   "8d6e18d2ad832db6": "すべて",
@@ -12640,13 +13414,22 @@
   "b6409289e0c9a4dd": "ワークフロー",
   "035cb02ca1ae4952": "すべてのワークフロー ({count} 件)",
   "8eeb9cb07d7c59e1": "質問の種類",
-  "e4d1316c85ed7066": "この種類の質問はありません。",
   "e2131cbec8accfe3": "すべての種類",
-  "46d614fa7b4bf1e5": "ワークフローの実行",
   "1c635faa2fb45b8b": "まだ実行されていません。",
+  "e4d1316c85ed7066": "この種類の質問はありません。",
   "156ff7b625287a1e": "スキップ済みを非表示",
   "69b985b97ab45e6b": "スキップ済み {count} 件を表示",
   "2400254d362de84d": "ワークフローの実行を読み込んでいます…",
+  "cae5c3205c01d062": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "ワークフローファイルに問題があります。"
+    },
+    " ",
+    "正常に読み込めた最後のバージョンが引き続き実行されます。"
+  ],
+  "ed8ce6ebc73dc12d": "ファイルを開く",
   "145e1f7503ba3b2c": [
     "この環境には、そのリンクの実行はありません。",
     " ",
@@ -12672,16 +13455,6 @@
       "c": "ガイドを読む"
     }
   ],
-  "cae5c3205c01d062": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": "ワークフローファイルに問題があります。"
-    },
-    " ",
-    "正常に読み込めた最後のバージョンが引き続き実行されます。"
-  ],
-  "ed8ce6ebc73dc12d": "ファイルを開く",
   "5d8d278ff828102d": "すべてのワークフロー",
   "3b0f1659172107e4": "すべての種類",
   "39459da07479f482": "エージェント",
@@ -12825,650 +13598,5 @@
   "27d76249d09eb69f": "レビューガイドの準備ができました",
   "faa3bb26abb39c93": "レビューガイドの作成に失敗しました",
   "b7df38b7d8792d78": "ガイドを開く",
-  "9e91e9a77b664e4e": "レビューガイドを開始できませんでした",
-  "99d51127f573296b": "別のアカウント",
-  "8ec2c57414669b79": "2つ目の {tracker} ワークスペースまたはユーザーを接続します。",
-  "99963c0142e17f00": "新しい {tracker} アカウント用です。",
-  "6d8e4ebc889bace9": "アカウントを追加",
-  "8a883c4fbc127b68": "スタックの自動マージを有効にしています...",
-  "5fb2a26ae31e8983": "スタックの自動マージを有効にできませんでした",
-  "986d0dcbf4dd0098": "スタックの自動マージを有効にしました",
-  "f3ed1f63c8a3eef2": "要件が満たされると、{host} が #{number} までのスタックをマージします。",
-  "bd536a0a1754f6cb": "スタックの自動マージをキャンセルできませんでした",
-  "bb90ac3b2f3a72d5": "ホストが自動マージのキャンセルを拒否しました。更新してもう一度お試しください。",
-  "9c28753c777c37b7": "{count, plural, other {{term, select, mr {マージリクエスト {count} 件を自動マージしますか？} cr {変更リクエスト {count} 件を自動マージしますか？} other {プルリクエスト {count} 件を自動マージしますか？}}}}",
-  "a86b49982e18784d": "#{number} と、その下の未マージのレイヤーがすべて {host} の要件を満たしたら、{method} で {base} にマージします。すぐにマージされる場合があります。",
-  "b1afda5c964deee4": [
-    "スタックを自動マージ (",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    ")"
-  ],
-  "33d18dda74f6d7b3": "スタックの自動マージをキャンセル",
-  "012c67c7f1a99e33": "スタックを自動マージ",
-  "4a18481bea4b4ad5": "{environmentLabel} に新しいデバイスがサインインしました",
-  "4144ab6aa487528a": "{device} が {product} 経由で接続しました。心当たりがない場合は確認してください。",
-  "a10cfdb27152c757": "{count, plural, other {{count} 台のデバイス}}が {product} 経由で接続しました。心当たりがない場合は確認してください。",
-  "e0856d6a402ad821": "{organization} のポリシーでは、プロジェクトのワークツリーレイアウトコマンドは許可されていません。",
-  "206811f6f441bfc7": "このプロジェクトは独自のコマンドでワークツリーを準備しますが、現在の内容はまだ誰も承認していません。この接続では承認できません。ターミナルを使用できるクライアントから承認してください。",
-  "b8087c9a70c26da9": "ワークツリーレイアウトコマンドを承認できませんでした。",
-  "49eda70cfd56e621": "ワークツリースレッドの開始時と、そのフォルダーの復元時に実行されます",
-  "188ccaa1199f5611": "スレッドのワークツリーが削除されるときに実行されます",
-  "7e8476e7306acabe": "このプロジェクトにワークツリーコマンドの実行を許可しますか？",
-  "8e11914556fd8b13": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " は ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    " にある独自のコマンドでワークツリースレッドを準備します。コマンドはこの環境のマシン上で、あなたの権限で、エージェントのサンドボックスの外で実行されます。コマンドの内容が変わるたびに、もう一度確認されます。"
-  ],
-  "46807acd02a4ff72": "承認して続行",
-  "a9cb97fca6a6576b": "作成コマンド",
-  "90f45a354884ccdd": "削除コマンド",
-  "78e308ada516928b": "コマンドを承認できませんでした",
-  "a0c772d32a233da6": "承認を取り消せませんでした",
-  "0cdc8cdbed3e5eae": "ワークツリーレイアウト",
-  "c17b25519e2b194e": "ワークツリーレイアウトのコマンドを読み込めませんでした",
-  "5ccd5614c65f8d1f": "{kind} コマンドの承認を取り消す",
-  "80c3794a5fa12f3a": "{kind} コマンドを承認",
-  "f206891e124c77b0": [
-    "このプロジェクトの ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3.json"
-    },
-    " は、独自のコマンドでワークツリースレッドを準備します。コマンドはこの環境のマシン上で、あなたの権限で、ここで承認された内容のとおりにのみ実行されます。内容が変わったコマンドは、もう一度承認が必要です。"
-  ],
-  "f6a91589456cca50": "承認済み",
-  "c92657bb7f2293ff": "承認が必要",
-  "f1e5c1be1ac92361": "承認",
-  "fcb5f3c4d4753326": "この接続ではコマンドを承認できません。ターミナルを使用できるクライアントを使ってください。",
-  "7150557773b3818b": "待機中",
-  "efbeb3993ee2c3f5": "{pool} を待機中",
-  "0398ca6c1d24b92d": "待機中、次の番",
-  "0af6d5ffd5166214": "{count, plural, other {待機中、前に {count} 件}}",
-  "49be26a27dcb30e5": "待機",
-  "4e96712d839ccbff": "{who}の回答: {choice}",
-  "19097cfb8f5a79cf": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "の回答: ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "k": "_gt_value_3",
-        "v": "v"
-      }
-    }
-  ],
-  "e7bbf693910057bf": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "の回答: ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "k": "_gt_value_3",
-        "v": "v"
-      }
-    },
-    ": ",
-    {
-      "i": 4,
-      "k": "_gt_value_4",
-      "v": "v"
-    }
-  ],
-  "3759768c5d342c22": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "に回答"
-  ],
-  "e114d37b32ab0dc7": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "には理由が必要です。"
-  ],
-  "91aadfc843c600de": "Google アカウントを確認",
-  "201490988858b511": "{by} が取り下げ",
-  "99451a5d2d40440f": "{by} が取り下げました。",
-  "3ee30a50b70fffab": "{by} が取り下げました: {reason}",
-  "92e129bf413a1220": "取り下げ済み",
-  "800966eb58181745": "モデルが対応している言語を確認しています…",
-  "410dded6e21c280d": "退避がいっぱいです",
-  "1af8d12ac21cb183": "退避できるプロンプトは {max} 件までです。空きを作るには、どれかを復元するか削除してください。入力欄はそのままにしてあります。",
-  "381ceed77cb8b2b3": "{name} を停止",
-  "5b9fda36b610d25c": "停止",
-  "1d372f6d555dde3c": "すべてのデバイスを停止",
-  "06d3fe3e6b255d15": [
-    "他 ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 件"
-  ],
-  "f1b18820c0ab93ac": [
-    "他 ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 件をリンクされた項目で表示"
-  ],
-  "2bdeaa094b0c84f5": "サーバー環境の T3CODE_VSCODE_REMOTE_CLI を true または false に設定してください。",
-  "9d27f675747d87a1": "{editor} を利用できません（コード 69）。この環境に接続したウィンドウを開いて、もう一度お試しください。",
-  "fec7a9b4ef85d162": "{editor} が終了コード {code} を返しました。詳細を確認するには、この環境のターミナルでコマンドを実行してください。",
-  "7d444ebf7acfb480": "{editor} から応答がありません。ウィンドウがこの環境に接続されていることを確認して、もう一度お試しください。",
-  "17e3b8ec5c8035d8": "この環境では {editor} を開けません。",
-  "ee6f6291618321b4": "この環境で {editor} が見つかりません。コマンドがインストールされ、PATH に含まれていることを確認してください。",
-  "b2f99f58485edeec": "この環境で {editor} を起動できません。この環境のターミナルでコマンドを実行できるか確認してください。",
-  "15d9812aadaa1fc9": "{editor} でこのパスを開けません。",
-  "4503a8c585ce2047": "エディターのコマンドが失敗しました。",
-  "94d32abc2c01c541": "{editor} の応答を待っています…",
-  "2d52dc551266fd05": "エディターを開けませんでした",
-  "afad235e8f7afecf": "Open Fogbugz Cases",
-  "ab6f67e74cbcdf48": [
-    "FogBugz #",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "2ed352b8825c59b9": "Fogbugz-Cases",
-  "96d9b12fcd67dc1a": "FogBugz-Case-Git",
-  "14603c1e7da873f0": "Link this thread to a FogBugz case and allow source control access to open its Git files.",
-  "7dbd46504461f453": "Browsing cases requires a saved thread in a project with a FogBugz mapping.",
-  "fd250edc3c8b3ca0": "Unknown project",
-  "099a9776d362aba2": "Idle 24h",
-  "d03d0b0478d53383": "Idle Projects",
-  "912e4456cffdd7e7": "Source removed. This comment retains the last known snapshot.",
-  "59fd8df1e465247a": "Source changed. This comment cannot be assigned to the current lines.",
-  "d6fccecf2a163769": "Auto-redeem banked reset at 0% weekly limit",
-  "30427ff2dfe7316c": "Auto-redeem at 0%",
-  "d602f784040d3ff0": "Redeem a banked reset when a Codex account has no weekly allowance left. Applies to all Codex accounts on this environment, even when the picker is closed.",
-  "638b1a9fce2881cf": "FogBugz #{wert1}",
-  "e57ba6bd9f48677b": "{wert1}% remaining",
-  "ac03b7576111b0d8": "{wert1} (local time)",
-  "add971565dbb8e97": "not reported",
-  "d3538bbce3c72988": [
-    "Next banked reset expiry:",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    }
-  ],
-  "99e045a6f11e2fde": "キュー内のメッセージを移動できませんでした",
-  "2c5808f8e4bcaae7": "キュー内の{position}番目のメッセージを移動（ドラッグまたは上下の矢印キー）",
-  "1a4b78b6c9dec724": "Model at capacity",
-  "1d4c484edb12f324": "Automatic retry cancelled. Use Play to resume.",
-  "e7ee71114dea15f9": "Retry with the same model {wert1}",
-  "a3111bc5032b9249": "Use Play to retry with the same model",
-  "e817a07907ea17c5": "Schedule retry",
-  "4526a0a4e79e5eed": "Could not refresh review comments.",
-  "d5ea0941e51a2dad": "Source changed. This comment refers to the selected snapshot, not the current lines.",
-  "e0d02dd3945636a0": "Save comment",
-  "cb47b5907e24179f": "New file",
-  "117072c3108e16ff": "New folder",
-  "80af318ba589018b": "Upload files",
-  "50a0781c5495e5f4": "Upload case files",
-  "6a5795cb6764c9d3": "Delete selected",
-  "cb33a4d83db4588f": "case root",
-  "33d5ee88f2414368": [
-    "Drop files into ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "befa89471a19ebc2": "Commented lines were removed.",
-  "746e1ac7f4e2ebaa": "Comment location could not be identified.",
-  "cca32497ca3c0ae2": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    "Last known location: ",
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    },
-    "."
-  ],
-  "19c9610d9238d836": "Could not read the case file",
-  "0b8a99f607e47622": "Could not update case Git.",
-  "2b0a250533aa5fbb": "Could not change case files.",
-  "9d476f613d3c5842": "Drop individual files. Create folders in the case file tree first.",
-  "32ed3934a9798e7d": "Could not upload case files.",
-  "601a53cb5c185233": "Case Git actions",
-  "6dc8f75bc86a296e": "Save or discard the open file before using Git actions",
-  "ff255d2c45c78b9d": "Commit case files",
-  "bbff7193a65214a5": "Revert case files",
-  "39b46e1a6b980188": "Commit all local file changes and publish case commits to FogBugz.",
-  "330e6cdaba49105d": "Discard all uncommitted changes in this case checkout, including new files. Existing commits and ignored files are kept.",
-  "9f2943c46a4fc8c9": "Commit and publish",
-  "5e42ecffd43b9d3c": "Delete case files",
-  "ab7321d8f4380439": "Source control permission is required to prepare case files.",
-  "0fde65c945c07df5": "Loading case…",
-  "7cad8afca4cb2613": "Link this thread to a FogBugz case to open its Git files.",
-  "8c138bbd91923a5c": "Preparing case Git checkout…",
-  "bd1e7e958a9d2fc2": "Updating case files…",
-  "17c26fc7cf2118fc": [
-    {
-      "t": "GitCommitHorizontal",
-      "i": 1
-    },
-    "Commit…"
-  ],
-  "c5acc39f514ca83d": [
-    {
-      "t": "RotateCcw",
-      "i": 1
-    },
-    "Revert…"
-  ],
-  "4abf3b3c1b2ab5fd": [
-    {
-      "t": "RefreshCw",
-      "i": 1
-    },
-    "Update"
-  ],
-  "a6b82cca5ecfd8bf": "No uncommitted changes.",
-  "2e463c1f880b8d56": "Commit message",
-  "287a094d5b398dd1": [
-    "Delete “",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "k": "_gt_value_2",
-        "v": "v"
-      }
-    },
-    "” and any files inside it from this checkout?"
-  ],
-  "0da379a78e76414e": [
-    "Name in ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "cad849d07caf72b6": "Select environment",
-  "2921a30608525f3c": "Unable to open FogBugz case",
-  "ed78e9a89e5d1984": "Unable to process the case",
-  "54f0cb25ea38d8ae": "Search cases",
-  "7bf66ff0e9fce53a": "Case status",
-  "b2be70822d55f16a": "Open",
-  "7f7f6116f1c8f3a9": "Closed",
-  "a499c791eb893aff": "All statuses",
-  "e15c1a5064076784": "Assignee",
-  "354be6ceb1c3d693": "All assignees",
-  "2686221a3452a463": "T3 project",
-  "a2101ca2dba870fb": "All linked projects",
-  "e1f2a980218a1d4c": "Refreshing cases…",
-  "6c626f8c496c460b": "Loading cases…",
-  "c74b5449283aa2e1": "Case actions for #{wert1}",
-  "ee71a2d27ef992ee": "Fogbugz Cases",
-  "07f6ddc377d4d9a1": "Connect to an environment to load cases.",
-  "d05f56d2129e990b": "Search",
-  "987796c2241442d7": "Closed",
-  "3b5c47a544990370": "All statuses",
-  "95b3315d03ef3288": "Assigned to me",
-  "166dce8b067ef85d": "All assignees",
-  "e50d2e59f203338e": "All linked projects",
-  "a3cd3aa772e07082": "Connect FogBugz",
-  "a54836e7e9eb638b": "Set up your account in Settings > MGGM.",
-  "ac9afec38998fed1": "Link a project",
-  "4fa6427dbfeb451a": "Assign a FogBugz project or group in Settings > Projects.",
-  "16b6ac1fed3f7de1": "No matching cases",
-  "c4a3236b92f236c3": "Change the search or filters, or refresh the list.",
-  "db89367b182189de": "Priority",
-  "95cbbe8d3c13e8f2": "Assigned to",
-  "3eb056e2fa28f34d": "Showing the first 200 results. Narrow your search.",
-  "289d43595d10759e": "Unable to prepare FogBugz case files",
-  "999666e32f2324ce": "FogBugz case number",
-  "bcc1469a06cd3b7f": "Open FogBugz case",
-  "51d40d135f82d3b5": "FogBugz-Case-Git",
-  "1b3eb59ee8a6b934": "Unlink FogBugz case",
-  "6f417047b0caf11c": "Link FogBugz case",
-  "0e6d90e91e4c3ec5": "Link case",
-  "d60459c1ef55ebf8": [
-    "Prio ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "c8db1a06d52308c3": "Added to a new thread",
-  "4c53fddd8743e633": "Auto-Settle on",
-  "9dd54a353f73bd26": "Auto-Unsettle On reactivate",
-  "31570650c58f5e6e": "Auto-Analyze New Cases",
-  "6f9501d359a1542b": "Starts an analysis-only agent run for newly created cases assigned to you, or also after a later assignment. Uses the project's default model and may incur costs.",
-  "4a87c6774076107c": "Select a default model for this scope to run automatic case analysis.",
-  "a8c6f22b127d9db5": "Case-Git checkout folder",
-  "c1450f64ebbe76ac": "Absolute or project-relative path. Threads share {folder}/FB12345; empty keeps per-thread checkouts. For SVN projects, adding this folder to svn:ignore is recommended.",
-  "1d1b2a838ad48c43": "Separate per-thread checkouts",
-  "fcadd522b8f89fde": "FogBugz project or group",
-  "ba08cd0944c82a85": "FogBugz project for {wert1}",
-  "9cbb50cbc8676886": "FogBugz project",
-  "ddbbe3b7198d7e7c": "Loading projects…",
-  "b19ba67249bf53a4": "Group: {wert1}",
-  "44ceda1bb7430dc7": "FogBugz area",
-  "17000b8eba4ef45c": "FogBugz area for {wert1}",
-  "8407b96614cf63c0": "Loading areas…",
-  "9b402907312dd25a": "All areas",
-  "c7b610ccf16fd11b": "Area {wert1}",
-  "0ee44694148257bb": "Not linked",
-  "d1540535963566cf": [
-    "Group: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "b326bad60cfa2e2d": "Set up connection",
-  "3530fabda9aa918a": "All areas",
-  "75411d31942d034f": "Connected as {wert1}.",
-  "f62b343ae66c0311": "Base URL",
-  "e3ee6087fe537392": "FogBugz base URL",
-  "ca2c1237f26bfbff": "Account E-Mail",
-  "e106fa62c74eb674": "FogBugz account",
-  "182a659d70f8ea72": "Password",
-  "519c5e1662feb4b8": "Password (optional)",
-  "5815ab24da216489": "Changing the account clears its project and thread links.",
-  "82eaffc5af484063": "Sign in with your existing FogBugz account.",
-  "9b0c19226daa426e": "Leave empty to keep your current sign-in. Changing the URL keeps your project and thread links.",
-  "24b6297315342bf7": "FogBugz password",
-  "97322307767841af": "Account password",
-  "997a2067317806bc": "Keep current sign-in",
-  "fd3ef68c512d3405": "Enter your password to save these connection changes.",
-  "cad2f8e6636a6f0d": "Unsaved connection changes. Save changes to apply and verify them.",
-  "d4193f039d896123": "Connection verified: {wert1}.",
-  "b1823a42ec066784": "Disconnected. T3 threads and FogBugz cases are preserved.",
-  "bfdcdf0797e26cb3": "FogBugz compatibility",
-  "ba4cc2028b63cc06": "FogBugz automation",
-  "7de703a696b1aabd": "Sign in again to reconnect FogBugz.",
-  "bb71ddda2fa86e7a": [
-    "Could not check integration features:",
-    " ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " Use Test connection to retry."
-  ],
-  "e21546f5558d80e1": "Integration features have not been checked. Use Test connection to check this FogBugz version.",
-  "81eaf5657dab6a90": "Project groups are not supported by this FogBugz version. You can link individual projects. Existing group links are preserved but cannot load cases until FogBugz is updated.",
-  "e98d3d994321409f": "Automatic browser sign-in is not supported by this FogBugz version. Sign in directly in the Browser panel.",
-  "d1ef0fa93f3ecf89": "Case-Git is not supported by this FogBugz version. Threads and cases remain available; case files and automatic file synchronization require a FogBugz update.",
-  "6f7ec4827dd45a9d": "All integration features are supported.",
-  "eda8829bc2a872d7": "Update FogBugz to enable these features, then use Test connection to check again.",
-  "b1cc98c299246314": "pd-secrets によるブラウザーへのログインを許可",
-  "d580e58771dadd32": "信頼できるエージェントとログインページでのみ使用してください。入力された認証情報は両方から読み取れます。選択した環境に適用されます。",
-  "56c73bee6e191fe0": "Subversion",
-  "df6aeac841c232e6": "Runs svn update in ~/.claude/ daily at 06:00 and 13:00, in the environment’s local time.",
-  "1acc15b13820f8bf": "Requires a T3 environment with a ~/.claude/.svn/ directory. Select an environment with an SVN working copy.",
-  "1b3be838ab81bfab": "Auto-SVN-Update ~/.claude/",
-  "3448e7110cee297c": "Redeem a banked reset during its last hour before expiry, even when the model picker is closed. Applies to Codex accounts on this environment.",
-  "94cc31bd19464843": "Reset Redeem expiring banked resets to default",
-  "c4c5ba504adce2a3": "Redeem expiring banked resets",
-  "207f986ade776117": "Layout",
-  "78c310c8df8e0b96": "Group idle threads by activity and project, with compact project cards and group separators.",
-  "ece7e79a4074098c": "Reset MGGM thread layout to default",
-  "6072c915b4477ebb": "MGGM thread layout",
-  "49f140aff6a00b3d": "FogBugz のグローバルケース一覧",
-  "72be593692663630": "スレッド一覧の下に FogBugz のケース一覧へのショートカットを表示します。",
-  "14fdec436d8cd0f8": "Bash script on this environment, run after successful sign-in. Use an absolute path or ~/; leave empty to skip.",
-  "7116efc4de391dc6": "Reset pd-secrets post-login script to default",
-  "f9b3e1850f2ff5fd": "Post-login script",
-  "55246d5fe32f1ffe": "No script",
-  "79f9ab280094d5eb": "Monthly weekdays are not available here",
-  "1f41516b2ca0eb5b": "Update this environment to schedule a weekday of each month.",
-  "98e95191ecca16d8": "Repeat",
-  "af115fe96798d68a": "Week of month",
-  "3d6b0d3f296a27d0": "Every week",
-  "ee6590d81a6db8dd": "{wert1} of every month",
-  "81be1b0bf35f07dd": "Every week",
-  "2138840b70e824ff": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " of every month"
-  ],
-  "afd0f5501f4c9589": "Seconds before showing a slow-request warning. Set to 0 to disable.",
-  "dfb29cb2b2c7c76a": "Reset slow request warning threshold to default",
-  "b8bcf30a6a6e1da8": "Slow request warning threshold (seconds)",
-  "d5a1be4c34f08bc1": "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.",
-  "fa7d9b49c4c5cb61": "Minutes before retrying a model-capacity stop with the same model. Set to 0 to disable. Play resumes immediately.",
-  "1f4cb0bc6df52dea": "Model capacity retry delay (minutes)",
-  "6b40bde0c7d99404": "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.",
-  "8992625b001441c0": "MGGM",
-  "688984c859c2bc7c": "Model capacity retry delay",
-  "85dabd4bbe43d6e9": "Slow request warning threshold",
-  "efc75c8e8c896b20": "pd-secrets sign-in interrupted on {wert1}",
-  "74d5d89dba1ea713": "The environment disconnected.",
-  "7e21333a0956c2ac": "pd-secrets is disconnected on {wert1}",
-  "ec704f3bd0265925": "This session cannot manage environment credentials.",
-  "b2964e8ef9d2a550": "Could not check pd-secrets",
-  "1bd6e081673149f1": "pd-secrets is connected",
-  "518ade3e1cb837d0": "pd-secrets is connected on {wert1}",
-  "42c2073fabe05829": "pd-secrets setup failed on {wert1}",
-  "5cf38b579f06d6e3": "Could not sign in to pd-secrets on {wert1}",
-  "417c18fc311c169a": "pd-secrets TOTP",
-  "1e7cc09a959df34b": "pd-secrets password",
-  "0e8b26d3c6169e71": "Signing in to pd-secrets",
-  "15cf2f99230d6452": "Sign in to pd-secrets",
-  "bb29f5c8171137bc": "TOTP code",
-  "c3c6c6b87e9d18ff": "Password Depot password",
-  "388ad6ab79cbf0ee": "Waiting for the environment to reconnect.",
-  "3c4e2f4ec76effcf": "Verify code",
-  "b86f260a9e3a690f": "check failed",
-  "8ccc8bdc63dc2f37": "Signing in and completing setup…",
-  "62f00defec23cc38": "Continue in background",
-  "ac9543bc015a0dbf": "Fogbugz Cases",
-  "fbcd3ef924b4c7a9": "Last activity",
-  "643c4b50feadc874": "Worktree: {path} ({branch})",
-  "fb7c44da0f0825ea": "Worktree: {path}",
-  "162ce6c96258a8b8": "Dismiss {wert1} notification",
-  "95f833efd5244749": [
-    "Dismiss ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " notification"
-  ],
-  "5f30e6ffc74ef187": "Open Codex Forecast",
-  "5542a047844aa987": "Click to open Codex Forecast.",
-  "71b78e6b92311e69": "Loading forecast…",
-  "30c183a51c21f14f": "Forecast unavailable. A current estimate could not be read.",
-  "abd81e36a7011f0a": "Codex reset forecast",
-  "a38d690696263d51": "Statistical estimate, not a guaranteed reset.",
-  "09554224cf218fd1": "Chance within 24 hours",
-  "4f5cc63f152f4ab3": [
-    "Chance within ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " hours"
-  ],
-  "6ec044d9735311ca": "24-hour uncertainty range",
-  "a7cbc839631dbe27": [
-    "Last reset:",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    {
-      "t": "time",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "k": "_gt_value_3",
-        "v": "v"
-      }
-    }
-  ],
-  "84d04ff009eb0a80": [
-    "Time since last reset:",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    }
-  ],
-  "6f9b863fe10acb42": "Last reset: not reported",
-  "042c442562bd7fd4": [
-    "Forecast from",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    {
-      "t": "time",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "k": "_gt_value_3",
-        "v": "v"
-      }
-    },
-    {
-      "i": 4,
-      "k": "_gt_value_4",
-      "v": "v"
-    },
-    "(local time). Updated every 60 minutes."
-  ],
-  "5f5d1a5f4aef71ab": "LunarWerx forecast of additional Codex resets. Separate from your regular account reset.",
-  "b36fb4e03f815504": "Usage details",
-  "082da73bf39e1156": "Click for usage details.",
-  "b815517a89897f40": "Combined percentage unavailable: plan capacities are unknown or not comparable.",
-  "1ba3067d380a8b05": "No account-wide seven-day limit reported.",
-  "865b2d337160674f": " · {wert1} accounts, weighted by plan allowance",
-  "a80b15385953dde8": "Weekly period elapsed: not reported",
-  "ce40f4891028f7bd": "Weekly period elapsed: {wert1} of 7 days{wert2}",
-  "935667694a891af5": "; {wert1} periods not reported.",
-  "dd8ab69dbab3c939": "Banked resets: not reported",
-  "1e9621aeeee107c7": "Banked resets{wert1}: {wert2}",
-  "2618f719f70ea08b": "; {wert1} accounts not reported.",
-  "8af4b38898057feb": "Reported reset {wert1}; awaiting updated limits.",
-  "d1bee805c8f36d2e": "Next regular reset: {wert1} (local time)",
-  "704aa959538bef9d": "Reset {wert1}",
-  "9cf23f083f7972a5": "Reset not reported",
-  "406cf17d189659b3": "Plan capacity unknown",
-  "c857c8be9de91e96": "{wert1}× Plus allowance",
-  "3cc1f794a13362a3": "Period not reported",
-  "0ad7129610c185d0": "{wert1} of 7 days elapsed",
-  "b60f459fb8db2e35": " · {wert1} banked resets",
-  "bb93a6b25a665caf": "Updated {wert1}{wert2}. ",
-  "1c85b4d0c20fe79e": "Weekly limit, all accounts",
-  "9d0d140b8a0adc64": "Weekly limit, {wert1}",
-  "1adcb13cb72e241e": "Next banked reset expiry: ",
-  "a65b8555371d94f1": [
-    {
-      "t": "time",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "k": "_gt_value_2",
-        "v": "v"
-      }
-    },
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    },
-    "(local time)"
-  ],
-  "8e6cd74a25516aeb": [
-    "(",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "% remaining)"
-  ],
-  "62df421af7bf6c4c": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    ": weekly limit unavailable"
-  ],
-  "0e4537e499b33191": "Outer ring: weekly allowance remaining. Inner segments: seven days elapsed. +N: banked resets.",
-  "bec5afb92367b555": "{count} 件のトラッカー",
-  "043ed931475cebd1": "課題一覧に戻る",
-  "dee82fdabed40f5b": "トラッカーを選択すると課題が表示されます。",
-  "ccbeda7327cdc5e1": "ケースを更新",
-  "e6843bb7f7942888": "現在の FogBugz アカウントまたはプロジェクトでは、このケースを表示できません。",
-  "e29aa628f19225cf": "作成日時",
-  "e74a14ffc15ecb32": "通知日時",
-  "fa1c5fb0735a6288": "最終更新日時"
+  "9e91e9a77b664e4e": "レビューガイドを開始できませんでした"
 }

@@ -13,7 +13,11 @@ import {
 import type { FogBugzCase } from "@t3tools/contracts";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 
-export function FogBugzCategoryIcon({ item }: { item: FogBugzCase }) {
+export function FogBugzCategoryIcon({
+  item,
+}: {
+  item: Pick<FogBugzCase, "categoryId" | "categoryName" | "categoryIconType">;
+}) {
   // Category overrides follow FogBugz's CategoryFAIconClassForCategory.
   const Icon =
     item.categoryId === 3

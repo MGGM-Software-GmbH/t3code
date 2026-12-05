@@ -405,4 +405,227 @@ describe("FogBugz API", () => {
       );
     }
   });
+
+  it("parses styled labels on case lists and extended falldetail metadata, attachments, and mutations", async () => {
+    const calls: Array<{ cmd: string | null; params: Record<string, string> }> = [];
+    const fallDetailJson = JSON.stringify({
+      fMostRecentEventFirst: true,
+      fMggmView: true,
+      fCanChangeLabels: true,
+      fAllowEventReactions: true,
+      fCaseNotificationsEnabled: true,
+      dtDue: "2026-12-20T12:00:00Z",
+      sCustomerEmail: "customer@example.test",
+      tags: ["urgent", "billing"],
+      uuidXtProject: "{AAAA-1111}",
+      sXtProject: "Client -> Main",
+      parent: {
+        ixBug: 10,
+        fReadable: true,
+        fOpen: true,
+        sTitle: "Parent case",
+        sStatus: "Active",
+        ixCategory: 2,
+        sCategory: "Feature",
+        nIconType: 2,
+        ixProject: 12,
+        sProject: "OPS",
+      },
+      subcases: [{ ixBug: 55, fReadable: false, fOpen: false }],
+      notifications: {
+        serverNow: "2026-12-05T18:00:00Z",
+        caseSnapshot: "snap-case",
+        events: [
+          {
+            event: 501,
+            bug: 42,
+            notified: "2026-12-05T17:00:00",
+            oldest: "2026-12-05T17:00:00",
+            read: null,
+            actor: "Jane Doe",
+            original: null,
+            reason: 2,
+            reasonLabel: "Zugewiesen",
+            snapshot: "snap-ev-501",
+            undoUntil: "2026-12-05T18:55:00",
+          },
+        ],
+      },
+      hinweise: {
+        zielfehler: "",
+        zuordnungFehlt: false,
+        zuordnungText: "",
+        freigabeFehlt: true,
+        freigabeText: "Approval missing",
+        bugAbrechenbar: false,
+        bugText: "",
+        mehrGesamt: "",
+        mehrFreigabe: "",
+        erstpruefung: true,
+        metadatenZustand: "vorhanden",
+        metadatenVorschlag: {
+          vorschlagId: 99,
+          werte: {
+            falltitel: "Improved title",
+            kategorie: 2,
+            labels: [7],
+          },
+          katalog: {
+            kategorien: { "2": "Feature" },
+            labels: {
+              "7": {
+                id: 7,
+                name: "Prio 0",
+                color: "cc0000",
+                description: "Critical",
+                mggmOnly: true,
+              },
+            },
+          },
+        },
+      },
+      eventsMeta: {
+        "501": {
+          fPinned: true,
+          nPinOrder: 1,
+          dtPinned: "2026-12-05T17:30:00Z",
+          fCanTogglePin: true,
+          fCanToggleInternal: true,
+          fEditable: true,
+          fEmail: true,
+          sFormat: "",
+          ixEdit: 4,
+          dtRevised: "2026-12-05T17:45:00Z",
+          sRevisedBy: "Editor",
+          sEmailOverride: "Revised plaintext email body",
+          fCanAddReaction: true,
+          reactions: [
+            {
+              key: "+1",
+              count: 1,
+              mine: true,
+              users: [{ id: 7, name: "Test Person", dt: "2026-12-05T17:40:00Z" }],
+            },
+          ],
+        },
+      },
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      const params = new URLSearchParams(String(init?.body));
+      calls.push({ cmd: params.get("cmd"), params: Object.fromEntries(params.entries()) });
+      switch (params.get("cmd")) {
+        case "listCategories":
+          return new Response(
+            "<response><categories><category><ixCategory>1</ixCategory><sCategory>Bug</sCategory><nIconType>1</nIconType><fDeleted>false</fDeleted></category><category><ixCategory>2</ixCategory><sCategory>Feature</sCategory><nIconType>2</nIconType><fDeleted>false</fDeleted></category><category><ixCategory>3</ixCategory><sCategory>Old</sCategory><nIconType>1</nIconType><fDeleted>true</fDeleted></category></categories></response>",
+          );
+        case "listPriorities":
+          return new Response(
+            "<response><priorities><priority><ixPriority>2</ixPriority><sPriority>Normal</sPriority></priority><priority><ixPriority>1</ixPriority><sPriority>Urgent</sPriority></priority></priorities></response>",
+          );
+        case "listFixFors":
+          return new Response(
+            "<response><fixfors><fixfor><ixFixFor>1</ixFixFor><sFixFor>Undecided</sFixFor><fDeleted>false</fDeleted></fixfor><fixfor><ixFixFor>8</ixFixFor><sFixFor>Release 2</sFixFor><fDeleted>false</fDeleted></fixfor></fixfors></response>",
+          );
+        case "listLabels":
+          return new Response(
+            '<response><labels><label ixCaseLabel="7" name="Prio 0" description="Critical" color="cc0000" mggmOnly="1" /></labels></response>',
+          );
+        case "listCaseXtProjects":
+          return new Response(
+            '<response><xtProjects><xtProject uuid="{AAAA-1111}" name="Client -&gt; Main" /></xtProjects></response>',
+          );
+        case "search":
+          if (params.get("cols")?.includes("falldetail")) {
+            return new Response(
+              `<response><cases><case><ixBug>42</ixBug><ixFixFor>8</ixFixFor><sFixFor>Release 2</sFixFor><labels><label ixCaseLabel="7" name="Prio 0" description="Critical" color="cc0000" mggmOnly="1" /></labels><events><event><ixBugEvent>501</ixBugEvent><sPerson>Sender</sPerson><dt>2026-12-05T16:00:00Z</dt><s>Original raw body</s><rgAttachments><attachment><sFileName>spec.pdf</sFileName><sURL>default.asp?pg=pgDownload&amp;ixAttachment=9</sURL></attachment></rgAttachments></event></events><falldetail><![CDATA[${fallDetailJson}]]></falldetail></case></cases></response>`,
+            );
+          }
+          return new Response(
+            '<response><cases><case ixBug="42"><ixBug>42</ixBug><sTitle>Case 42</sTitle><ixProject>12</ixProject><ixArea>1</ixArea><sProject>OPS</sProject><sStatus>Active</sStatus><fOpen>true</fOpen><ixPersonAssignedTo>7</ixPersonAssignedTo><sPersonAssignedTo>Dev</sPersonAssignedTo><ixPriority>1</ixPriority><sPriority>Urgent</sPriority><ixCategory>1</ixCategory><sCategory>Bug</sCategory><dtOpened>2026-12-01T00:00:00Z</dtOpened><dtCaseNotified></dtCaseNotified><dtLastUpdated>2026-12-05T00:00:00Z</dtLastUpdated><labels><label ixCaseLabel="7" name="Prio 0" description="Critical" color="cc0000" mggmOnly="1" /></labels></case></cases></response>',
+          );
+        default:
+          return new Response("<response><ok/></response>");
+      }
+    });
+    const api = new FogBugzApi("https://fogbugz.example/", fetch);
+    const listed = await api.cases("tok", "42");
+    expect(listed[0]?.labels).toEqual([
+      { id: 7, name: "Prio 0", color: "cc0000", description: "Critical", mggmOnly: true },
+    ]);
+
+    const details = await api.caseDetails("tok", 42, true);
+    expect(details.mostRecentEventFirst).toBe(true);
+    expect(details.mggmView).toBe(true);
+    expect(details.canChangeLabels).toBe(true);
+    expect(details.allowEventReactions).toBe(true);
+    expect(details.milestoneId).toBe(8);
+    expect(details.parent?.title).toBe("Parent case");
+    expect(details.subcases).toEqual([{ id: 55, readable: false, open: false }]);
+    expect(details.notifications?.caseSnapshot).toBe("snap-case");
+    expect(details.notifications?.events[0]?.notifiedAt).toBe("2026-12-05T17:00:00Z");
+    expect(details.notifications?.events[0]?.undoUntil).toBe("2026-12-05T18:55:00Z");
+    expect(details.hinweise?.metadatenVorschlag?.werte.falltitel).toBe("Improved title");
+    expect(details.events[0]).toMatchObject({
+      id: 501,
+      text: "Revised plaintext email body",
+      angepinnt: true,
+      pinOrder: 1,
+      editable: true,
+      isEmail: true,
+      ixEdit: 4,
+      revisedBy: "Editor",
+      canAddReaction: true,
+      attachments: [
+        {
+          fileName: "spec.pdf",
+          url: "https://fogbugz.example/default.asp?pg=pgDownload&ixAttachment=9",
+        },
+      ],
+    });
+    expect(details.events[0]?.reactions?.[0]?.key).toBe("+1");
+
+    const sampleCase = {
+      ...listed[0]!,
+      editing: {
+        operations: ["edit" as const, "assign" as const],
+        latestEventId: 501,
+        statusId: 1,
+      },
+    };
+    expect(await api.caseOptions("tok", sampleCase, "priority", 7)).toEqual([
+      { id: 1, name: "1 - Urgent" },
+      { id: 2, name: "2 - Normal" },
+    ]);
+    expect(await api.caseOptions("tok", sampleCase, "category", 7)).toEqual([
+      { id: 1, name: "Bug" },
+      { id: 2, name: "Feature" },
+    ]);
+    expect(await api.caseOptions("tok", sampleCase, "milestone", 7)).toEqual([
+      { id: 1, name: "Undecided" },
+      { id: 8, name: "Release 2" },
+    ]);
+    expect(await api.caseOptions("tok", sampleCase, "labels", 7)).toEqual([
+      { id: 7, name: "Prio 0", color: "cc0000", description: "Critical", mggmOnly: true },
+    ]);
+    expect(await api.caseOptions("tok", sampleCase, "xtProject", 7)).toEqual([
+      { id: 1, name: "Client -> Main", value: "{AAAA-1111}" },
+    ]);
+
+    await api.updateCaseLabels("tok", 42, "add", [7]);
+    await api.editBugEvent("tok", 501, "Updated", 4, true);
+    await api.toggleBugEventReaction("tok", 501, "+1");
+    await api.toggleBugEventPin("tok", 501, true);
+    await api.toggleBugEventInternal("tok", 501, true);
+    await api.confirmCaseNotification("tok", 42, 0, "snap-case");
+    await api.restoreCaseNotification("tok", 42, 501, "snap-restore");
+    expect(calls.slice(-7).map((entry) => entry.cmd)).toEqual([
+      "addLabelsToCase",
+      "editBugEvent",
+      "toggleBugEventReaction",
+      "toggleBugEventPin",
+      "toggleBugEventInternal",
+      "confirmCaseNotification",
+      "restoreCaseNotification",
+    ]);
+  });
 });

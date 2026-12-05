@@ -5,7 +5,7 @@ import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import type {
   EnvironmentId,
   FogBugzCaseContext,
-  FogBugzEditTarget,
+  FogBugzThreadTarget,
   ThreadId,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
@@ -32,7 +32,7 @@ export function FogBugzFallThreads({
   refresh,
 }: {
   environmentId: EnvironmentId;
-  target: typeof FogBugzEditTarget.Type;
+  target: typeof FogBugzThreadTarget.Type;
   verknuepfungen: NonNullable<FogBugzCaseContext["projektVerknuepfungen"]>;
   refresh: () => void;
 }) {

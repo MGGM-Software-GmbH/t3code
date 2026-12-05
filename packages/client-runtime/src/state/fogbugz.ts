@@ -68,7 +68,12 @@ export function createFogBugzEnvironmentAtoms<R, E>(
         const { target } = yield* EnvironmentSupervisor;
         return yield* caseContext.run(yield* AtomRegistry.AtomRegistry, {
           environmentId: target.environmentId,
-          input: { projectId, caseId, account, mitFallkopf: true },
+          input: {
+            ...(projectId === undefined ? {} : { projectId }),
+            caseId,
+            account,
+            mitFallkopf: true,
+          },
         });
       }),
       refreshTrigger,

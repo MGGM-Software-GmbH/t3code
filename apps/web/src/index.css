@@ -265,6 +265,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-fogbugz-event-header: light-dark(#eff1f3, #192430);
   --color-fogbugz-event-body: light-dark(#fff, #213140);
   --color-fogbugz-event-border: light-dark(#99a6b2, #52687d);
+  --color-fogbugz-event-pinned-header: light-dark(#e9f2fb, #1a2c3d);
+  --color-fogbugz-event-pinned-border: light-dark(#4e7fa8, #588ab6);
+  --color-fogbugz-event-internal-header: light-dark(#faf4e4, #2e2618);
+  --color-fogbugz-event-internal-border: light-dark(#cbb06b, #8b7438);
+  --color-fogbugz-notice-unread-bg: light-dark(#fff8db, #352b14);
+  --color-fogbugz-notice-unread-border: light-dark(#e0b443, #9f7c26);
+  --color-fogbugz-alert-error-bg: light-dark(#fdf2f2, #38181a);
+  --color-fogbugz-alert-error-border: light-dark(#d9534f, #b04643);
+  --color-fogbugz-alert-warn-bg: light-dark(#fef9e7, #332914);
+  --color-fogbugz-alert-warn-border: light-dark(#d4a017, #9c7a22);
+  --color-fogbugz-link: light-dark(#1d4ed8, #7cc4ff);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--contrast-accent-foreground);
   --color-accent: var(--accent);

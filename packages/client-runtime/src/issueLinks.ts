@@ -80,9 +80,81 @@ const LINEAR_LINK_HINT_PATTERN = new RegExp(
   "i",
 );
 
+const FOGBUGZ_CASE_LINK_HINT_PATTERN =
+  /(?:default\.asp\?(?:\d+|[^)\s#]*\bixBug=\d+)|\/f\/cases\/\d+)/i;
+
 /** A cheap pre-check, so text without such a link never asks for the bindings. */
 export function mayContainStandaloneIssueLink(text: string): boolean {
   return LINEAR_LINK_HINT_PATTERN.test(text);
+}
+
+/** Cheap pre-check so messages without a FogBugz case URL never query FogBugz status. */
+export function mayContainFogBugzCaseLink(text: string): boolean {
+  return FOGBUGZ_CASE_LINK_HINT_PATTERN.test(text);
+}
+
+export interface FogBugzCaseLink {
+  readonly caseId: number;
+  readonly eventId?: number;
+  readonly host: string;
+}
+
+export function parseFogBugzEventFragment(url: string | undefined): number | undefined {
+  if (!url) return undefined;
+  try {
+    const hash = new URL(url).hash.replace(/^#/, "");
+    const match = /^(?:BugEvent\.|bugevent_)?(\d+)$/i.exec(hash);
+    if (!match) return undefined;
+    const eventId = Number(match[1]);
+    return Number.isSafeInteger(eventId) && eventId > 0 ? eventId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Parses a FogBugz case link belonging to the connected `baseUrl` (default.asp?<id>,
+ * default.asp?...&ixBug=<id>, or f/cases/<id>), rejecting other origins or path prefixes.
+ */
+export function parseFogBugzCaseUrl(url: string, baseUrl: string): FogBugzCaseLink | null {
+  try {
+    const target = new URL(url);
+    const base = new URL(baseUrl);
+    if (target.origin.toLowerCase() !== base.origin.toLowerCase()) return null;
+    const basePrefix = base.pathname.replace(/\/*$/, "/");
+    if (!target.pathname.toLowerCase().startsWith(basePrefix.toLowerCase())) return null;
+    const relativePath = target.pathname.slice(basePrefix.length).replace(/^\/+/, "");
+
+    let rawCaseId: string | null = null;
+    if (/^default\.asp$/i.test(relativePath)) {
+      const bareQuery = target.search.slice(1);
+      const bareMatch = /^(\d+)$/.exec(bareQuery);
+      if (bareMatch) {
+        rawCaseId = bareMatch[1]!;
+      } else {
+        const pg = (target.searchParams.get("pg") ?? "").toLowerCase();
+        if (!pg || pg === "pgeditbug") {
+          const ixBug = target.searchParams.get("ixBug") ?? target.searchParams.get("ixbug");
+          if (ixBug && /^\d+$/.test(ixBug)) rawCaseId = ixBug;
+        }
+      }
+    } else {
+      const fCasesMatch = /^f\/cases\/(\d+)(?:\/|$)/i.exec(relativePath);
+      if (fCasesMatch) rawCaseId = fCasesMatch[1]!;
+    }
+
+    if (!rawCaseId) return null;
+    const caseId = Number(rawCaseId);
+    if (!Number.isSafeInteger(caseId) || caseId <= 0 || caseId > 2_147_483_647) return null;
+    const eventId = parseFogBugzEventFragment(url);
+    return {
+      caseId,
+      ...(eventId !== undefined ? { eventId } : {}),
+      host: `fogbugz:${baseUrl}`,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**

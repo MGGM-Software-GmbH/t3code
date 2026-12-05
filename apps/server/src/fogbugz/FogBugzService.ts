@@ -330,7 +330,9 @@ export const layer = Layer.effect(
         current.personId !== input.personId
       )
         return yield* new FogBugzError({ code: "case_conflict" });
-      return yield* caseForProject(input.projectId, input.caseId);
+      return input.projectId === undefined
+        ? yield* accessibleCase(input.caseId)
+        : yield* caseForProject(input.projectId, input.caseId);
     });
     const writeThreadLink = Effect.fn("FogBugz.writeThreadLink")(function* (
       threadId: ThreadId,
@@ -472,11 +474,21 @@ export const layer = Layer.effect(
               : yield* caseForProject(rows[0].projectId, input.caseId);
         } else if (input.account) {
           item = yield* editTarget({ ...input, ...input.account });
-        } else {
+        } else if (input.projectId !== undefined) {
           item = yield* caseForProject(input.projectId, input.caseId);
+        } else {
+          item = yield* accessibleCase(input.caseId);
         }
         const current = yield* authenticated();
         const mitFallkopf = "mitFallkopf" in input && input.mitFallkopf === true;
+        let matchedProjectId: ProjectId | undefined =
+          "projectId" in input ? input.projectId : undefined;
+        if (mitFallkopf && matchedProjectId === undefined) {
+          const allLinks = yield* resolveProjectLinks(yield* projectLinks()).pipe(
+            Effect.catchTags({ FogBugzError: () => Effect.succeed([]) }),
+          );
+          matchedProjectId = allLinks.find((link) => matchesCase(link, item))?.projectId;
+        }
         const [details, releaseKopf] = yield* Effect.all(
           [
             call((api, token) => api.caseDetails(token, item.id, mitFallkopf)),
@@ -496,12 +508,13 @@ export const layer = Layer.effect(
           url: new URL(`default.asp?${item.id}`, current.current.baseUrl).href,
           ...details,
           ...releaseKopf,
-          ...(mitFallkopf && "projectId" in input
+          ...(mitFallkopf && matchedProjectId !== undefined
             ? {
+                linkedProjectId: matchedProjectId,
                 projektVerknuepfungen: yield* sql<{ id: ThreadId; titel: string | null }>`
               SELECT t.thread_id AS id, CASE WHEN f.case_id = ${item.id} THEN t.title END AS titel
               FROM orchestration_v2_projection_threads t JOIN fogbugz_threads f ON f.thread_id = t.thread_id
-              WHERE t.project_id = ${input.projectId} AND t.deleted_at IS NULL AND t.archived_at IS NULL
+              WHERE t.project_id = ${matchedProjectId} AND t.deleted_at IS NULL AND t.archived_at IS NULL
               ORDER BY t.updated_at DESC, t.thread_id`.pipe(Effect.mapError(storageError)),
               }
             : {}),
@@ -721,15 +734,61 @@ export const layer = Layer.effect(
         return yield* lock.withPermit(
           Effect.gen(function* () {
             const item = yield* editTarget(input);
-            if (!item.editing) return yield* new FogBugzError({ code: "case_action" });
+            const { change } = input;
+            switch (change.kind) {
+              case "addLabel":
+                return yield* call((api, token) =>
+                  api.updateCaseLabels(token, item.id, "add", [change.labelId]),
+                );
+              case "removeLabel":
+                return yield* call((api, token) =>
+                  api.updateCaseLabels(token, item.id, "remove", [change.labelId]),
+                );
+              case "editEvent":
+                return yield* call((api, token) =>
+                  api.editBugEvent(
+                    token,
+                    change.eventId,
+                    change.body,
+                    change.ixEdit,
+                    change.ohneMail,
+                  ),
+                );
+              case "toggleReaction":
+                return yield* call((api, token) =>
+                  api.toggleBugEventReaction(token, change.eventId, change.reaction),
+                );
+              case "togglePin":
+                return yield* call((api, token) =>
+                  api.toggleBugEventPin(token, change.eventId, change.pinned),
+                );
+              case "toggleInternal":
+                return yield* call((api, token) =>
+                  api.toggleBugEventInternal(token, change.eventId, change.intern),
+                );
+              case "confirmNotification":
+                return yield* call((api, token) =>
+                  api.confirmCaseNotification(token, item.id, change.eventId, change.snapshot),
+                );
+              case "restoreNotification":
+                return yield* call((api, token) =>
+                  api.restoreCaseNotification(token, item.id, change.eventId, change.snapshot),
+                );
+            }
+            if (!item.editing || input.latestEventId === undefined)
+              return yield* new FogBugzError({ code: "case_action" });
             if (item.editing.latestEventId !== input.latestEventId)
               return yield* new FogBugzError({ code: "case_conflict" });
-            const { change } = input;
+            const latestEventId = input.latestEventId;
             switch (change.kind) {
               case "comment":
                 if (!change.body.trim()) return yield* new FogBugzError({ code: "case_action" });
                 return yield* call((api, token) =>
-                  api.writeCase(token, item, input.latestEventId, "edit", { sEvent: change.body }),
+                  api.writeCase(token, item, latestEventId, "edit", {
+                    sEvent: change.body,
+                    ...(change.intern ? { fInternalEvent: "1" } : {}),
+                    ...(change.ohneMail ? { fSuppressNotificationEmails: "1" } : {}),
+                  }),
                 );
               case "assign": {
                 if (item.assignedTo === change.personId)
@@ -740,7 +799,7 @@ export const layer = Layer.effect(
                 if (!people.some((person) => person.id === change.personId))
                   return yield* new FogBugzError({ code: "case_action" });
                 return yield* call((api, token) =>
-                  api.writeCase(token, item, input.latestEventId, "assign", {
+                  api.writeCase(token, item, latestEventId, "assign", {
                     ixPersonAssignedTo: String(change.personId),
                   }),
                 );
@@ -760,7 +819,7 @@ export const layer = Layer.effect(
                       ? "resolve"
                       : "reactivate";
                 return yield* call((api, token) =>
-                  api.writeCase(token, item, input.latestEventId, operation, {
+                  api.writeCase(token, item, latestEventId, operation, {
                     ixStatus: String(status.id),
                   }),
                 );
@@ -768,8 +827,85 @@ export const layer = Layer.effect(
               case "close":
               case "reopen":
                 return yield* call((api, token) =>
-                  api.writeCase(token, item, input.latestEventId, change.kind, {}),
+                  api.writeCase(token, item, latestEventId, change.kind, {}),
                 );
+              case "title":
+                if (change.title === item.title)
+                  return yield* new FogBugzError({ code: "case_action" });
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, latestEventId, "edit", { sTitle: change.title }),
+                );
+              case "priority":
+                if (change.priorityId === item.priorityId)
+                  return yield* new FogBugzError({ code: "case_action" });
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, latestEventId, "edit", {
+                    ixPriority: String(change.priorityId),
+                  }),
+                );
+              case "category":
+                if (change.categoryId === item.categoryId)
+                  return yield* new FogBugzError({ code: "case_action" });
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, latestEventId, "edit", {
+                    ixCategory: String(change.categoryId),
+                  }),
+                );
+              case "area":
+                if (change.areaId === item.areaId)
+                  return yield* new FogBugzError({ code: "case_action" });
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, latestEventId, "edit", {
+                    ixArea: String(change.areaId),
+                  }),
+                );
+              case "milestone":
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, latestEventId, "edit", {
+                    ixFixFor: String(change.milestoneId),
+                  }),
+                );
+              case "xtProject":
+                return yield* call((api, token) =>
+                  api.writeCase(
+                    token,
+                    item,
+                    latestEventId,
+                    "edit",
+                    change.uuid === null
+                      ? { fClearXtProject: "1" }
+                      : { uuidXtProject: change.uuid },
+                  ),
+                );
+              case "internal":
+                return yield* call((api, token) =>
+                  api.writeCase(token, item, latestEventId, "edit", {
+                    fInternal: change.intern ? "1" : "0",
+                  }),
+                );
+              case "applyMetadata": {
+                const fields: Record<string, string> = {};
+                if (change.title !== undefined && change.title !== item.title)
+                  fields.sTitle = change.title;
+                if (change.categoryId !== undefined && change.categoryId !== item.categoryId)
+                  fields.ixCategory = String(change.categoryId);
+                if (change.areaId !== undefined && change.areaId !== item.areaId)
+                  fields.ixArea = String(change.areaId);
+                if (change.priorityId !== undefined && change.priorityId !== item.priorityId)
+                  fields.ixPriority = String(change.priorityId);
+                if (change.xtProjectUuid !== undefined) fields.uuidXtProject = change.xtProjectUuid;
+                if (Object.keys(fields).length > 0) {
+                  yield* call((api, token) =>
+                    api.writeCase(token, item, latestEventId, "edit", fields),
+                  );
+                }
+                if (change.addLabelIds && change.addLabelIds.length > 0) {
+                  yield* call((api, token) =>
+                    api.updateCaseLabels(token, item.id, "add", change.addLabelIds!),
+                  );
+                }
+                return;
+              }
             }
           }),
         );

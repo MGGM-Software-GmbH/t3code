@@ -1,6 +1,10 @@
 import {
   FogBugzArea,
   type FogBugzAufwand,
+  type FogBugzCaseHinweise,
+  type FogBugzCaseNotifications,
+  type FogBugzCaseRelationSummary,
+  type FogBugzLabel,
   FogBugzOperation,
   type FogBugzOptionsInput,
   type FogBugzOption,
@@ -114,6 +118,255 @@ function child(node: XmlNode, name: string): XmlNode {
 const value = (node: XmlNode, name: string) => child(node, name).text;
 const feld = (node: XmlNode, name: string) =>
   node.children.find((field) => field.name === name)?.text;
+
+function parseLabels(item: XmlNode): ReadonlyArray<FogBugzLabel> | undefined {
+  const labels = item.children
+    .find((node) => node.name === "labels")
+    ?.children.filter((node) => node.name === "label" && node.attributes.name)
+    .map((node) => {
+      const parsedId = Number(node.attributes.ixCaseLabel);
+      return {
+        ...(Number.isSafeInteger(parsedId) && parsedId > 0 ? { id: id(String(parsedId)) } : {}),
+        name: node.attributes.name!,
+        color: node.attributes.color ?? "",
+        ...(node.attributes.description ? { description: node.attributes.description } : {}),
+        ...(node.attributes.mggmOnly === "1" ? { mggmOnly: true } : {}),
+      };
+    });
+  return labels?.length ? labels : undefined;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function asNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function asPositiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function asBoolean(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function parseRelationSummary(raw: unknown): FogBugzCaseRelationSummary | null {
+  const obj = asRecord(raw);
+  if (!obj) return null;
+  const caseId = asPositiveInt(obj.ixBug);
+  if (caseId === undefined) return null;
+  const readable = obj.fReadable === true;
+  const open = obj.fOpen === true;
+  const categoryId = asNumber(obj.ixCategory);
+  const categoryIconType = asNumber(obj.nIconType);
+  const projectId = asPositiveInt(obj.ixProject);
+  return {
+    id: id(String(caseId)),
+    readable,
+    open,
+    ...(asString(obj.sTitle) !== undefined ? { title: asString(obj.sTitle)! } : {}),
+    ...(asString(obj.sStatus) !== undefined ? { status: asString(obj.sStatus)! } : {}),
+    ...(categoryId !== undefined ? { categoryId: Math.trunc(categoryId) } : {}),
+    ...(asString(obj.sCategory) !== undefined ? { categoryName: asString(obj.sCategory)! } : {}),
+    ...(categoryIconType !== undefined ? { categoryIconType: Math.trunc(categoryIconType) } : {}),
+    ...(projectId !== undefined ? { projectId: id(String(projectId)) } : {}),
+    ...(asString(obj.sProject) !== undefined ? { projectName: asString(obj.sProject)! } : {}),
+    ...(obj.fInternal === true ? { intern: true } : {}),
+  };
+}
+
+function parseRelationList(raw: unknown): ReadonlyArray<FogBugzCaseRelationSummary> | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const list = raw
+    .map(parseRelationSummary)
+    .filter((item): item is FogBugzCaseRelationSummary => item !== null);
+  return list.length ? list : undefined;
+}
+
+const NAIVE_UTC_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
+
+// FogBugz CaseNotificationReader emits naive UTC ISO timestamps without a trailing Z.
+function normalizeUtcTimestamp(value: string): string {
+  const trimmed = value.trim();
+  return NAIVE_UTC_ISO_PATTERN.test(trimmed) ? `${trimmed}Z` : trimmed;
+}
+
+function parseNotifications(raw: unknown): FogBugzCaseNotifications | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const rawServerNow = asString(obj.serverNow);
+  if (!rawServerNow || !Array.isArray(obj.events)) return undefined;
+  const serverNow = normalizeUtcTimestamp(rawServerNow);
+  const events = obj.events.flatMap((entry) => {
+    const row = asRecord(entry);
+    const eventId = row ? asPositiveInt(row.event) : undefined;
+    const rawNotifiedAt = row ? asString(row.notified) : undefined;
+    const reason = row ? asNumber(row.reason) : undefined;
+    const reasonLabel = row ? asString(row.reasonLabel) : undefined;
+    if (!row || eventId === undefined || !rawNotifiedAt || reason === undefined || !reasonLabel)
+      return [];
+    const rawOldest = asString(row.oldest);
+    const rawRead = asString(row.read);
+    const rawUndoUntil = asString(row.undoUntil);
+    return [
+      {
+        eventId: id(String(eventId)),
+        notifiedAt: normalizeUtcTimestamp(rawNotifiedAt),
+        oldestAt: rawOldest ? normalizeUtcTimestamp(rawOldest) : null,
+        readAt: rawRead ? normalizeUtcTimestamp(rawRead) : null,
+        actor: asString(row.actor) ?? null,
+        original: asString(row.original) ?? null,
+        reason: Math.trunc(reason),
+        reasonLabel,
+        ...(asString(row.snapshot) ? { snapshot: asString(row.snapshot)! } : {}),
+        ...(rawUndoUntil ? { undoUntil: normalizeUtcTimestamp(rawUndoUntil) } : {}),
+        ...(asString(row.restoreSnapshot)
+          ? { restoreSnapshot: asString(row.restoreSnapshot)! }
+          : {}),
+      },
+    ];
+  });
+  return {
+    serverNow,
+    ...(asString(obj.caseSnapshot) ? { caseSnapshot: asString(obj.caseSnapshot)! } : {}),
+    events,
+  };
+}
+
+function parseStringRecord(raw: unknown): Record<string, string> | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const result: Record<string, string> = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (typeof val === "string") result[key] = val;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
+function parseLabelRecord(raw: unknown): Record<string, FogBugzLabel> | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const result: Record<string, FogBugzLabel> = {};
+  for (const [key, val] of Object.entries(obj)) {
+    const item = asRecord(val);
+    const name = item ? asString(item.name) : undefined;
+    if (!item || !name) continue;
+    const labelId = asPositiveInt(item.id);
+    result[key] = {
+      ...(labelId !== undefined ? { id: id(String(labelId)) } : {}),
+      name,
+      color: asString(item.color) ?? "",
+      ...(asString(item.description) ? { description: asString(item.description)! } : {}),
+      ...(item.mggmOnly === true ? { mggmOnly: true } : {}),
+    };
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
+function parseHinweise(raw: unknown): FogBugzCaseHinweise | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const rawSuggestion = asRecord(obj.metadatenVorschlag);
+  const rawWerte = rawSuggestion ? asRecord(rawSuggestion.werte) : null;
+  const rawKatalog = rawSuggestion ? asRecord(rawSuggestion.katalog) : null;
+  const labelIds = Array.isArray(rawWerte?.labels)
+    ? rawWerte.labels
+        .map((entry) => asPositiveInt(Number(entry)))
+        .filter((entry): entry is number => entry !== undefined)
+        .map((entry) => id(String(entry)))
+    : undefined;
+  const kategorien = rawKatalog ? parseStringRecord(rawKatalog.kategorien) : undefined;
+  const bereiche = rawKatalog ? parseStringRecord(rawKatalog.bereiche) : undefined;
+  const xtProjekte = rawKatalog ? parseStringRecord(rawKatalog.xtProjekte) : undefined;
+  const prioritaeten = rawKatalog ? parseStringRecord(rawKatalog.prioritaeten) : undefined;
+  const labels = rawKatalog ? parseLabelRecord(rawKatalog.labels) : undefined;
+  const katalog =
+    kategorien || bereiche || xtProjekte || prioritaeten || labels
+      ? {
+          ...(kategorien ? { kategorien } : {}),
+          ...(bereiche ? { bereiche } : {}),
+          ...(xtProjekte ? { xtProjekte } : {}),
+          ...(prioritaeten ? { prioritaeten } : {}),
+          ...(labels ? { labels } : {}),
+        }
+      : undefined;
+  const vorschlagId = rawSuggestion ? asNumber(rawSuggestion.vorschlagId) : undefined;
+  const erstellt = rawSuggestion ? asString(rawSuggestion.erstellt) : undefined;
+  const metadatenVorschlag =
+    rawSuggestion && rawWerte
+      ? {
+          ...(vorschlagId !== undefined ? { vorschlagId: Math.trunc(vorschlagId) } : {}),
+          ...(erstellt ? { erstellt } : {}),
+          werte: {
+            ...(rawWerte.falltitel !== undefined
+              ? { falltitel: asString(rawWerte.falltitel) ?? null }
+              : {}),
+            ...(rawWerte.kategorie !== undefined
+              ? {
+                  kategorie:
+                    asNumber(rawWerte.kategorie) !== undefined
+                      ? Math.trunc(asNumber(rawWerte.kategorie)!)
+                      : null,
+                }
+              : {}),
+            ...(rawWerte.bereich !== undefined
+              ? {
+                  bereich:
+                    asNumber(rawWerte.bereich) !== undefined
+                      ? Math.trunc(asNumber(rawWerte.bereich)!)
+                      : null,
+                }
+              : {}),
+            ...(rawWerte.xtProjekt !== undefined
+              ? { xtProjekt: asString(rawWerte.xtProjekt) ?? null }
+              : {}),
+            ...(rawWerte.prioritaet !== undefined
+              ? {
+                  prioritaet:
+                    asNumber(rawWerte.prioritaet) !== undefined
+                      ? Math.trunc(asNumber(rawWerte.prioritaet)!)
+                      : null,
+                }
+              : {}),
+            ...(labelIds ? { labels: labelIds } : {}),
+          },
+          ...(katalog ? { katalog } : {}),
+        }
+      : undefined;
+
+  return {
+    zielfehler: asString(obj.zielfehler) ?? "",
+    zuordnungFehlt: obj.zuordnungFehlt === true,
+    zuordnungText: asString(obj.zuordnungText) ?? "",
+    freigabeFehlt: obj.freigabeFehlt === true,
+    freigabeText: asString(obj.freigabeText) ?? "",
+    bugAbrechenbar: obj.bugAbrechenbar === true,
+    bugText: asString(obj.bugText) ?? "",
+    mehrGesamt: asString(obj.mehrGesamt) ?? "",
+    mehrFreigabe: asString(obj.mehrFreigabe) ?? "",
+    erstpruefung: obj.erstpruefung === true,
+    metadatenZustand: asString(obj.metadatenZustand) ?? "",
+    ...(metadatenVorschlag ? { metadatenVorschlag } : {}),
+  };
+}
+
+function parseFallDetailJson(item: XmlNode): Record<string, unknown> | null {
+  const raw = feld(item, "falldetail");
+  if (!raw) return null;
+  try {
+    return asRecord(JSON.parse(raw));
+  } catch {
+    throw new FogBugzError({ code: "response" });
+  }
+}
 
 function fallAufwand(item: XmlNode) {
   const daten = item.children.find((node) => node.name === "fallaufwand");
@@ -352,7 +605,7 @@ export class FogBugzApi {
           includeReadNotifications: "1",
           cols:
             (/^\d+$/.test(abfrage) ? "ixBugEventLatest,ixStatus," : "") +
-            "ixBug,sTitle,ixProject,ixArea,sProject,sStatus,fOpen,ixPersonAssignedTo,sPersonAssignedTo,ixPriority,sPriority,ixCategory,sCategory,dtOpened,dtCaseNotified,dtLastUpdated",
+            "ixBug,sTitle,ixProject,ixArea,sProject,sStatus,fOpen,ixPersonAssignedTo,sPersonAssignedTo,ixPriority,sPriority,ixCategory,sCategory,dtOpened,dtCaseNotified,dtLastUpdated,labels",
         }),
       ),
     );
@@ -362,8 +615,9 @@ export class FogBugzApi {
         if (eintrag.name === "case") faelle.set(id(value(eintrag, "ixBug")), eintrag);
       }
     }
-    return Array.from(faelle, ([fallnummer, item]) =>
-      decodeCase({
+    return Array.from(faelle, ([fallnummer, item]) => {
+      const labels = parseLabels(item);
+      return decodeCase({
         id: fallnummer,
         ...caseEditing(item),
         title: value(item, "sTitle"),
@@ -386,8 +640,9 @@ export class FogBugzApi {
           item.children.find((node) => node.name === "dtCaseNotified")?.text ?? "",
         ),
         updatedAt: timestamp(value(item, "dtLastUpdated")),
-      }),
-    );
+        ...(labels ? { labels } : {}),
+      });
+    });
   }
 
   async caseOptions(
@@ -397,7 +652,11 @@ export class FogBugzApi {
     personId: number,
   ): Promise<ReadonlyArray<typeof FogBugzOption.Type>> {
     const actions = item.editing?.operations;
-    if (!item.open || !actions?.includes(field === "assignee" ? "assign" : "edit")) {
+    const requiresOpen = field !== "labels" && field !== "xtProject";
+    if (
+      (requiresOpen && !item.open) ||
+      !actions?.includes(field === "assignee" ? "assign" : "edit")
+    ) {
       throw new FogBugzError({ code: "case_action" });
     }
     if (field === "assignee") {
@@ -437,6 +696,73 @@ export class FogBugzApi {
         .children.filter((node) => node.name === "person")
         .map((person) => ({ id: id(value(person, "ixPerson")), name: value(person, "sFullName") }));
     }
+    if (field === "priority") {
+      const result = await this.request({ cmd: "listPriorities", token });
+      return child(result, "priorities")
+        .children.filter((node) => node.name === "priority")
+        .map((node) => {
+          const priorityId = id(value(node, "ixPriority"));
+          return { id: priorityId, name: `${priorityId} - ${value(node, "sPriority")}` };
+        })
+        .sort((left, right) => left.id - right.id);
+    }
+    if (field === "category") {
+      const result = await this.request({ cmd: "listCategories", token });
+      return child(result, "categories")
+        .children.filter(
+          (node) =>
+            node.name === "category" &&
+            !(feld(node, "fDeleted") && boolean(value(node, "fDeleted"))),
+        )
+        .map((node) => ({ id: id(value(node, "ixCategory")), name: value(node, "sCategory") }))
+        .sort((left, right) => left.id - right.id);
+    }
+    if (field === "area") {
+      return await this.areas(token, item.projectId);
+    }
+    if (field === "milestone") {
+      const result = await this.request({
+        cmd: "listFixFors",
+        token,
+        ixProject: String(item.projectId),
+      });
+      return child(result, "fixfors")
+        .children.filter(
+          (node) =>
+            node.name === "fixfor" && !(feld(node, "fDeleted") && boolean(value(node, "fDeleted"))),
+        )
+        .map((node) => ({ id: id(value(node, "ixFixFor")), name: value(node, "sFixFor") }));
+    }
+    if (field === "labels") {
+      const result = await this.request({
+        cmd: "listLabels",
+        token,
+        ixProject: String(item.projectId),
+      });
+      return child(result, "labels")
+        .children.filter((node) => node.name === "label" && node.attributes.name)
+        .map((node) => ({
+          id: id(node.attributes.ixCaseLabel ?? ""),
+          name: node.attributes.name!,
+          color: node.attributes.color ?? "",
+          ...(node.attributes.description ? { description: node.attributes.description } : {}),
+          ...(node.attributes.mggmOnly === "1" ? { mggmOnly: true } : {}),
+        }));
+    }
+    if (field === "xtProject") {
+      const result = await this.request({
+        cmd: "listCaseXtProjects",
+        token,
+        ixProject: String(item.projectId),
+      });
+      return child(result, "xtProjects")
+        .children.filter((node) => node.name === "xtProject" && node.attributes.uuid)
+        .map((node, index) => ({
+          id: id(String(index + 1)),
+          name: node.attributes.name ?? node.attributes.uuid!,
+          value: node.attributes.uuid!,
+        }));
+    }
     const result = await this.request({
       cmd: "listStatuses",
       token,
@@ -463,6 +789,86 @@ export class FogBugzApi {
           left.id - right.id,
       )
       .map(({ id, name, resolved }) => ({ id, name, resolved }));
+  }
+
+  async updateCaseLabels(
+    token: string,
+    caseId: number,
+    operation: "add" | "remove",
+    labelIds: ReadonlyArray<number>,
+  ) {
+    if (labelIds.length === 0) return;
+    await this.request({
+      cmd: operation === "add" ? "addLabelsToCase" : "removeLabelsFromCase",
+      token,
+      ixBug: String(caseId),
+      ixCaseLabels: labelIds.join(","),
+      cols: "ixBug",
+    });
+  }
+
+  async editBugEvent(
+    token: string,
+    eventId: number,
+    body: string,
+    ixEdit?: number,
+    ohneMail?: boolean,
+  ) {
+    await this.request({
+      cmd: "editBugEvent",
+      token,
+      ixBugEvent: String(eventId),
+      s: body,
+      ...(ixEdit !== undefined ? { ixEdit: String(ixEdit) } : {}),
+      ...(ohneMail ? { fSuppressNotificationEmails: "1" } : {}),
+    });
+  }
+
+  async toggleBugEventReaction(token: string, eventId: number, reaction: string) {
+    await this.request({
+      cmd: "toggleBugEventReaction",
+      token,
+      ixBugEvent: String(eventId),
+      sReaction: reaction,
+    });
+  }
+
+  async toggleBugEventPin(token: string, eventId: number, pinned: boolean) {
+    await this.request({
+      cmd: "toggleBugEventPin",
+      token,
+      ixBugEvent: String(eventId),
+      fPinned: pinned ? "1" : "0",
+    });
+  }
+
+  async toggleBugEventInternal(token: string, eventId: number, intern: boolean) {
+    await this.request({
+      cmd: "toggleBugEventInternal",
+      token,
+      ixBugEvent: String(eventId),
+      fInternal: intern ? "1" : "0",
+    });
+  }
+
+  async confirmCaseNotification(token: string, caseId: number, eventId: number, snapshot: string) {
+    await this.request({
+      cmd: "confirmCaseNotification",
+      token,
+      ixBug: String(caseId),
+      ixBugEvent: String(eventId),
+      snapshot,
+    });
+  }
+
+  async restoreCaseNotification(token: string, caseId: number, eventId: number, snapshot: string) {
+    await this.request({
+      cmd: "restoreCaseNotification",
+      token,
+      ixBug: String(caseId),
+      ixBugEvent: String(eventId),
+      snapshot,
+    });
   }
 
   async writeCase(
@@ -532,7 +938,7 @@ export class FogBugzApi {
         token,
         q: String(caseId),
         cols: mitFallkopf
-          ? "ixBug,events,sArea,ixFixFor,sFixFor,labels,fInternal,noticeCount,dtCaseNotified,dtCaseNotifiedFirst,fallaufwand"
+          ? "ixBug,events,sArea,ixFixFor,sFixFor,labels,fInternal,noticeCount,dtCaseNotified,dtCaseNotifiedFirst,fallaufwand,falldetail"
           : "ixBug,events",
         max: "1",
         eventsOrder: "asc",
@@ -544,28 +950,92 @@ export class FogBugzApi {
       (node) => node.name === "case" && id(value(node, "ixBug")) === caseId,
     );
     if (!item) throw new FogBugzError({ code: "access" });
+    const fallDetail = mitFallkopf ? parseFallDetailJson(item) : null;
+    const eventsMeta = fallDetail ? asRecord(fallDetail.eventsMeta) : null;
     const events = child(item, "events")
       .children.filter((node) => node.name === "event")
       .map((event) => {
+        const eventId = id(value(event, "ixBugEvent"));
+        const meta = eventsMeta ? asRecord(eventsMeta[String(eventId)]) : null;
         const verb = event.children.find((field) => field.name === "sVerb")?.text;
         const evtDescription = event.children.find(
           (field) => field.name === "evtDescription",
         )?.text;
         const changes = event.children.find((field) => field.name === "sChanges")?.text;
+        const attachments = event.children
+          .find((field) => field.name === "rgAttachments")
+          ?.children.filter((att) => att.name === "attachment")
+          .map((att) => {
+            const fileName = feld(att, "sFileName") ?? "";
+            const rawUrl = feld(att, "sURL") ?? "";
+            if (!fileName || !rawUrl) return null;
+            try {
+              return { fileName, url: new URL(rawUrl, this.baseUrl).href };
+            } catch {
+              return null;
+            }
+          })
+          .filter((att): att is { fileName: string; url: string } => att !== null);
+        const rawReactions = meta && Array.isArray(meta.reactions) ? meta.reactions : undefined;
+        const reactions = rawReactions?.flatMap((entry) => {
+          const obj = asRecord(entry);
+          const key = obj ? asString(obj.key) : undefined;
+          const count = obj ? asNumber(obj.count) : undefined;
+          if (!obj || !key || count === undefined) return [];
+          const users = Array.isArray(obj.users)
+            ? obj.users.flatMap((u) => {
+                const userObj = asRecord(u);
+                const userId = userObj ? asPositiveInt(userObj.id) : undefined;
+                const userName = userObj ? asString(userObj.name) : undefined;
+                if (!userObj || userId === undefined || !userName) return [];
+                return [{ id: id(String(userId)), name: userName, dt: asString(userObj.dt) ?? "" }];
+              })
+            : [];
+          return [{ key, count: Math.trunc(count), mine: obj.mine === true, users }];
+        });
+        const pinned =
+          (meta ? meta.fPinned === true : false) ||
+          Boolean(feld(event, "fPinned") && boolean(value(event, "fPinned")));
+        const emailOverride = meta ? asString(meta.sEmailOverride) : undefined;
+        const pinOrder = meta ? asNumber(meta.nPinOrder) : undefined;
+        const pinnedAt = meta ? asString(meta.dtPinned) : undefined;
+        const ixEdit = meta ? asNumber(meta.ixEdit) : undefined;
+        const revisedAt = meta ? asString(meta.dtRevised) : undefined;
+        const revisedBy = meta ? asString(meta.sRevisedBy) : undefined;
+        const format = meta ? asString(meta.sFormat) : undefined;
         return {
-          id: id(value(event, "ixBugEvent")),
+          id: eventId,
           author: value(event, "sPerson"),
           createdAt: timestamp(value(event, "dt")),
-          text: value(event, "s"),
+          text: emailOverride ?? value(event, "s"),
           ...(verb ? { verb } : {}),
           ...(evtDescription ? { evtDescription } : {}),
           ...(changes ? { changes } : {}),
           ...(feld(event, "fInternal") && boolean(value(event, "fInternal"))
             ? { intern: true }
             : {}),
-          ...(feld(event, "fPinned") && boolean(value(event, "fPinned"))
-            ? { angepinnt: true }
+          ...(pinned ? { angepinnt: true } : {}),
+          ...(pinOrder !== undefined ? { pinOrder: Math.trunc(pinOrder) } : {}),
+          ...(pinnedAt ? { pinnedAt } : {}),
+          ...(meta && asBoolean(meta.fCanTogglePin) !== undefined
+            ? { canTogglePin: meta.fCanTogglePin === true }
             : {}),
+          ...(meta && asBoolean(meta.fCanToggleInternal) !== undefined
+            ? { canToggleInternal: meta.fCanToggleInternal === true }
+            : {}),
+          ...(meta && asBoolean(meta.fEditable) !== undefined
+            ? { editable: meta.fEditable === true }
+            : {}),
+          ...(meta && meta.fEmail === true ? { isEmail: true } : {}),
+          ...(format ? { format } : {}),
+          ...(ixEdit !== undefined ? { ixEdit: Math.trunc(ixEdit) } : {}),
+          ...(revisedAt ? { revisedAt } : {}),
+          ...(revisedBy ? { revisedBy } : {}),
+          ...(meta && asBoolean(meta.fCanAddReaction) !== undefined
+            ? { canAddReaction: meta.fCanAddReaction === true }
+            : {}),
+          ...(reactions ? { reactions } : {}),
+          ...(attachments?.length ? { attachments } : {}),
           ...(feld(event, "fSuppressNotificationEmails") &&
           boolean(value(event, "fSuppressNotificationEmails"))
             ? { ohneMail: true }
@@ -573,17 +1043,27 @@ export class FogBugzApi {
         };
       });
     const aufwand = fallAufwand(item);
-    const labels = item.children
-      .find((node) => node.name === "labels")
-      ?.children.filter((node) => node.name === "label" && node.attributes.name)
-      .map((node) => ({ name: node.attributes.name!, color: node.attributes.color ?? "" }));
+    const labels = parseLabels(item);
     const anzahl = Number(feld(item, "noticeCount"));
     const datum = timestamp(feld(item, "dtCaseNotified") ?? "");
+    const rawMilestoneId = Number(feld(item, "ixFixFor"));
+    const parent = fallDetail ? parseRelationSummary(fallDetail.parent) : null;
+    const subcases = fallDetail ? parseRelationList(fallDetail.subcases) : undefined;
+    const related = fallDetail ? parseRelationList(fallDetail.related) : undefined;
+    const duplicates = fallDetail ? parseRelationList(fallDetail.duplicates) : undefined;
+    const duplicateOf = fallDetail ? parseRelationSummary(fallDetail.duplicateOf) : null;
+    const notifications = fallDetail ? parseNotifications(fallDetail.notifications) : undefined;
+    const hinweise = fallDetail ? parseHinweise(fallDetail.hinweise) : undefined;
+    const tags =
+      fallDetail && Array.isArray(fallDetail.tags)
+        ? fallDetail.tags.filter((tag): tag is string => typeof tag === "string" && tag.length > 0)
+        : undefined;
+    const xtFallId = fallDetail ? asPositiveInt(fallDetail.ixXtFall) : undefined;
     return {
       events,
       ...(feld(item, "sArea") ? { bereich: value(item, "sArea") } : {}),
-      ...(Number(feld(item, "ixFixFor")) > 1 && feld(item, "sFixFor")
-        ? { teilprojekt: value(item, "sFixFor") }
+      ...(rawMilestoneId > 1 && feld(item, "sFixFor")
+        ? { teilprojekt: value(item, "sFixFor"), milestoneId: id(String(rawMilestoneId)) }
         : {}),
       ...(feld(item, "fInternal") && boolean(value(item, "fInternal")) ? { intern: true } : {}),
       ...(labels?.length ? { labels } : {}),
@@ -597,6 +1077,52 @@ export class FogBugzApi {
           }
         : {}),
       ...(aufwand ? { aufwand } : {}),
+      ...(fallDetail && asBoolean(fallDetail.fMostRecentEventFirst) !== undefined
+        ? { mostRecentEventFirst: fallDetail.fMostRecentEventFirst === true }
+        : {}),
+      ...(fallDetail && asBoolean(fallDetail.fMggmView) !== undefined
+        ? { mggmView: fallDetail.fMggmView === true }
+        : {}),
+      ...(fallDetail && asBoolean(fallDetail.fCanChangeLabels) !== undefined
+        ? { canChangeLabels: fallDetail.fCanChangeLabels === true }
+        : {}),
+      ...(fallDetail && asBoolean(fallDetail.fAllowEventReactions) !== undefined
+        ? { allowEventReactions: fallDetail.fAllowEventReactions === true }
+        : {}),
+      ...(fallDetail && asBoolean(fallDetail.fCaseNotificationsEnabled) !== undefined
+        ? { caseNotificationsEnabled: fallDetail.fCaseNotificationsEnabled === true }
+        : {}),
+      ...(fallDetail && asString(fallDetail.dtDue) ? { dueAt: asString(fallDetail.dtDue)! } : {}),
+      ...(fallDetail && asString(fallDetail.sCustomerEmail)
+        ? { correspondent: asString(fallDetail.sCustomerEmail)! }
+        : {}),
+      ...(fallDetail && asString(fallDetail.sVersion)
+        ? { version: asString(fallDetail.sVersion)! }
+        : {}),
+      ...(fallDetail && asString(fallDetail.sCustom1Name)
+        ? { custom1Name: asString(fallDetail.sCustom1Name)! }
+        : {}),
+      ...(fallDetail && asString(fallDetail.sComputer)
+        ? { computer: asString(fallDetail.sComputer)! }
+        : {}),
+      ...(fallDetail && asString(fallDetail.sCustom2Name)
+        ? { custom2Name: asString(fallDetail.sCustom2Name)! }
+        : {}),
+      ...(tags?.length ? { tags } : {}),
+      ...(fallDetail && asString(fallDetail.uuidXtProject)
+        ? { xtProjectId: asString(fallDetail.uuidXtProject)! }
+        : {}),
+      ...(fallDetail && asString(fallDetail.sXtProject)
+        ? { xtProjectName: asString(fallDetail.sXtProject)! }
+        : {}),
+      ...(xtFallId !== undefined ? { xtFallId: id(String(xtFallId)) } : {}),
+      ...(parent ? { parent } : {}),
+      ...(subcases ? { subcases } : {}),
+      ...(related ? { related } : {}),
+      ...(duplicates ? { duplicates } : {}),
+      ...(duplicateOf ? { duplicateOf } : {}),
+      ...(notifications ? { notifications } : {}),
+      ...(hinweise ? { hinweise } : {}),
     };
   }
 

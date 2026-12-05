@@ -34,6 +34,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { toastManager } from "../ui/toast";
 import { FogBugzCategoryIcon } from "./FogBugzCategoryIcon";
+import { FogBugzLabelPill } from "./FogBugzLabelPill";
 import { useFogBugzCasePreview } from "./useFogBugzCasePreview";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
@@ -533,6 +534,13 @@ export function FogBugzCases({
                       </span>
                     )}
                   </div>
+                  {item.labels && item.labels.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      {item.labels.map((label) => (
+                        <FogBugzLabelPill key={label.id ?? label.name} label={label} size="xs" />
+                      ))}
+                    </div>
+                  )}
                   <div className="mt-2 flex min-w-0 flex-col gap-1 sm:mt-1">
                     {cases.data?.threads
                       .filter((thread) => thread.caseId === item.id)

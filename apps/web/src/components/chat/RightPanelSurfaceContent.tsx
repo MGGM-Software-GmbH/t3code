@@ -12,6 +12,7 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseFogBugzEventFragment } from "@t3tools/client-runtime/issue-links";
 import { lazy, Suspense } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
@@ -46,6 +47,11 @@ const FogBugzCaseGitPanel = lazy(() =>
 );
 const FogBugzCases = lazy(() =>
   import("../fogbugz/FogBugzCasesPage").then((module) => ({ default: module.FogBugzCases })),
+);
+const FogBugzIssueDetail = lazy(() =>
+  import("../fogbugz/FogBugzIssueDetail").then((module) => ({
+    default: module.FogBugzIssueDetail,
+  })),
 );
 
 type RightPanelTerminalProps = Omit<
@@ -198,6 +204,34 @@ export function RightPanelSurfaceContent(props: {
       );
     }
     case "issue":
+      if (surface.tracker === "fogbugz") {
+        const targetEnvironmentId =
+          (surface.environmentId as EnvironmentId | undefined) ?? props.environmentId;
+        return (
+          <Suspense fallback={null}>
+            <FogBugzIssueDetail
+              key={`${targetEnvironmentId}:${surface.id}`}
+              environmentId={targetEnvironmentId}
+              projectId={surface.projectId ? (surface.projectId as ProjectId) : undefined}
+              caseId={Number(surface.key)}
+              host={surface.host}
+              initialEventId={parseFogBugzEventFragment(surface.url)}
+              onOpenCase={(nextCaseId, nextProjectId) => {
+                useRightPanelStore.getState().openIssue(threadRef, {
+                  ...(surface.environmentId === undefined
+                    ? {}
+                    : { environmentId: surface.environmentId }),
+                  projectId: nextProjectId ?? "",
+                  tracker: "fogbugz",
+                  ...(surface.host ? { host: surface.host } : {}),
+                  scope: "fogbugz",
+                  key: String(nextCaseId),
+                });
+              }}
+            />
+          </Suspense>
+        );
+      }
       if (!props.pullRequest.capabilityKnown) return <PullRequestDetailGhost />;
       if (!props.issuesSupported) {
         return (

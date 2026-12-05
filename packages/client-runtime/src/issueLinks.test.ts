@@ -7,7 +7,13 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { mayContainStandaloneIssueLink, resolveIssueLinkTarget } from "./issueLinks.ts";
+import {
+  mayContainFogBugzCaseLink,
+  mayContainStandaloneIssueLink,
+  parseFogBugzCaseUrl,
+  parseFogBugzEventFragment,
+  resolveIssueLinkTarget,
+} from "./issueLinks.ts";
 
 const project = (id: string, repository: string, origin?: string) =>
   ({
@@ -175,5 +181,62 @@ describe("mayContainStandaloneIssueLink", () => {
     ["[issue](https://github.com/acme/web/issues/7)", false],
   ])("classifies %s as %s", (text, expected) => {
     expect(mayContainStandaloneIssueLink(text)).toBe(expected);
+  });
+});
+
+describe("FogBugz case links", () => {
+  const baseUrl = "https://fogbugz.example/";
+  it.each([
+    ["[Fall 54013](https://fogbugz.example/default.asp?54013)", true],
+    ["https://fogbugz.example/default.asp?pg=pgEditBug&command=view&ixBug=54013", true],
+    ["https://fogbugz.example/f/cases/54013", true],
+    ["https://github.com/acme/web/issues/7", false],
+  ])("pre-checks %s as %s", (text, expected) => {
+    expect(mayContainFogBugzCaseLink(text)).toBe(expected);
+  });
+
+  it("parses supported FogBugz case URL formats and rejects foreign origins or pages", () => {
+    expect(parseFogBugzCaseUrl("https://fogbugz.example/default.asp?54013", baseUrl)).toEqual({
+      caseId: 54013,
+      host: "fogbugz:https://fogbugz.example/",
+    });
+    expect(
+      parseFogBugzCaseUrl("https://fogbugz.example/default.asp?54013#BugEvent.98765", baseUrl),
+    ).toEqual({
+      caseId: 54013,
+      eventId: 98765,
+      host: "fogbugz:https://fogbugz.example/",
+    });
+    expect(
+      parseFogBugzCaseUrl(
+        "https://FOGBUGZ.EXAMPLE/default.asp?pg=pgEditBug&command=view&ixBug=42#bugevent_12",
+        baseUrl,
+      ),
+    ).toEqual({
+      caseId: 42,
+      eventId: 12,
+      host: "fogbugz:https://fogbugz.example/",
+    });
+    expect(parseFogBugzCaseUrl("https://fogbugz.example/f/cases/777/title", baseUrl)).toEqual({
+      caseId: 777,
+      host: "fogbugz:https://fogbugz.example/",
+    });
+    expect(
+      parseFogBugzCaseUrl(
+        "https://fogbugz.example/sub/default.asp?54013",
+        "https://fogbugz.example/sub/",
+      ),
+    ).toEqual({
+      caseId: 54013,
+      host: "fogbugz:https://fogbugz.example/sub/",
+    });
+    expect(parseFogBugzCaseUrl("https://evil.example/default.asp?54013", baseUrl)).toBeNull();
+    expect(
+      parseFogBugzCaseUrl("https://fogbugz.example/default.asp?pg=pgDownload&ixBug=54013", baseUrl),
+    ).toBeNull();
+    expect(parseFogBugzEventFragment("https://fogbugz.example/default.asp?54013#BugEvent.99")).toBe(
+      99,
+    );
+    expect(parseFogBugzEventFragment("https://fogbugz.example/default.asp?54013")).toBeUndefined();
   });
 });

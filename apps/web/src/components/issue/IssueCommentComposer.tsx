@@ -50,7 +50,7 @@ export function IssueCommentForm({
   floating = false,
 }: {
   environmentId: EnvironmentId;
-  projectId: ProjectId;
+  projectId?: ProjectId | undefined;
   ownerKey: string;
   blocked: string | null;
   floating?: boolean;

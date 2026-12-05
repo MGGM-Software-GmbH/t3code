@@ -134,9 +134,11 @@ function issueFixture(authenticated = true, threads: FakeThread[] = []) {
       writes.push(input);
       if (
         input.connectionId !== connectionId ||
+        input.latestEventId === undefined ||
         input.latestEventId !== item.editing?.latestEventId
       )
         return Effect.fail(new FogBugzError({ code: "case_conflict" }));
+      const latestEventId = input.latestEventId;
       const { change } = input;
       if (change.kind === "comment") comments.push(change.body);
       if (change.kind === "assign")
@@ -147,7 +149,7 @@ function issueFixture(authenticated = true, threads: FakeThread[] = []) {
           status: "Resolved (Fixed)",
           editing: {
             statusId: 2,
-            latestEventId: input.latestEventId,
+            latestEventId,
             operations: ["edit", "assign", "reactivate", "close"],
           },
         };
@@ -161,7 +163,7 @@ function issueFixture(authenticated = true, threads: FakeThread[] = []) {
               change.kind === "close" ? ["edit", "reopen"] : ["edit", "assign", "resolve"],
           },
         };
-      item = { ...item, editing: { ...item.editing!, latestEventId: input.latestEventId + 1 } };
+      item = { ...item, editing: { ...item.editing!, latestEventId: latestEventId + 1 } };
       return Effect.void;
     },
     [WS_METHODS.fogbugzCaseContext]: (input: typeof FogBugzCaseContextInput.Type) => {

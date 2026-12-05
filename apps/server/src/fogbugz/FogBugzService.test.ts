@@ -1202,4 +1202,130 @@ describe("FogBugz integration persistence and access", () => {
       ),
     );
   });
+
+  it.effect(
+    "loads readable cases without a scoped projectId and dispatches direct event/label/notification updates",
+    () => {
+      const test = fixture();
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+          const params = new URLSearchParams(String(init?.body));
+          const command = params.get("cmd");
+          if (
+            [
+              "addLabelsToCase",
+              "removeLabelsFromCase",
+              "editBugEvent",
+              "toggleBugEventReaction",
+              "toggleBugEventPin",
+              "toggleBugEventInternal",
+              "confirmCaseNotification",
+              "restoreCaseNotification",
+            ].includes(command ?? "")
+          ) {
+            test.requests.push(params);
+            return new Response("<response><ok/></response>");
+          }
+          if (command === "edit") {
+            test.requests.push(params);
+            return new Response(
+              "<response><case><ixBug>42</ixBug><ixBugEventLatest>502</ixBugEventLatest><ixStatus>1</ixStatus><ixPersonAssignedTo>7</ixPersonAssignedTo><fOpen>true</fOpen></case></response>",
+            );
+          }
+          if (
+            command === "search" &&
+            params.get("q") === "42" &&
+            !params.get("cols")?.includes("events")
+          ) {
+            test.requests.push(params);
+            return new Response(
+              '<response><cases><case ixBug="42" operations="edit,assign,resolve,close"><ixBug>42</ixBug><ixBugEventLatest>501</ixBugEventLatest><ixStatus>1</ixStatus><sTitle>Case 42</sTitle><ixProject>12</ixProject><ixArea>1</ixArea><sProject>Project 12</sProject><sStatus>1 ToDo</sStatus><fOpen>true</fOpen><ixPersonAssignedTo>7</ixPersonAssignedTo><sPersonAssignedTo>Person 7</sPersonAssignedTo><ixPriority>2</ixPriority><sPriority>Normal</sPriority><ixCategory>1</ixCategory><sCategory>Bug</sCategory><dtOpened>2025-12-01T00:00:00Z</dtOpened><dtCaseNotified></dtCaseNotified><dtLastUpdated>2026-01-01T00:00:00Z</dtLastUpdated></case></cases></response>',
+            );
+          }
+          return test.fetch(url, init);
+        });
+        yield* seed;
+        const service = yield* FogBugzService;
+        const connection = yield* service.connect(credentials);
+        yield* service.linkProject({ projectId, fogbugzProjectId: 12 });
+        const account = {
+          connectionId: connection.id,
+          baseUrl: connection.baseUrl,
+          personId: connection.personId,
+        };
+        const context = yield* service.caseContext({
+          caseId: 42,
+          account,
+          mitFallkopf: true,
+        });
+        expect(context.case.id).toBe(42);
+        expect(context.linkedProjectId).toBe(projectId);
+
+        const target = { caseId: 42, ...account };
+        yield* service.updateCase({ ...target, change: { kind: "addLabel", labelId: 7 } });
+        yield* service.updateCase({ ...target, change: { kind: "removeLabel", labelId: 7 } });
+        yield* service.updateCase({
+          ...target,
+          change: {
+            kind: "editEvent",
+            eventId: 501,
+            body: "Edited text",
+            ixEdit: -1,
+            ohneMail: true,
+          },
+        });
+        yield* service.updateCase({
+          ...target,
+          change: { kind: "toggleReaction", eventId: 501, reaction: "+1" },
+        });
+        yield* service.updateCase({
+          ...target,
+          change: { kind: "togglePin", eventId: 501, pinned: true },
+        });
+        yield* service.updateCase({
+          ...target,
+          change: { kind: "toggleInternal", eventId: 501, intern: true },
+        });
+        yield* service.updateCase({
+          ...target,
+          change: { kind: "confirmNotification", eventId: 0, snapshot: "snap-1" },
+        });
+        yield* service.updateCase({
+          ...target,
+          change: { kind: "restoreNotification", eventId: 501, snapshot: "snap-2" },
+        });
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: {
+            kind: "applyMetadata",
+            title: "Suggested title",
+            categoryId: 2,
+            addLabelIds: [7],
+          },
+        });
+        const cmds = test.requests.map((r) => r.get("cmd"));
+        expect(cmds).toEqual(
+          expect.arrayContaining([
+            "addLabelsToCase",
+            "removeLabelsFromCase",
+            "editBugEvent",
+            "toggleBugEventReaction",
+            "toggleBugEventPin",
+            "toggleBugEventInternal",
+            "confirmCaseNotification",
+            "restoreCaseNotification",
+            "edit",
+          ]),
+        );
+      }).pipe(
+        Effect.provide(
+          test.service.pipe(
+            Layer.provideMerge(test.dependencies),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      );
+    },
+  );
 });

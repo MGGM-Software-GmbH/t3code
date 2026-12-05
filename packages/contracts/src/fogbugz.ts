@@ -45,37 +45,204 @@ export const FogBugzOperation = Schema.Literals([
   "close",
   "reopen",
 ]);
+export const FogBugzLabel = Schema.Struct({
+  id: Schema.optionalKey(FogBugzId),
+  name: Schema.String,
+  color: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  mggmOnly: Schema.optionalKey(Schema.Boolean),
+});
+export type FogBugzLabel = typeof FogBugzLabel.Type;
+export const FogBugzCaseEventAttachment = Schema.Struct({
+  fileName: Schema.String,
+  url: Schema.String,
+});
+export const FogBugzReactionUser = Schema.Struct({
+  id: FogBugzId,
+  name: Schema.String,
+  dt: Schema.String,
+});
+export const FogBugzReaction = Schema.Struct({
+  key: Schema.String,
+  count: Schema.Int,
+  mine: Schema.Boolean,
+  users: Schema.Array(FogBugzReactionUser),
+});
+export const FogBugzCaseRelationSummary = Schema.Struct({
+  id: FogBugzId,
+  readable: Schema.Boolean,
+  open: Schema.Boolean,
+  title: Schema.optionalKey(Schema.String),
+  status: Schema.optionalKey(Schema.String),
+  categoryId: Schema.optionalKey(Schema.Int),
+  categoryName: Schema.optionalKey(Schema.String),
+  categoryIconType: Schema.optionalKey(Schema.Int),
+  projectId: Schema.optionalKey(FogBugzId),
+  projectName: Schema.optionalKey(Schema.String),
+  intern: Schema.optionalKey(Schema.Boolean),
+});
+export type FogBugzCaseRelationSummary = typeof FogBugzCaseRelationSummary.Type;
+export const FogBugzCaseNotificationEvent = Schema.Struct({
+  eventId: FogBugzId,
+  notifiedAt: Schema.String,
+  oldestAt: Schema.NullOr(Schema.String),
+  readAt: Schema.NullOr(Schema.String),
+  actor: Schema.NullOr(Schema.String),
+  original: Schema.NullOr(Schema.String),
+  reason: Schema.Int,
+  reasonLabel: Schema.String,
+  snapshot: Schema.optionalKey(Schema.String),
+  undoUntil: Schema.optionalKey(Schema.String),
+  restoreSnapshot: Schema.optionalKey(Schema.String),
+});
+export type FogBugzCaseNotificationEvent = typeof FogBugzCaseNotificationEvent.Type;
+export const FogBugzCaseNotifications = Schema.Struct({
+  serverNow: Schema.String,
+  caseSnapshot: Schema.optionalKey(Schema.String),
+  events: Schema.Array(FogBugzCaseNotificationEvent),
+});
+export type FogBugzCaseNotifications = typeof FogBugzCaseNotifications.Type;
+export const FogBugzMetadataSuggestion = Schema.Struct({
+  vorschlagId: Schema.optionalKey(Schema.Int),
+  erstellt: Schema.optionalKey(Schema.String),
+  werte: Schema.Struct({
+    falltitel: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    kategorie: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+    bereich: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+    xtProjekt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    prioritaet: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+    labels: Schema.optionalKey(Schema.Array(FogBugzId)),
+  }),
+  katalog: Schema.optionalKey(
+    Schema.Struct({
+      kategorien: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      bereiche: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      xtProjekte: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      prioritaeten: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      labels: Schema.optionalKey(Schema.Record(Schema.String, FogBugzLabel)),
+    }),
+  ),
+});
+export type FogBugzMetadataSuggestion = typeof FogBugzMetadataSuggestion.Type;
+export const FogBugzCaseHinweise = Schema.Struct({
+  zielfehler: Schema.String,
+  zuordnungFehlt: Schema.Boolean,
+  zuordnungText: Schema.String,
+  freigabeFehlt: Schema.Boolean,
+  freigabeText: Schema.String,
+  bugAbrechenbar: Schema.Boolean,
+  bugText: Schema.String,
+  mehrGesamt: Schema.String,
+  mehrFreigabe: Schema.String,
+  erstpruefung: Schema.Boolean,
+  metadatenZustand: Schema.String,
+  metadatenVorschlag: Schema.optionalKey(FogBugzMetadataSuggestion),
+});
+export type FogBugzCaseHinweise = typeof FogBugzCaseHinweise.Type;
 const FogBugzAccount = Schema.Struct({
   connectionId: Schema.String,
   baseUrl: Schema.String,
   personId: FogBugzId,
 });
 export const FogBugzEditTarget = Schema.Struct({
+  projectId: Schema.optionalKey(ProjectId),
+  caseId: FogBugzId,
+  ...FogBugzAccount.fields,
+});
+export const FogBugzThreadTarget = Schema.Struct({
   projectId: ProjectId,
   caseId: FogBugzId,
   ...FogBugzAccount.fields,
 });
 export const FogBugzOptionsInput = Schema.Struct({
   ...FogBugzEditTarget.fields,
-  field: Schema.Literals(["status", "assignee"]),
+  field: Schema.Literals([
+    "status",
+    "assignee",
+    "priority",
+    "category",
+    "area",
+    "milestone",
+    "labels",
+    "xtProject",
+  ]),
   latestEventId: Schema.optionalKey(FogBugzId),
 });
 export const FogBugzOption = Schema.Struct({
   id: FogBugzId,
   name: Schema.String,
   resolved: Schema.optionalKey(Schema.Boolean),
+  value: Schema.optionalKey(Schema.String),
+  color: Schema.optionalKey(Schema.String),
+  description: Schema.optionalKey(Schema.String),
+  mggmOnly: Schema.optionalKey(Schema.Boolean),
 });
 export const FogBugzUpdateInput = Schema.Struct({
   ...FogBugzEditTarget.fields,
-  latestEventId: FogBugzId,
+  latestEventId: Schema.optionalKey(FogBugzId),
   change: Schema.Union([
     Schema.Struct({
       kind: Schema.Literal("comment"),
       body: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(65_536)),
+      intern: Schema.optionalKey(Schema.Boolean),
+      ohneMail: Schema.optionalKey(Schema.Boolean),
     }),
     Schema.Struct({ kind: Schema.Literal("assign"), personId: FogBugzId }),
     Schema.Struct({ kind: Schema.Literal("status"), statusId: FogBugzId }),
     Schema.Struct({ kind: Schema.Literals(["close", "reopen"]) }),
+    Schema.Struct({
+      kind: Schema.Literal("title"),
+      title: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
+    }),
+    Schema.Struct({ kind: Schema.Literal("priority"), priorityId: FogBugzId }),
+    Schema.Struct({ kind: Schema.Literal("category"), categoryId: FogBugzId }),
+    Schema.Struct({ kind: Schema.Literal("area"), areaId: FogBugzId }),
+    Schema.Struct({ kind: Schema.Literal("milestone"), milestoneId: FogBugzId }),
+    Schema.Struct({ kind: Schema.Literal("xtProject"), uuid: Schema.NullOr(Schema.String) }),
+    Schema.Struct({ kind: Schema.Literal("internal"), intern: Schema.Boolean }),
+    Schema.Struct({
+      kind: Schema.Literal("applyMetadata"),
+      title: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(512))),
+      categoryId: Schema.optionalKey(FogBugzId),
+      areaId: Schema.optionalKey(FogBugzId),
+      priorityId: Schema.optionalKey(FogBugzId),
+      xtProjectUuid: Schema.optionalKey(Schema.String),
+      addLabelIds: Schema.optionalKey(Schema.Array(FogBugzId)),
+    }),
+    Schema.Struct({ kind: Schema.Literal("addLabel"), labelId: FogBugzId }),
+    Schema.Struct({ kind: Schema.Literal("removeLabel"), labelId: FogBugzId }),
+    Schema.Struct({
+      kind: Schema.Literal("editEvent"),
+      eventId: FogBugzId,
+      body: Schema.String.check(Schema.isMaxLength(65_536)),
+      ixEdit: Schema.optionalKey(Schema.Int),
+      ohneMail: Schema.optionalKey(Schema.Boolean),
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("toggleReaction"),
+      eventId: FogBugzId,
+      reaction: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(32)),
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("togglePin"),
+      eventId: FogBugzId,
+      pinned: Schema.Boolean,
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("toggleInternal"),
+      eventId: FogBugzId,
+      intern: Schema.Boolean,
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("confirmNotification"),
+      eventId: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      snapshot: TrimmedNonEmptyString,
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("restoreNotification"),
+      eventId: FogBugzId,
+      snapshot: TrimmedNonEmptyString,
+    }),
   ]),
 });
 export const FogBugzCase = Schema.Struct({
@@ -103,6 +270,7 @@ export const FogBugzCase = Schema.Struct({
   openedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   notifiedAt: Schema.NullOr(Schema.String),
   updatedAt: Schema.NullOr(Schema.String),
+  labels: Schema.optionalKey(Schema.Array(FogBugzLabel)),
 });
 export type FogBugzCase = typeof FogBugzCase.Type;
 export const FogBugzCaseEvent = Schema.Struct({
@@ -116,7 +284,21 @@ export const FogBugzCaseEvent = Schema.Struct({
   intern: Schema.optionalKey(Schema.Boolean),
   ohneMail: Schema.optionalKey(Schema.Boolean),
   angepinnt: Schema.optionalKey(Schema.Boolean),
+  pinOrder: Schema.optionalKey(Schema.Int),
+  pinnedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  canTogglePin: Schema.optionalKey(Schema.Boolean),
+  canToggleInternal: Schema.optionalKey(Schema.Boolean),
+  editable: Schema.optionalKey(Schema.Boolean),
+  isEmail: Schema.optionalKey(Schema.Boolean),
+  format: Schema.optionalKey(Schema.String),
+  ixEdit: Schema.optionalKey(Schema.Int),
+  revisedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  revisedBy: Schema.optionalKey(Schema.String),
+  canAddReaction: Schema.optionalKey(Schema.Boolean),
+  reactions: Schema.optionalKey(Schema.Array(FogBugzReaction)),
+  attachments: Schema.optionalKey(Schema.Array(FogBugzCaseEventAttachment)),
 });
+export type FogBugzCaseEvent = typeof FogBugzCaseEvent.Type;
 export const FogBugzAufwand = Schema.Struct({
   hrsBillableEst: Schema.Finite,
   hrsCurrEst: Schema.Finite,
@@ -132,14 +314,36 @@ export const FogBugzCaseContext = Schema.Struct({
   events: Schema.Array(FogBugzCaseEvent),
   bereich: Schema.optionalKey(Schema.String),
   teilprojekt: Schema.optionalKey(Schema.String),
+  milestoneId: Schema.optionalKey(FogBugzId),
   intern: Schema.optionalKey(Schema.Boolean),
-  labels: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ name: Schema.String, color: Schema.String })),
-  ),
+  labels: Schema.optionalKey(Schema.Array(FogBugzLabel)),
   benachrichtigung: Schema.optionalKey(
     Schema.Struct({ anzahl: Schema.Int, datum: Schema.String, seit: Schema.NullOr(Schema.String) }),
   ),
   aufwand: Schema.optionalKey(FogBugzAufwand),
+  mostRecentEventFirst: Schema.optionalKey(Schema.Boolean),
+  mggmView: Schema.optionalKey(Schema.Boolean),
+  canChangeLabels: Schema.optionalKey(Schema.Boolean),
+  allowEventReactions: Schema.optionalKey(Schema.Boolean),
+  caseNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
+  dueAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  correspondent: Schema.optionalKey(Schema.String),
+  version: Schema.optionalKey(Schema.String),
+  custom1Name: Schema.optionalKey(Schema.String),
+  computer: Schema.optionalKey(Schema.String),
+  custom2Name: Schema.optionalKey(Schema.String),
+  tags: Schema.optionalKey(Schema.Array(Schema.String)),
+  xtProjectId: Schema.optionalKey(Schema.String),
+  xtProjectName: Schema.optionalKey(Schema.String),
+  xtFallId: Schema.optionalKey(FogBugzId),
+  parent: Schema.optionalKey(FogBugzCaseRelationSummary),
+  subcases: Schema.optionalKey(Schema.Array(FogBugzCaseRelationSummary)),
+  related: Schema.optionalKey(Schema.Array(FogBugzCaseRelationSummary)),
+  duplicates: Schema.optionalKey(Schema.Array(FogBugzCaseRelationSummary)),
+  duplicateOf: Schema.optionalKey(FogBugzCaseRelationSummary),
+  notifications: Schema.optionalKey(FogBugzCaseNotifications),
+  hinweise: Schema.optionalKey(FogBugzCaseHinweise),
+  linkedProjectId: Schema.optionalKey(ProjectId),
   releases: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -171,7 +375,7 @@ export type FogBugzCaseContext = typeof FogBugzCaseContext.Type;
 export const FogBugzCaseContextInput = Schema.Union([
   Schema.Struct({ threadId: ThreadId, caseId: FogBugzId }),
   Schema.Struct({
-    projectId: ProjectId,
+    projectId: Schema.optionalKey(ProjectId),
     caseId: FogBugzId,
     account: Schema.optionalKey(FogBugzAccount),
     mitFallkopf: Schema.optionalKey(Schema.Boolean),
@@ -263,7 +467,7 @@ export const FogBugzCasesInput = Schema.Struct({
 });
 export const FogBugzLinkThreadInput = Schema.Union([
   Schema.Struct({ threadId: ThreadId, caseId: Schema.NullOr(FogBugzId) }),
-  Schema.Struct({ threadId: ThreadId, fall: FogBugzEditTarget }),
+  Schema.Struct({ threadId: ThreadId, fall: FogBugzThreadTarget }),
 ]);
 export const FogBugzCreateThreadInput = Schema.Struct({
   commandId: CommandId,
