@@ -1456,6 +1456,7 @@ it("lets a one-line placeholder's button take clicks and passes the rest to the 
   const editor = editorIn(screen.container);
   await userEvent.click(editor.view.dom, { position: { x: 12, y: 12 } });
   await vi.waitFor(() => expect(editor.view.hasFocus()).toBe(true));
+  expect(editor.view.dom.getAttribute("autocomplete")).toBe("off");
   await userEvent.click(screen.getByRole("button", { name: "Tab" }));
   expect(onClick).toHaveBeenCalledOnce();
 });
