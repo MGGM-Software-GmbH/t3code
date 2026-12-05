@@ -166,10 +166,12 @@ export const FogBugzOptionsInput = Schema.Struct({
     "labels",
     "xtProject",
     "xtCase",
+    "notify",
   ]),
   latestEventId: Schema.optionalKey(FogBugzId),
   query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
   categoryId: Schema.optionalKey(FogBugzId),
+  intern: Schema.optionalKey(Schema.Boolean),
 });
 export const FogBugzOption = Schema.Struct({
   id: FogBugzId,
@@ -179,6 +181,7 @@ export const FogBugzOption = Schema.Struct({
   color: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
   mggmOnly: Schema.optionalKey(Schema.Boolean),
+  mggmUser: Schema.optionalKey(Schema.Boolean),
   xtProjectUuid: Schema.optionalKey(Schema.String),
   xtProjectName: Schema.optionalKey(Schema.String),
 });
@@ -201,6 +204,7 @@ export const FogBugzUpdateInput = Schema.Struct({
       body: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(65_536))),
       intern: Schema.optionalKey(Schema.Boolean),
       ohneMail: Schema.optionalKey(Schema.Boolean),
+      notifyPersonIds: Schema.optionalKey(Schema.Array(FogBugzId).check(Schema.isMaxLength(50))),
       attachments: Schema.optionalKey(
         Schema.Array(FogBugzAttachmentUpload).check(
           Schema.isMaxLength(10),

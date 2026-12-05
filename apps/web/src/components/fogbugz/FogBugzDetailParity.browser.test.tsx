@@ -231,7 +231,15 @@ function parityFixture(
       }),
     [WS_METHODS.fogbugzIssueCandidates]: () =>
       Effect.succeed({ labels: [], assignees: [], truncated: false }),
-    [WS_METHODS.fogbugzCaseOptions]: ({ field }: typeof FogBugzOptionsInput.Type) => {
+    [WS_METHODS.fogbugzCaseOptions]: ({ field, intern }: typeof FogBugzOptionsInput.Type) => {
+      if (field === "notify") {
+        const people = [
+          { id: 7, name: "Alex Developer", mggmUser: true },
+          { id: 8, name: "Robin Tester", mggmUser: false },
+          { id: 9, name: "Sonja Kaiser", mggmUser: true },
+        ];
+        return Effect.succeed(intern ? people.filter((person) => person.mggmUser) : people);
+      }
       if (field === "labels") {
         return Effect.succeed(
           labelCatalog.map((label) => ({
@@ -536,7 +544,8 @@ it("renders styled labels, pinned top + newest-first events, inline editing, rea
   expect(timelineItems[1]?.textContent).toContain("Pinned at top");
   expect(timelineItems[2]?.textContent).toContain("First report body");
 
-  // 3. Labels add via popover & remove via X
+  // 3. Toggle header edit mode, then add label via popover & remove via X
+  await userEvent.click(screen.getByRole("button", { name: "Edit case fields" }));
   await userEvent.click(screen.getByRole("button", { name: "Edit labels" }));
   await userEvent.click(page.getByRole("button", { name: "Billing" }));
   await vi.waitFor(() =>
@@ -815,6 +824,7 @@ it("filters empty edits via Tidy switch, supports XT case search & XT-Start, and
   await expect.element(page.getByText("No XT project assigned yet.")).toBeVisible();
 
   // Selecting an XT case without an XT project previews a warning; switching to a mapped case stages a chip and locks XT project.
+  await userEvent.click(screen.getByRole("button", { name: "Edit case fields" }));
   await userEvent.click(screen.getByRole("button", { name: "XT case: None" }));
   await userEvent.fill(page.getByRole("textbox", { name: "Search XT case" }), "umbrella");
   await vi.waitFor(() => expect(xtSearchQueries).toContain("umbrella"));
@@ -1039,6 +1049,7 @@ it("stages multi-field edits with attachments, toggles Teams-style Markdown tool
   });
 
   // 1b. Category -> Status staging clears dependent Status chip when Category chip is removed.
+  await userEvent.click(screen.getByRole("button", { name: "Edit case fields" }));
   await userEvent.click(screen.getByRole("button", { name: "Bug", exact: true }));
   await userEvent.click(page.getByRole("menuitem", { name: "Feature" }));
   await userEvent.click(screen.getByRole("button", { name: "1 ToDo", exact: true }));
@@ -1318,4 +1329,102 @@ it("wraps narrow FogBugz event headers across the full card width from line two 
   for (const wrappedLine of mobileLines.slice(1)) {
     expect(Math.abs(wrappedLine.minLeft - mobileHeaderRect.left)).toBeLessThan(2);
   }
+});
+
+it("toggles compact readonly header vs comboboxes, renders icon-only composer switches, and stages removable notify recipients", async () => {
+  const { environment, writes } = parityFixture({ allowEventReactions: true });
+  using _env = environment;
+  await using screen = await mountRoute("/issues");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "#100 External ticket without XT project" }),
+  );
+  await expect.element(screen.getByText("Latest follow-up comment")).toBeVisible();
+
+  // Header starts in compact structured readonly mode without comboboxes or label edit button.
+  const metadataBox = () =>
+    screen.container.querySelector<HTMLElement>('[data-slot="fogbugz-header-metadata"]')!;
+  expect(metadataBox().getAttribute("data-mode")).toBe("readonly");
+  expect(metadataBox().textContent).toContain("Assigned");
+  expect(metadataBox().textContent).toContain("Alex Developer");
+  expect(metadataBox().textContent).toContain("Area");
+  expect(metadataBox().textContent).toContain("General");
+  expect(screen.getByRole("button", { name: "Edit labels" }).elements()).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Prio 3 · Normal" }).elements()).toHaveLength(0);
+
+  // Toggling edit mode reveals comboboxes & label editor; staged priority stays reflected after toggling back.
+  const toggleBtn = screen.getByRole("button", { name: "Edit case fields" });
+  await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(toggleBtn);
+  expect(metadataBox().getAttribute("data-mode")).toBe("edit");
+  await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "true");
+  await expect.element(screen.getByRole("button", { name: "Edit labels" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Prio 3 · Normal" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "1 - Must Fix" }));
+  await userEvent.click(toggleBtn);
+  expect(metadataBox().getAttribute("data-mode")).toBe("readonly");
+  expect(metadataBox().textContent).toContain("1 - Must Fix");
+  await userEvent.click(screen.getByRole("button", { name: "Remove Priority: 1 - Must Fix" }));
+
+  // Notify icon sits between paperclip and pen; Internal & No email switches show icons without text labels.
+  const attachBtn = screen.getByRole("button", { name: "Attach files" });
+  const notifyBtn = screen.getByRole("button", { name: "Notify additional users" });
+  const penBtn = screen.getByRole("button", { name: "Toggle formatting toolbar" });
+  expect(notifyBtn.element().getBoundingClientRect().left).toBeGreaterThan(
+    attachBtn.element().getBoundingClientRect().right - 1,
+  );
+  expect(penBtn.element().getBoundingClientRect().left).toBeGreaterThan(
+    notifyBtn.element().getBoundingClientRect().right - 1,
+  );
+  const internalSwitch = screen.getByRole("switch", { name: "Internal" });
+  const noEmailSwitch = screen.getByRole("switch", { name: "No email" });
+  expect(internalSwitch.element().closest("label")?.textContent?.trim()).toBe("");
+  expect(noEmailSwitch.element().closest("label")?.textContent?.trim()).toBe("");
+
+  // Select multiple recipients sequentially -> removable chips appear in the composer panel.
+  await userEvent.click(notifyBtn);
+  await userEvent.click(page.getByRole("button", { name: "Alex Developer" }));
+  await userEvent.click(page.getByRole("button", { name: "Robin Tester" }));
+  await userEvent.keyboard("{Escape}");
+
+  const chips = screen.getByTestId("fogbugz-composer-chips");
+  expect(chips.element().textContent).toContain("Notify: Alex Developer");
+  expect(chips.element().textContent).toContain("Notify: Robin Tester");
+
+  // Enabling Internal prunes external recipients while keeping MGGM users.
+  await userEvent.click(internalSwitch);
+  expect(chips.element().textContent).toContain("Notify: Alex Developer");
+  expect(chips.element().textContent).not.toContain("Notify: Robin Tester");
+  await userEvent.click(internalSwitch);
+
+  // Enabling No email clears staged notify recipients and disables the Notify picker button.
+  await userEvent.click(noEmailSwitch);
+  await expect.element(screen.getByTestId("fogbugz-composer-chips")).not.toBeInTheDocument();
+  await expect.element(notifyBtn).toBeDisabled();
+  await userEvent.click(noEmailSwitch);
+  await expect.element(notifyBtn).toBeEnabled();
+
+  // Pick two users, remove one chip via X, and submit -> atomic submitChanges carries notifyPersonIds.
+  await userEvent.click(notifyBtn);
+  await userEvent.click(page.getByRole("button", { name: "Alex Developer" }));
+  await userEvent.click(page.getByRole("button", { name: "Sonja Kaiser" }));
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(screen.getByRole("button", { name: "Remove Notify: Alex Developer" }));
+  expect(screen.getByTestId("fogbugz-composer-chips").element().textContent).toContain(
+    "Notify: Sonja Kaiser",
+  );
+  expect(screen.getByTestId("fogbugz-composer-chips").element().textContent).not.toContain(
+    "Notify: Alex Developer",
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "Submit changes" }));
+  await vi.waitFor(() =>
+    expect(
+      writes.some(
+        (w) =>
+          w.change.kind === "submitChanges" &&
+          JSON.stringify(w.change.notifyPersonIds) === JSON.stringify([9]),
+      ),
+    ).toBe(true),
+  );
 });

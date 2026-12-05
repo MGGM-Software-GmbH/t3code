@@ -2,9 +2,24 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, FogBugzAttachmentUpload, ProjectId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  FogBugzAttachmentUpload,
+  FogBugzEditTarget,
+  ProjectId,
+} from "@t3tools/contracts";
 import { msg, T, useGT } from "gt-react";
-import { ArrowUpIcon, PaperclipIcon, PenLineIcon, XIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  BellIcon,
+  LockIcon,
+  LockOpenIcon,
+  MailIcon,
+  MailXIcon,
+  PaperclipIcon,
+  PenLineIcon,
+  XIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
@@ -19,6 +34,7 @@ import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { FogBugzMarkdownBody } from "./FogBugzMarkdownBody";
 import { FogBugzMarkdownToolbar } from "./FogBugzMarkdownToolbar";
+import { FogBugzNotifyPicker, type SelectedNotifyPerson } from "./FogBugzNotifyPicker";
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = 50 * 1024 * 1024;
@@ -28,6 +44,7 @@ const SAFE_ATTACHMENT_NAME = /^(?!\.\.?$)[^/\\\x00-\x1f\x7f]+$/;
 
 export interface StagedCaseChangeChip {
   readonly key: string;
+  readonly kind?: "change" | "notify" | undefined;
   readonly label: string;
   readonly onRemove: () => void;
 }
@@ -59,11 +76,16 @@ function readFileAsBase64(file: File): Promise<string> {
 export function FogBugzCommentComposer({
   environmentId,
   projectId,
+  target,
+  latestEventId,
   baseUrl,
   ownerKey,
   blocked,
   mggmView,
   canComment,
+  canNotify,
+  notifyRecipients,
+  onToggleNotify,
   stagedChips,
   internalChecked,
   internalDisabledReason,
@@ -74,11 +96,16 @@ export function FogBugzCommentComposer({
 }: {
   environmentId: EnvironmentId;
   projectId?: ProjectId | undefined;
+  target: typeof FogBugzEditTarget.Type;
+  latestEventId: number;
   baseUrl: string;
   ownerKey: string;
   blocked: string | null;
   mggmView: boolean;
   canComment: boolean;
+  canNotify: boolean;
+  notifyRecipients: ReadonlyArray<SelectedNotifyPerson>;
+  onToggleNotify: (person: SelectedNotifyPerson) => void;
   stagedChips: ReadonlyArray<StagedCaseChangeChip>;
   internalChecked: boolean;
   internalDisabledReason: string | null;
@@ -324,6 +351,7 @@ export function FogBugzCommentComposer({
                     }
                   >
                     <ContextChip kind="citation">
+                      {chip.kind === "notify" && <BellIcon aria-hidden />}
                       <ContextChipLabel className="max-w-56 self-center overflow-y-visible [text-box:trim-both_cap_alphabetic]">
                         {chip.label}
                       </ContextChipLabel>
@@ -437,6 +465,24 @@ export function FogBugzCommentComposer({
                 >
                   <PaperclipIcon aria-hidden className="size-4" />
                 </SharedTooltipTrigger>
+                {canNotify && (
+                  <FogBugzNotifyPicker
+                    environmentId={environmentId}
+                    target={target}
+                    latestEventId={latestEventId}
+                    internalEvent={internalDisabledReason ? false : internalChecked}
+                    selected={notifyRecipients}
+                    disabled={locked || noEmailChecked}
+                    disabledReason={
+                      noEmailChecked
+                        ? gt(
+                            "Additional notifications are disabled while email notifications are suppressed",
+                          )
+                        : null
+                    }
+                    onToggle={onToggleNotify}
+                  />
+                )}
                 <SharedTooltipTrigger
                   label={
                     showToolbar ? gt("Hide formatting toolbar") : gt("Show formatting toolbar")
@@ -461,9 +507,14 @@ export function FogBugzCommentComposer({
               </div>
 
               {mggmView && (
-                <div className="ml-auto flex flex-wrap items-center gap-3 pr-1 text-xs text-muted-foreground">
+                <div className="ml-auto flex items-center gap-2.5 pr-1 text-muted-foreground">
                   <SharedTooltipTrigger
-                    label={internalDisabledReason ?? gt("Visible only to internal MGGM users")}
+                    label={
+                      internalDisabledReason ??
+                      (internalChecked
+                        ? gt("Internal entry (MGGM only)")
+                        : gt("Internal entry (currently public)"))
+                    }
                     render={
                       <label
                         tabIndex={internalDisabledReason ? 0 : undefined}
@@ -481,15 +532,26 @@ export function FogBugzCommentComposer({
                       disabled={internalDisabled}
                       aria-label={gt("Internal")}
                     />
-                    <span>
-                      <T>Internal</T>
-                    </span>
-                  </SharedTooltipTrigger>
-                  <label
-                    className={cn(
-                      "inline-flex items-center gap-1.5",
-                      locked ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+                    {internalDisabledReason || !internalChecked ? (
+                      <LockOpenIcon aria-hidden className="size-3.5 text-muted-foreground" />
+                    ) : (
+                      <LockIcon aria-hidden className="size-3.5 text-warning" />
                     )}
+                  </SharedTooltipTrigger>
+                  <SharedTooltipTrigger
+                    label={
+                      noEmailChecked
+                        ? gt("No email notifications will be sent")
+                        : gt("Suppress email notifications")
+                    }
+                    render={
+                      <label
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          locked ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+                        )}
+                      />
+                    }
                   >
                     <Switch
                       size="sm"
@@ -498,10 +560,12 @@ export function FogBugzCommentComposer({
                       disabled={locked}
                       aria-label={gt("No email")}
                     />
-                    <span>
-                      <T>No email</T>
-                    </span>
-                  </label>
+                    {noEmailChecked ? (
+                      <MailXIcon aria-hidden className="size-3.5 text-warning" />
+                    ) : (
+                      <MailIcon aria-hidden className="size-3.5 text-muted-foreground" />
+                    )}
+                  </SharedTooltipTrigger>
                 </div>
               )}
 

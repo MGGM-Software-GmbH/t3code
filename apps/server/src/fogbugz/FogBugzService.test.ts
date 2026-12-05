@@ -1372,10 +1372,16 @@ describe("FogBugz integration persistence and access", () => {
           return new Response(
             "<response><statuses><status><ixStatus>1</ixStatus><sStatus>1 ToDo</sStatus><ixCategory>1</ixCategory><fDeleted>false</fDeleted><fResolved>false</fResolved><iOrder>1</iOrder></status><status><ixStatus>9</ixStatus><sStatus>Resolved</sStatus><ixCategory>1</ixCategory><fDeleted>false</fDeleted><fResolved>true</fResolved><iOrder>2</iOrder></status></statuses></response>",
           );
-        if (cmd === "listEligiblePeople")
+        if (cmd === "listEligiblePeople") {
+          if (fields.purpose === "notify" && fields.fInternalEvent === "1") {
+            return new Response(
+              "<response><fCanEditInternalFields>true</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Person 7</sFullName><fMGGMUser>true</fMGGMUser></person></people></response>",
+            );
+          }
           return new Response(
-            "<response><fCanEditInternalFields>true</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Person 7</sFullName></person><person><ixPerson>8</ixPerson><sFullName>Person 8</sFullName></person></people></response>",
+            "<response><fCanEditInternalFields>true</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Person 7</sFullName><fMGGMUser>true</fMGGMUser></person><person><ixPerson>8</ixPerson><sFullName>Person 8</sFullName><fMGGMUser>false</fMGGMUser></person></people></response>",
           );
+        }
         if (cmd === "search" && fields.cols === "ixBug,fallaufwand")
           return new Response(
             "<response><cases><case><ixBug>42</ixBug><fallaufwand><hrsBillableEst>8</hrsBillableEst><hrsCurrEst>10</hrsCurrEst><hrsXtTotal>4</hrsXtTotal><hrsXtBillable>3</hrsXtBillable><hrsXtCurrentMonthTotal>1</hrsXtCurrentMonthTotal><hrsXtCurrentMonthBillable>1</hrsXtCurrentMonthBillable></fallaufwand></case></cases></response>",
@@ -1598,10 +1604,16 @@ describe("FogBugz integration persistence and access", () => {
             </statuses></response>`,
           );
         }
-        if (cmd === "listEligiblePeople")
+        if (cmd === "listEligiblePeople") {
+          if (fields.purpose === "notify" && fields.fInternalEvent === "1") {
+            return new Response(
+              "<response><fCanEditInternalFields>true</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Person 7</sFullName><fMGGMUser>true</fMGGMUser></person></people></response>",
+            );
+          }
           return new Response(
-            "<response><fCanEditInternalFields>true</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Person 7</sFullName></person><person><ixPerson>8</ixPerson><sFullName>Person 8</sFullName></person></people></response>",
+            "<response><fCanEditInternalFields>true</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Person 7</sFullName><fMGGMUser>true</fMGGMUser></person><person><ixPerson>8</ixPerson><sFullName>Person 8</sFullName><fMGGMUser>false</fMGGMUser></person></people></response>",
           );
+        }
         if (cmd === "search" && fields.cols === "ixBug,fallaufwand") {
           if (aufwandMode === "http503") return new Response("Unavailable", { status: 503 });
           if (aufwandMode === "authError")
@@ -1725,6 +1737,70 @@ describe("FogBugz integration persistence and access", () => {
         });
         expect(recorded.at(-1)?.cmd).toBe("resolve");
         expect(recorded.at(-1)?.fields).toMatchObject({ ixStatus: "9", ixPersonAssignedTo: "7" });
+
+        // Additional notify recipients: options expose mggmUser, intern filters external users, ohneMail + notify is rejected, valid IDs deduplicate.
+        const publicNotifyOptions = yield* service.caseOptions({
+          ...target,
+          field: "notify",
+          latestEventId: 501,
+        });
+        expect(publicNotifyOptions).toEqual([
+          { id: 7, name: "Person 7", mggmUser: true },
+          { id: 8, name: "Person 8", mggmUser: false },
+        ]);
+        const internalNotifyOptions = yield* service.caseOptions({
+          ...target,
+          field: "notify",
+          latestEventId: 501,
+          intern: true,
+        });
+        expect(internalNotifyOptions).toEqual([{ id: 7, name: "Person 7", mggmUser: true }]);
+
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: {
+                kind: "submitChanges",
+                body: "No mail",
+                ohneMail: true,
+                notifyPersonIds: [8],
+              },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: {
+                kind: "submitChanges",
+                body: "Internal",
+                intern: true,
+                notifyPersonIds: [8],
+              },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+        expect(
+          (yield* service
+            .updateCase({
+              ...target,
+              latestEventId: 501,
+              change: { kind: "submitChanges", notifyPersonIds: [999] },
+            })
+            .pipe(Effect.flip)).code,
+        ).toBe("case_action");
+
+        yield* service.updateCase({
+          ...target,
+          latestEventId: 501,
+          change: { kind: "submitChanges", notifyPersonIds: [8, 7, 8] },
+        });
+        expect(recorded.at(-1)?.cmd).toBe("edit");
+        expect(recorded.at(-1)?.fields).toMatchObject({ ixPersonNotify: "8,7" });
 
         // xtFallId: null + xtProjectUuid is valid; xtFallId: 77 + xtProjectUuid: null is rejected.
         yield* service.updateCase({

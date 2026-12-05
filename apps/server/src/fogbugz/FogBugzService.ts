@@ -743,6 +743,7 @@ export const layer = Layer.effect(
               api.caseOptions(token, item, input.field, input.personId, {
                 query: input.query,
                 categoryId: input.categoryId,
+                intern: input.intern,
               }),
             );
           }),
@@ -901,6 +902,24 @@ export const layer = Layer.effect(
                     return yield* new FogBugzError({ code: "case_action" });
                   }
                   fields.ixPersonAssignedTo = String(change.personId);
+                }
+                const notifyPersonIds = change.notifyPersonIds
+                  ? Array.from(new Set(change.notifyPersonIds))
+                  : [];
+                if (notifyPersonIds.length > 0 && change.ohneMail === true) {
+                  return yield* new FogBugzError({ code: "case_action" });
+                }
+                if (notifyPersonIds.length > 0) {
+                  const eligibleNotify = yield* call((api, token) =>
+                    api.caseOptions(token, item, "notify", input.personId, {
+                      intern: change.intern,
+                    }),
+                  );
+                  const eligibleIds = new Set(eligibleNotify.map((person) => person.id));
+                  if (notifyPersonIds.some((notifyId) => !eligibleIds.has(notifyId))) {
+                    return yield* new FogBugzError({ code: "case_action" });
+                  }
+                  fields.ixPersonNotify = notifyPersonIds.join(",");
                 }
                 const hasFieldMutation = Object.keys(fields).some(
                   (key) => key !== "fInternalEvent" && key !== "fSuppressNotificationEmails",

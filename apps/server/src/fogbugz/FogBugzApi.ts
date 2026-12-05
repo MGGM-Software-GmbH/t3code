@@ -743,15 +743,48 @@ export class FogBugzApi {
     item: FogBugzCase,
     field: typeof FogBugzOptionsInput.Type.field,
     personId: number,
-    options?: { query?: string | undefined; categoryId?: number | undefined },
+    options?: {
+      query?: string | undefined;
+      categoryId?: number | undefined;
+      intern?: boolean | undefined;
+    },
   ): Promise<ReadonlyArray<typeof FogBugzOption.Type>> {
     const actions = item.editing?.operations;
-    const requiresOpen = field !== "labels" && field !== "xtProject";
-    if (
-      (requiresOpen && !item.open) ||
-      !actions?.includes(field === "assignee" ? "assign" : "edit")
-    ) {
+    const requiresOpen = field !== "labels" && field !== "xtProject" && field !== "notify";
+    const allowedForField =
+      actions !== undefined &&
+      (field === "assignee"
+        ? actions.includes("assign")
+        : field === "notify"
+          ? actions.some(
+              (op) =>
+                op === "edit" ||
+                op === "assign" ||
+                op === "resolve" ||
+                op === "reactivate" ||
+                op === "close" ||
+                op === "reopen",
+            )
+          : actions.includes("edit"));
+    if (!actions || (requiresOpen && !item.open) || !allowedForField) {
       throw new FogBugzError({ code: "case_action" });
+    }
+    if (field === "notify") {
+      const result = await this.request({
+        cmd: "listEligiblePeople",
+        token,
+        ixBug: String(item.id),
+        ixProject: String(item.projectId),
+        purpose: "notify",
+        ...(options?.intern ? { fInternalEvent: "1" } : {}),
+      });
+      return child(result, "people")
+        .children.filter((node) => node.name === "person")
+        .map((person) => ({
+          id: id(value(person, "ixPerson")),
+          name: value(person, "sFullName"),
+          ...(feld(person, "fMGGMUser") ? { mggmUser: boolean(value(person, "fMGGMUser")) } : {}),
+        }));
     }
     if (field === "assignee") {
       const result = await this.request({

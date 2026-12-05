@@ -455,8 +455,9 @@ it("keeps assignment details and field changes together between the two case not
   const note = screen.getByText("Case history for #42");
   await expect.element(note).toBeVisible();
   const history = note.element().closest("ol")!;
-  await expect.element(screen.getByText("Area: Operations")).toBeVisible();
-  await expect.element(screen.getByText("Milestone: Winter delivery")).toBeVisible();
+  const headerMeta = screen.container.querySelector('[data-slot="fogbugz-header-metadata"]')!;
+  expect(headerMeta.textContent).toContain("Operations");
+  expect(headerMeta.textContent).toContain("Winter delivery");
   await userEvent.click(screen.getByText("Release: December update"));
   await expect.element(screen.getByText("Risk: Medium")).toBeVisible();
   await userEvent.click(screen.getByText("Release: December update"));
@@ -530,6 +531,7 @@ it("posts comments and changes workflow and assignment in a native FogBugz tab",
     .element(screen.getByText("Verified the notification fix.", { exact: true }))
     .toBeVisible();
   await expect.element(comment).toHaveValue("");
+  await userEvent.click(screen.getByRole("button", { name: "Edit case fields" }));
   await userEvent.click(screen.getByRole("button", { name: "Assigned to Alex Developer" }));
   await userEvent.click(page.getByRole("menuitem", { name: "Robin Tester" }));
   await expect
