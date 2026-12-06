@@ -1529,4 +1529,32 @@ it("keeps Tidy and Reload right-aligned on narrow mobile viewports with compact 
   await expect.element(screen.getByText("Open child task")).not.toBeVisible();
   await expect.element(screen.getByText("Related billing case")).not.toBeVisible();
   await expect.element(screen.getByText("Duplicate report")).not.toBeVisible();
+
+  // In dark mode, unchecked switches and checkboxes keep a visibly lifted background over dark surfaces.
+  const wasDark = document.documentElement.classList.contains("dark");
+  document.documentElement.classList.add("dark");
+  try {
+    await userEvent.click(screen.getByRole("button", { name: "Edit case fields" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit labels" }));
+    await expect.element(page.getByPlaceholder("Filter labels…")).toBeVisible();
+
+    const uncheckedSwitch = screen.getByRole("switch", { name: "Internal" }).element();
+    const uncheckedCheckbox = document.querySelector<HTMLElement>(
+      '[data-slot="popover-popup"] [data-slot="checkbox"][data-unchecked]',
+    )!;
+    const parseAlpha = (color: string) => {
+      const slash = color.match(/\/\s*([0-9.]+)\s*\)/);
+      if (slash) return Number.parseFloat(slash[1]!);
+      const rgba = color.match(/rgba?\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\s*\)/);
+      return rgba ? Number.parseFloat(rgba[1]!) : 1;
+    };
+    expect(parseAlpha(getComputedStyle(uncheckedSwitch).backgroundColor)).toBeGreaterThanOrEqual(
+      0.2,
+    );
+    expect(parseAlpha(getComputedStyle(uncheckedCheckbox).backgroundColor)).toBeGreaterThanOrEqual(
+      0.14,
+    );
+  } finally {
+    if (!wasDark) document.documentElement.classList.remove("dark");
+  }
 });
