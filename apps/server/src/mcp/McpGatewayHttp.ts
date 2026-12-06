@@ -249,7 +249,16 @@ const makeHandler = Effect.gen(function* () {
 
     const token = yield* whileRouted(oauth.accessToken(upstream));
     if (token === undefined) return revokedResponse;
-    if (token.value === undefined) return yield* signInRequired;
+    if (token.value === undefined) {
+      if (yield* oauth.holdsToken(upstream)) {
+        return refuse(
+          503,
+          "mcp_token_refresh_unavailable",
+          `Couldn't refresh ${name}'s sign-in right now. Try again shortly.`,
+        );
+      }
+      return yield* signInRequired;
+    }
     if (!(yield* authorized)) return revokedResponse;
     const sent = yield* whileRouted(send(token.value));
     if (sent === undefined) return revokedResponse;
@@ -258,7 +267,17 @@ const makeHandler = Effect.gen(function* () {
       // The upstream may have revoked it early: refresh once, then ask for a new sign-in.
       const next = yield* whileRouted(oauth.accessToken(upstream, token.value));
       if (next === undefined) return revokedResponse;
-      if (next.value === undefined || next.value === token.value) return yield* signInRequired;
+      if (next.value === undefined) {
+        if (yield* oauth.holdsToken(upstream)) {
+          return refuse(
+            503,
+            "mcp_token_refresh_unavailable",
+            `Couldn't refresh ${name}'s sign-in right now. Try again shortly.`,
+          );
+        }
+        return yield* signInRequired;
+      }
+      if (next.value === token.value) return yield* signInRequired;
       // Anything may have changed while the refresh waited.
       if (!(yield* authorized)) return revokedResponse;
       const retried = yield* whileRouted(send(next.value));

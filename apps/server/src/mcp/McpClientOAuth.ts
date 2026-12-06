@@ -8,6 +8,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Fiber from "effect/Fiber";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -39,6 +40,8 @@ const StoredToken = Schema.fromJsonString(
     refreshToken: Schema.optional(Schema.String),
     /** Epoch milliseconds. */
     expiresAt: Schema.optional(Schema.Number),
+    /** Issued access-token lifetime in milliseconds, used to pick the refresh margin. */
+    lifetimeMs: Schema.optional(Schema.Number),
     tokenEndpoint: Schema.String,
     clientId: Schema.String,
     /** Only a secret the server issued at registration; a registered client's stays in settings. */
@@ -84,7 +87,32 @@ interface PendingSignIn {
   readonly url: string;
 }
 
-const REFRESH_MARGIN_MS = 5 * 60_000;
+const DEFAULT_REFRESH_MARGIN_MS = 5 * 60_000;
+const PROACTIVE_REFRESH_MARGIN_MS = 60 * 60_000;
+const LONG_LIVED_TOKEN_THRESHOLD_MS = 2 * 60 * 60_000;
+const PROACTIVE_RETRY_BASE_MS = 15_000;
+const PROACTIVE_RETRY_MAX_MS = 5 * 60_000;
+const PROACTIVE_RETRY_FINAL_BUFFER_MS = 1_000;
+/** Stop chaining background refreshes on idle hosts so server-side inactivity limits still apply. */
+const PROACTIVE_ACTIVITY_WINDOW_MS = 24 * 60 * 60_000;
+
+const refreshMarginOf = (token: Pick<StoredToken, "lifetimeMs">) =>
+  token.lifetimeMs !== undefined && token.lifetimeMs >= LONG_LIVED_TOKEN_THRESHOLD_MS
+    ? PROACTIVE_REFRESH_MARGIN_MS
+    : DEFAULT_REFRESH_MARGIN_MS;
+
+const usesProactiveScheduler = (
+  token: Pick<StoredToken, "refreshToken" | "expiresAt" | "lifetimeMs">,
+): token is Pick<StoredToken, "lifetimeMs"> & {
+  readonly refreshToken: string;
+  readonly expiresAt: number;
+} =>
+  token.refreshToken !== undefined &&
+  token.expiresAt !== undefined &&
+  refreshMarginOf(token) === PROACTIVE_REFRESH_MARGIN_MS;
+
+const nextRetryDelayMs = (attempts: number) =>
+  Math.min(PROACTIVE_RETRY_MAX_MS, PROACTIVE_RETRY_BASE_MS * 2 ** Math.max(0, attempts - 1));
 const PENDING_TTL_MS = 10 * 60_000;
 /** RFC 6749 token error codes; anything else an upstream sends is not shown. */
 const OAUTH_ERROR_CODES: ReadonlySet<string> = new Set([
@@ -272,6 +300,7 @@ const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
+  const serviceScope = yield* Effect.scope;
   const pending = new Map<string, PendingSignIn>();
   const discovered = new Map<string, { readonly at: number; readonly value: Discovery | null }>();
   // Per server, so one slow sign-in server never holds another server's requests.
@@ -280,6 +309,14 @@ const make = Effect.gen(function* () {
   const unsaved = new Map<string, StoredToken>();
   /** Sign-outs per server, so a start that began before one never publishes its attempt. */
   const signOuts = new Map<string, number>();
+  /** Transient refresh retry backoff while the current access token is still valid. */
+  const retries = new Map<string, { readonly attempts: number; readonly nextRetryAt: number }>();
+  /** Last foreground sign-in or token read per server, gating background refresh chaining. */
+  const lastActivity = new Map<string, number>();
+  const scheduled = new Map<
+    string,
+    { readonly runId: symbol; readonly targetAt: number; readonly fiber: Fiber.Fiber<void> }
+  >();
 
   // Name and URL: two projects can give one name different servers, each with its own grant.
   const keyOf = (server: ResolvedMcpServer) =>
@@ -403,9 +440,22 @@ const make = Effect.gen(function* () {
     const text = yield* encodeStored(token);
     yield* store.set(yield* keyOf(server), new TextEncoder().encode(text));
   });
+  const cancelScheduled = (key: string) =>
+    Effect.suspend(() => {
+      const existing = scheduled.get(key);
+      if (existing === undefined) return Effect.void;
+      scheduled.delete(key);
+      return Fiber.interrupt(existing.fiber).pipe(Effect.asVoid);
+    });
   const forget = (server: ResolvedMcpServer) =>
     keyOf(server).pipe(
-      Effect.tap((key) => Effect.sync(() => unsaved.delete(key))),
+      Effect.tap((key) =>
+        Effect.sync(() => {
+          unsaved.delete(key);
+          retries.delete(key);
+          lastActivity.delete(key);
+        }).pipe(Effect.andThen(cancelScheduled(key))),
+      ),
       Effect.flatMap(store.remove),
       Effect.ignore,
     );
@@ -443,10 +493,13 @@ const make = Effect.gen(function* () {
       const expiresIn = response.body?.expires_in;
       const refreshToken = stringOf(response.body?.refresh_token);
       const now = yield* Clock.currentTimeMillis;
+      const hasLifetime =
+        typeof expiresIn === "number" && Number.isFinite(expiresIn) && expiresIn > 0;
       return {
         accessToken,
         ...(refreshToken === undefined ? {} : { refreshToken }),
         ...(typeof expiresIn === "number" ? { expiresAt: now + expiresIn * 1000 } : {}),
+        ...(hasLifetime ? { lifetimeMs: expiresIn * 1000 } : {}),
       };
     }
     // The server's error code only: some descriptions echo the request.
@@ -654,24 +707,99 @@ const make = Effect.gen(function* () {
           Effect.mapError(() => fail(server, `Couldn't save the sign-in to ${server.name}.`)),
         );
         unsaved.delete(key);
+        const savedAt = yield* Clock.currentTimeMillis;
+        lastActivity.set(key, savedAt);
+        retries.delete(key);
+        yield* scheduleNextFor(key, server, grant, savedAt);
         // A newer sign-in may have started while this one saved; leave its attempt alone.
         if (pending.get(key) === attempt) pending.delete(key);
       }),
     );
   });
 
+  const scheduleRefreshAt = Effect.fn("McpClientOAuth.scheduleRefreshAt")(function* (
+    key: string,
+    server: ResolvedMcpServer,
+    targetAt: number,
+  ) {
+    const current = scheduled.get(key);
+    if (current !== undefined && current.targetAt === targetAt) return;
+    if (current !== undefined) {
+      scheduled.delete(key);
+      yield* Fiber.interrupt(current.fiber);
+    }
+    const now = yield* Clock.currentTimeMillis;
+    const delay = Math.max(0, targetAt - now);
+    const runId = Symbol();
+    const fiber = yield* Effect.sleep(delay).pipe(
+      Effect.andThen(
+        Effect.gen(function* () {
+          if (scheduled.get(key)?.runId === runId) {
+            scheduled.delete(key);
+          }
+          const wokeAt = yield* Clock.currentTimeMillis;
+          const activeAt = lastActivity.get(key);
+          if (activeAt === undefined || wokeAt - activeAt > PROACTIVE_ACTIVITY_WINDOW_MS) {
+            return;
+          }
+          yield* freshToken(server, undefined, { proactive: true });
+        }),
+      ),
+      Effect.ignore,
+      Effect.interruptible,
+      Effect.forkIn(serviceScope),
+    );
+    scheduled.set(key, { runId, targetAt, fiber });
+  });
+
+  const scheduleNextFor = (
+    key: string,
+    server: ResolvedMcpServer,
+    token: StoredToken,
+    now: number,
+  ): Effect.Effect<void> => {
+    const activeAt = lastActivity.get(key);
+    if (
+      !usesProactiveScheduler(token) ||
+      activeAt === undefined ||
+      now - activeAt > PROACTIVE_ACTIVITY_WINDOW_MS
+    ) {
+      return cancelScheduled(key);
+    }
+    const retry = retries.get(key);
+    if (retry !== undefined && retry.nextRetryAt < token.expiresAt) {
+      return scheduleRefreshAt(key, server, retry.nextRetryAt);
+    }
+    const refreshAt = token.expiresAt - PROACTIVE_REFRESH_MARGIN_MS;
+    if (refreshAt > now) {
+      return scheduleRefreshAt(key, server, refreshAt);
+    }
+    if (token.expiresAt > now) {
+      return scheduleRefreshAt(key, server, now);
+    }
+    return cancelScheduled(key);
+  };
+
   /**
-   * A token good for a few more minutes, refreshed when it isn't or when the upstream just
-   * refused it; none once it can't be.
+   * A token outside its refresh margin, refreshed proactively when nearing expiry (with bounded
+   * retries on transient outages for long-lived grants) or when the upstream just refused it.
    */
-  const freshToken = (server: ResolvedMcpServer, refused?: string) =>
+  const freshToken = (
+    server: ResolvedMcpServer,
+    refused?: string,
+    options?: { readonly proactive?: boolean },
+  ): Effect.Effect<StoredToken | undefined> =>
     keyOf(server).pipe(
       Effect.flatMap((key) =>
         refreshLock.withLock(
           key,
           Effect.gen(function* () {
             const stored = yield* readStored(server);
-            if (Option.isNone(stored)) return undefined;
+            if (Option.isNone(stored)) {
+              retries.delete(key);
+              yield* cancelScheduled(key);
+              return undefined;
+            }
             const token = stored.value;
             if (unsaved.has(key)) {
               yield* writeStored(server, token).pipe(
@@ -680,11 +808,10 @@ const make = Effect.gen(function* () {
               );
             }
             const now = yield* Clock.currentTimeMillis;
+            const margin = refreshMarginOf(token);
             const rejected = refused !== undefined && refused === token.accessToken;
-            if (
-              !rejected &&
-              (token.expiresAt === undefined || token.expiresAt - now > REFRESH_MARGIN_MS)
-            ) {
+            if (!rejected && (token.expiresAt === undefined || token.expiresAt - now > margin)) {
+              yield* scheduleNextFor(key, server, token, now);
               return token;
             }
             if (token.refreshToken === undefined) {
@@ -693,50 +820,97 @@ const make = Effect.gen(function* () {
               yield* forget(server);
               return undefined;
             }
-            const refreshed = yield* tokenRequest(
-              server,
-              token.tokenEndpoint,
-              {
-                grant_type: "refresh_token",
-                refresh_token: token.refreshToken,
-                resource: token.resource,
-              },
-              { id: token.clientId, secret: clientSecretOf(server, token) },
-              token.basicAuth === true,
-            ).pipe(Effect.result);
-            if (refreshed._tag === "Failure") {
+            if (
+              options?.proactive === true &&
+              (token.expiresAt === undefined || token.expiresAt <= now)
+            ) {
+              // Stop background retries once expired; keep the grant for the next active request.
+              retries.delete(key);
+              return undefined;
+            }
+            if (!rejected && token.expiresAt !== undefined && token.expiresAt > now) {
+              const retry = retries.get(key);
+              if (retry !== undefined && now < retry.nextRetryAt) {
+                yield* scheduleNextFor(key, server, token, now);
+                return token;
+              }
+            }
+            const currentRefreshToken = token.refreshToken;
+            // A started refresh must finish and persist so route teardown never drops a rotated token.
+            const outcome = yield* Effect.uninterruptible(
+              Effect.gen(function* () {
+                const refreshed = yield* tokenRequest(
+                  server,
+                  token.tokenEndpoint,
+                  {
+                    grant_type: "refresh_token",
+                    refresh_token: currentRefreshToken,
+                    resource: token.resource,
+                  },
+                  { id: token.clientId, secret: clientSecretOf(server, token) },
+                  token.basicAuth === true,
+                ).pipe(Effect.result);
+                if (refreshed._tag === "Failure") {
+                  return { ok: false as const, failure: refreshed.failure };
+                }
+                // A refresh without `expires_in` leaves no expiry, not the old token's.
+                const { expiresAt: _previous, lifetimeMs: _previousLifetime, ...kept } = token;
+                const next: StoredToken = {
+                  ...kept,
+                  ...refreshed.success,
+                  refreshToken: refreshed.success.refreshToken ?? currentRefreshToken,
+                };
+                // The issuer may already have retired the old refresh token: until the new grant is
+                // saved, it stays the one this process uses.
+                yield* writeStored(server, next).pipe(
+                  Effect.tap(() => Effect.sync(() => unsaved.delete(key))),
+                  Effect.catch(() =>
+                    Effect.sync(() => unsaved.set(key, next)).pipe(
+                      Effect.andThen(
+                        Effect.logWarning("mcp-client-oauth.save-failed", { server: server.name }),
+                      ),
+                    ),
+                  ),
+                );
+                return { ok: true as const, next };
+              }),
+            );
+            if (!outcome.ok) {
               // The request took time: the old token must still be good now, not when it began.
               const after = yield* Clock.currentTimeMillis;
               const usable =
                 !rejected && token.expiresAt !== undefined && token.expiresAt > after
                   ? token
                   : undefined;
-              // Only a refused grant is forgotten; an outage keeps it for the next try.
-              if (refreshed.failure.rejected === true && usable === undefined) {
-                yield* forget(server);
+              if (outcome.failure.rejected === true) {
+                retries.delete(key);
+                yield* cancelScheduled(key);
+                // Only a refused grant is forgotten; an outage keeps it for the next try.
+                if (usable === undefined) {
+                  yield* forget(server);
+                }
+                return usable;
+              }
+              if (usable !== undefined && usesProactiveScheduler(token)) {
+                const attempts = (retries.get(key)?.attempts ?? 0) + 1;
+                const nextRetryAt = Math.min(
+                  after + nextRetryDelayMs(attempts),
+                  token.expiresAt - PROACTIVE_RETRY_FINAL_BUFFER_MS,
+                );
+                if (nextRetryAt > after) {
+                  retries.set(key, { attempts, nextRetryAt });
+                  yield* scheduleNextFor(key, server, token, after);
+                } else {
+                  retries.delete(key);
+                  yield* cancelScheduled(key);
+                }
               }
               return usable;
             }
-            // A refresh without `expires_in` leaves no expiry, not the old token's.
-            const { expiresAt: _previous, ...kept } = token;
-            const next: StoredToken = {
-              ...kept,
-              ...refreshed.success,
-              refreshToken: refreshed.success.refreshToken ?? token.refreshToken,
-            };
-            // The issuer may already have retired the old refresh token: until the new grant is
-            // saved, it stays the one this process uses.
-            yield* writeStored(server, next).pipe(
-              Effect.tap(() => Effect.sync(() => unsaved.delete(key))),
-              Effect.catch(() =>
-                Effect.sync(() => unsaved.set(key, next)).pipe(
-                  Effect.andThen(
-                    Effect.logWarning("mcp-client-oauth.save-failed", { server: server.name }),
-                  ),
-                ),
-              ),
-            );
-            return next;
+            retries.delete(key);
+            const after = yield* Clock.currentTimeMillis;
+            yield* scheduleNextFor(key, server, outcome.next, after);
+            return outcome.next;
           }),
         ),
       ),
@@ -772,6 +946,8 @@ const make = Effect.gen(function* () {
     server: ResolvedMcpServer,
     refused?: string,
   ) {
+    const key = yield* keyOf(server);
+    lastActivity.set(key, yield* Clock.currentTimeMillis);
     return (yield* freshToken(server, refused))?.accessToken;
   });
 
@@ -794,6 +970,9 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         signOuts.set(key, (signOuts.get(key) ?? 0) + 1);
         pending.delete(key);
+        retries.delete(key);
+        lastActivity.delete(key);
+        yield* cancelScheduled(key);
         // Unlike a lapsed grant's cleanup, a sign-out the user asked for must not pretend.
         yield* store
           .remove(key)
