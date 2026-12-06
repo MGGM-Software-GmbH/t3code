@@ -60,7 +60,7 @@ vi.mock("./SidebarFogBugzXtTimer", () => ({
       data-testid="sidebar-fogbugz-xt-timer"
       className="ml-auto flex min-w-0 shrink items-center gap-0.5 overflow-hidden rounded-md border px-1.5 py-0.5 text-2xs tabular-nums"
     >
-      <span className="shrink-0 font-medium">1:02:05</span>
+      <span className="shrink-0 font-medium">1:02</span>
     </div>
   ),
 }));

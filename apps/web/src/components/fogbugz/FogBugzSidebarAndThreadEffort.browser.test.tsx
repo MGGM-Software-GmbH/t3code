@@ -124,15 +124,17 @@ it("renders the running XpertTimer indicator in the sidebar header, opens its ca
 
   const timerPill = screen.getByTestId("sidebar-fogbugz-xt-timer");
   await expect.element(timerPill).toBeVisible();
-  expect(timerPill.element().textContent).toMatch(/1:02:0[5-9]/);
+  expect(timerPill.element().textContent).toContain("1:02");
+  expect(timerPill.element().textContent).not.toMatch(/\d+:\d{2}:\d{2}/);
   expect(timerPill.element().textContent).toContain("#54795");
 
-  // Open details popover to inspect full FogBugz timer details.
+  // Open details popover to inspect full FogBugz timer details without seconds.
   await userEvent.click(timerPill.getByRole("button", { name: /XpertTimer details/ }));
   await expect.element(page.getByText("MGGM > OPS > Core")).toBeVisible();
   await expect.element(page.getByText("Demo-Fall Sidebar Timer")).toBeVisible();
   await expect.element(page.getByText("Synced")).toBeVisible();
   await expect.element(page.getByText(/Σ 2:15/)).toBeVisible();
+  expect(page.elementLocator(document.body).element().textContent).not.toMatch(/1:02:\d{2}/);
 
   // Clicking the case link opens the native FogBugz tab beside the active thread without leaving the route.
   await userEvent.click(page.getByRole("button", { name: /#54795/ }));
@@ -221,7 +223,8 @@ it("handles paused, conflict, pending sync, locked stop reason, and stop errors 
 
   const timerPill = screen.getByTestId("sidebar-fogbugz-xt-timer");
   await expect.element(timerPill).toBeVisible();
-  expect(timerPill.element().textContent).toContain("0:02:00");
+  expect(timerPill.element().textContent).toContain("0:02");
+  expect(timerPill.element().textContent).not.toMatch(/\d+:\d{2}:\d{2}/);
   expect(timerPill.element().querySelector('button[aria-label="Stop XpertTimer"]')).toBeNull();
   await expect
     .element(timerPill.getByRole("img", { name: "Stop disabled until desktop sync completes." }))

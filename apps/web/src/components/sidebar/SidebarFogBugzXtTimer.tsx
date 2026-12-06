@@ -26,14 +26,6 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 
-function formatDurationHms(totalSeconds: number): string {
-  const clamped = Math.max(0, Math.floor(totalSeconds));
-  const hours = Math.floor(clamped / 3600);
-  const minutes = Math.floor((clamped % 3600) / 60);
-  const seconds = clamped % 60;
-  return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
-
 function formatMinutesHm(totalMinutes: number): string {
   const clamped = Math.max(0, Math.floor(totalMinutes));
   const hours = Math.floor(clamped / 60);
@@ -71,10 +63,18 @@ function ActiveXtTimerBadge({
   const isConflict = activeTimers > 1;
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- advances displayed timer once per second and resyncs on tab visibility while running
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- advances displayed timer minute and resyncs on tab visibility while running
   useEffect(() => {
     if (paused) return;
-    const updateNow = () => setNowMs(Date.now());
+    const anchor = dataUpdatedAt > 0 ? dataUpdatedAt : Date.now();
+    const activeMinuteAt = (timestampMs: number) =>
+      Math.floor((baseSeconds + Math.max(0, Math.floor((timestampMs - anchor) / 1000))) / 60);
+    const updateNow = () => {
+      const current = Date.now();
+      setNowMs((previous) =>
+        activeMinuteAt(current) === activeMinuteAt(previous) ? previous : current,
+      );
+    };
     const interval = window.setInterval(updateNow, 1000);
     const handleVisibility = () => {
       if (document.visibilityState === "visible") updateNow();
@@ -84,12 +84,12 @@ function ActiveXtTimerBadge({
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [paused]);
+  }, [paused, baseSeconds, dataUpdatedAt]);
 
   const anchorMs = dataUpdatedAt > 0 ? dataUpdatedAt : nowMs;
   const elapsedExtraSeconds = paused ? 0 : Math.max(0, Math.floor((nowMs - anchorMs) / 1000));
   const liveSeconds = paused ? baseSeconds : baseSeconds + elapsedExtraSeconds;
-  const durationLabel = formatDurationHms(liveSeconds);
+  const durationLabel = formatMinutesHm(Math.floor(liveSeconds / 60));
   const minutesRolledOver = paused
     ? 0
     : Math.floor(liveSeconds / 60) - Math.floor(baseSeconds / 60);
