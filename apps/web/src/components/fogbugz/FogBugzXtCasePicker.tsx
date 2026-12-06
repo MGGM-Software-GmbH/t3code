@@ -96,7 +96,7 @@ export function FogBugzXtCasePicker({
                 setOpen(false);
                 setQuery("");
               }}
-              className="flex w-full cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-55"
+              className="flex w-full cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 text-left text-xs text-muted-foreground outline-none not-disabled:hover:bg-foreground/[0.09] not-disabled:hover:text-foreground focus-visible:bg-foreground/[0.09] focus-visible:text-foreground disabled:cursor-default disabled:opacity-55"
             >
               <XIcon aria-hidden className="size-3.5 shrink-0" />
               <span className="truncate">
@@ -115,7 +115,7 @@ export function FogBugzXtCasePicker({
                   refreshCase();
                   options.refresh();
                 }}
-                className="w-full cursor-pointer rounded-sm px-2 py-1.5 text-left text-xs text-destructive hover:bg-accent"
+                className="w-full cursor-pointer rounded-sm px-2 py-1.5 text-left text-xs text-destructive outline-none hover:bg-foreground/[0.09] focus-visible:bg-foreground/[0.09]"
               >
                 {options.error} · <T>Retry</T>
               </button>
@@ -145,7 +145,7 @@ export function FogBugzXtCasePicker({
                       setOpen(false);
                       setQuery("");
                     }}
-                    className="flex w-full cursor-pointer flex-col gap-0.5 rounded-sm px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-55"
+                    className="flex w-full cursor-pointer flex-col gap-0.5 rounded-sm px-2 py-1.5 text-left text-xs outline-none not-disabled:hover:bg-foreground/[0.09] focus-visible:bg-foreground/[0.09] disabled:cursor-default disabled:opacity-55"
                   >
                     <div className="flex items-center gap-1.5">
                       <span className="shrink-0 font-mono text-muted-foreground">#{option.id}</span>

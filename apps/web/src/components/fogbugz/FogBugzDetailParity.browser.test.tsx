@@ -255,6 +255,16 @@ function parityFixture(
       if (field === "xtProject") {
         return Effect.succeed([{ id: 1, name: "Client -> Main XT", value: "{XT-1111}" }]);
       }
+      if (field === "xtCase") {
+        return Effect.succeed([
+          {
+            id: 250,
+            name: "Billing target umbrella",
+            xtProjectUuid: "{XT-250}",
+            xtProjectName: "Client > Umbrella",
+          },
+        ]);
+      }
       if (field === "priority") {
         return Effect.succeed([
           { id: 1, name: "1 - Must Fix" },
@@ -1554,6 +1564,60 @@ it("keeps Tidy and Reload right-aligned on narrow mobile viewports with compact 
     expect(parseAlpha(getComputedStyle(uncheckedCheckbox).backgroundColor)).toBeGreaterThanOrEqual(
       0.14,
     );
+
+    // Popover picker list rows must lift above the dark overlay surface even when --accent is darker (#141414).
+    const previousAccent = document.documentElement.style.getPropertyValue("--accent");
+    document.documentElement.style.setProperty("--accent", "#141414");
+    const compositeOverDarkPopover = (color: string) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "rgb(24, 24, 24)";
+      context.fillRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+      return (red! + green! + blue!) / 3;
+    };
+    try {
+      const labelRow = document.querySelector<HTMLElement>(
+        '[data-slot="popover-popup"] ul li button',
+      )!;
+      await userEvent.hover(labelRow);
+      expect(compositeOverDarkPopover(getComputedStyle(labelRow).backgroundColor)).toBeGreaterThan(
+        38,
+      );
+      await userEvent.keyboard("{Escape}");
+
+      await userEvent.click(screen.getByRole("button", { name: /XT case:/ }));
+      await expect.element(page.getByPlaceholder("Search case # or title…")).toBeVisible();
+      const xtRow = page
+        .getByRole("button", { name: /Billing target umbrella/ })
+        .element() as HTMLElement;
+      await userEvent.hover(xtRow);
+      expect(compositeOverDarkPopover(getComputedStyle(xtRow).backgroundColor)).toBeGreaterThan(38);
+      await userEvent.keyboard("{Escape}");
+
+      await userEvent.click(screen.getByRole("button", { name: "Notify additional users" }));
+      await expect
+        .element(page.getByRole("textbox", { name: "Filter users to notify" }))
+        .toBeVisible();
+      const notifyRow = page
+        .getByRole("button", { name: "Alex Developer" })
+        .element() as HTMLElement;
+      await userEvent.hover(notifyRow);
+      expect(compositeOverDarkPopover(getComputedStyle(notifyRow).backgroundColor)).toBeGreaterThan(
+        38,
+      );
+      await userEvent.keyboard("{Escape}");
+    } finally {
+      if (previousAccent) {
+        document.documentElement.style.setProperty("--accent", previousAccent);
+      } else {
+        document.documentElement.style.removeProperty("--accent");
+      }
+    }
   } finally {
     if (!wasDark) document.documentElement.classList.remove("dark");
   }

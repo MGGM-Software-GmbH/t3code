@@ -141,7 +141,7 @@ export function FogBugzNotifyPicker({
                         });
                         setFilter("");
                       }}
-                      className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-accent"
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-1.5 py-1 text-left text-xs text-foreground outline-none hover:bg-foreground/[0.09] focus-visible:bg-foreground/[0.09]"
                     >
                       <CheckboxMark checked={checked} />
                       <span className="min-w-0 flex-1 truncate">{option.name}</span>

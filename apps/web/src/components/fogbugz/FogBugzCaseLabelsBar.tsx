@@ -119,7 +119,7 @@ export function FogBugzCaseLabelsBar({
                           onClick={() =>
                             checked ? onRemoveLabel(option.id) : onAddLabel(option.id)
                           }
-                          className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-accent disabled:opacity-50"
+                          className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-1.5 py-1 text-left text-xs outline-none not-disabled:hover:bg-foreground/[0.09] focus-visible:bg-foreground/[0.09] disabled:pointer-events-none disabled:opacity-50"
                         >
                           <CheckboxMark checked={checked} />
                           <FogBugzLabelPill
