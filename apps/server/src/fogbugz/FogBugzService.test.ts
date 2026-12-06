@@ -1382,9 +1382,17 @@ describe("FogBugz integration persistence and access", () => {
             "<response><fCanEditInternalFields>true</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Person 7</sFullName><fMGGMUser>true</fMGGMUser></person><person><ixPerson>8</ixPerson><sFullName>Person 8</sFullName><fMGGMUser>false</fMGGMUser></person></people></response>",
           );
         }
-        if (cmd === "search" && fields.cols === "ixBug,fallaufwand")
+        if (cmd === "search" && fields.cols === "ixBug,fallaufwand,falldetail")
           return new Response(
-            "<response><cases><case><ixBug>42</ixBug><fallaufwand><hrsBillableEst>8</hrsBillableEst><hrsCurrEst>10</hrsCurrEst><hrsXtTotal>4</hrsXtTotal><hrsXtBillable>3</hrsXtBillable><hrsXtCurrentMonthTotal>1</hrsXtCurrentMonthTotal><hrsXtCurrentMonthBillable>1</hrsXtCurrentMonthBillable></fallaufwand></case></cases></response>",
+            `<response><cases><case><ixBug>42</ixBug><fallaufwand><hrsBillableEst>8</hrsBillableEst><hrsCurrEst>10</hrsCurrEst><hrsXtTotal>4</hrsXtTotal><hrsXtBillable>3</hrsXtBillable><hrsXtCurrentMonthTotal>1</hrsXtCurrentMonthTotal><hrsXtCurrentMonthBillable>1</hrsXtCurrentMonthBillable></fallaufwand><falldetail><![CDATA[${JSON.stringify(
+              {
+                fMggmView: true,
+                uuidEffectiveXtProject: "{XT-42}",
+                sEffectiveXtProject: "Client -> Main",
+                fShowXtStartButton: true,
+                fCanStartXtTimer: true,
+              },
+            )}]]></falldetail></case></cases></response>`,
           );
         if (cmd === "search")
           return new Response(
@@ -1433,9 +1441,14 @@ describe("FogBugz integration persistence and access", () => {
         expect(localLinked?.aufwand).toBeUndefined();
         expect(recorded.length).toBe(countBeforeLocalThread);
 
-        // thread(..., { includeAufwand: true }) fetches fallaufwand.
+        // thread(..., { includeAufwand: true }) fetches fallaufwand and xtStart.
         const linked = yield* service.thread(threadId, { includeAufwand: true });
         expect(linked?.aufwand).toMatchObject({ hrsBillableEst: 8, hrsXtBillable: 3 });
+        expect(linked?.xtStart).toEqual({
+          show: true,
+          canStart: true,
+          projectName: "Client -> Main",
+        });
 
         const target = {
           caseId: 42,
@@ -1614,7 +1627,7 @@ describe("FogBugz integration persistence and access", () => {
             "<response><fCanEditInternalFields>true</fCanEditInternalFields><people><person><ixPerson>7</ixPerson><sFullName>Person 7</sFullName><fMGGMUser>true</fMGGMUser></person><person><ixPerson>8</ixPerson><sFullName>Person 8</sFullName><fMGGMUser>false</fMGGMUser></person></people></response>",
           );
         }
-        if (cmd === "search" && fields.cols === "ixBug,fallaufwand") {
+        if (cmd === "search" && fields.cols === "ixBug,fallaufwand,falldetail") {
           if (aufwandMode === "http503") return new Response("Unavailable", { status: 503 });
           if (aufwandMode === "authError")
             return new Response('<response><error code="3">Not logged on</error></response>');

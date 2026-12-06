@@ -5,6 +5,7 @@ import {
   ProjectId,
   WS_METHODS,
   type FogBugzActiveXtTimer,
+  type FogBugzStartXtTimerInput,
   type FogBugzStopXtTimerInput,
   type FogBugzThreadLink,
 } from "@t3tools/contracts";
@@ -253,11 +254,17 @@ it("handles paused, conflict, pending sync, locked stop reason, and stop errors 
   await expect.element(timerPill).not.toBeInTheDocument();
 });
 
-it("renders compact Context-style FogBugz effort bars inside 280px Thread Details including small values, decimals, warning/error tones, and tooltips", async () => {
+it("renders compact Context-style FogBugz effort bars inside 280px Thread Details including small values, decimals, warning/error tones, tooltips, and header XT-Start", async () => {
   const thread = threadWithHistory("thread-effort-bars", 1);
   const baseUrl = "https://fogbugz.example/FogBugz/";
   const receivedIncludeAufwand: Array<boolean | undefined> = [];
-  const linked: typeof FogBugzThreadLink.Type = {
+  const startPayloads: Array<typeof FogBugzStartXtTimerInput.Type> = [];
+  let xtStartState: (typeof FogBugzThreadLink.Type)["xtStart"] = {
+    show: true,
+    canStart: true,
+    projectName: "Client -> Main XT",
+  };
+  const linkedBase: typeof FogBugzThreadLink.Type = {
     threadId: thread.id,
     projectId: ProjectId.make("project-render"),
     caseId: 54795,
@@ -290,7 +297,15 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
       }),
     [WS_METHODS.fogbugzThread]: (input: { threadId: string; includeAufwand?: boolean }) => {
       receivedIncludeAufwand.push(input.includeAufwand);
-      return Effect.succeed(input.includeAufwand ? linked : { ...linked, aufwand: undefined });
+      return Effect.succeed(
+        input.includeAufwand
+          ? { ...linkedBase, ...(xtStartState ? { xtStart: xtStartState } : {}) }
+          : { ...linkedBase, aufwand: undefined },
+      );
+    },
+    [WS_METHODS.fogbugzStartXtTimer]: (input: typeof FogBugzStartXtTimerInput.Type) => {
+      startPayloads.push(input);
+      return Effect.void;
     },
   });
   appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId: ENVIRONMENT_ID, input: {} }));
@@ -319,6 +334,28 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
   expect(effortBlock.element().textContent).toContain("Total estimate");
   expect(effortBlock.element().textContent).toContain("15.75 h / 12.25 h");
 
+  // XT-Start sits on the FogBugz section heading row when the linked case has an XT project.
+  const heading = screen.getByRole("heading", { name: "FogBugz" }).element();
+  const xtStartBtn = screen.getByRole("button", { name: "XT-Start" });
+  await expect.element(xtStartBtn).toBeVisible();
+  await expect.element(xtStartBtn).toBeEnabled();
+  expect(
+    Math.abs(
+      xtStartBtn.element().getBoundingClientRect().top - heading.getBoundingClientRect().top,
+    ),
+  ).toBeLessThan(8);
+  await userEvent.click(xtStartBtn);
+  await vi.waitFor(() =>
+    expect(startPayloads).toEqual([
+      {
+        connectionId: "thread-effort-bars",
+        baseUrl,
+        personId: 7,
+        caseId: 54795,
+      },
+    ]),
+  );
+
   // Neither row overflows the 280px thread details container horizontally.
   expect(effortBlock.element().scrollWidth).toBeLessThanOrEqual(
     effortBlock.element().clientWidth + 1,
@@ -334,4 +371,34 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
 
   await userEvent.hover(screen.getByText("Total estimate"));
   await expect.element(page.getByText("Over target")).toBeVisible();
+
+  // Disabled state preserves unavailable reason; missing XT project hides XT-Start completely.
+  xtStartState = { show: true, canStart: false, unavailableReason: "XT project paused" };
+  await using pausedScreen = await render(
+    <div style={{ width: "280px" }} className="p-2">
+      <FogBugzThreadContext
+        threadRef={{
+          environmentId: ENVIRONMENT_ID,
+          threadId: threadWithHistory("thread-effort-paused", 1).id,
+        }}
+        display="details"
+      />
+    </div>,
+  );
+  await expect.element(pausedScreen.getByRole("button", { name: "XT-Start" })).toBeDisabled();
+
+  xtStartState = undefined;
+  await using hiddenScreen = await render(
+    <div style={{ width: "280px" }} className="p-2">
+      <FogBugzThreadContext
+        threadRef={{
+          environmentId: ENVIRONMENT_ID,
+          threadId: threadWithHistory("thread-effort-no-xt", 1).id,
+        }}
+        display="details"
+      />
+    </div>,
+  );
+  await expect.element(hiddenScreen.getByTestId("thread-details-fogbugz-effort")).toBeVisible();
+  expect(hiddenScreen.getByRole("button", { name: "XT-Start" }).elements()).toHaveLength(0);
 });

@@ -1227,10 +1227,15 @@ export const layer = Layer.effect(
         if (!linked || !options?.includeAufwand) return linked;
         const current = yield* connection();
         if (!current?.authenticated) return linked;
-        const aufwand = yield* call((api, token) => api.caseAufwand(token, linked.caseId)).pipe(
-          Effect.catchTags({ FogBugzError: () => Effect.undefined }),
-        );
-        return aufwand ? { ...linked, aufwand } : linked;
+        const summary = yield* call((api, token) =>
+          api.caseThreadSummary(token, linked.caseId),
+        ).pipe(Effect.catchTags({ FogBugzError: () => Effect.undefined }));
+        if (!summary) return linked;
+        return {
+          ...linked,
+          ...(summary.aufwand ? { aufwand: summary.aufwand } : {}),
+          ...(summary.xtStart ? { xtStart: summary.xtStart } : {}),
+        };
       }),
       prepareThread,
       caseGitRepository: Effect.fn("FogBugz.caseGitRepository")(function* (threadId) {

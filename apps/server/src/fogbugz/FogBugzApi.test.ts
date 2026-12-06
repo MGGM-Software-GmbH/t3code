@@ -675,6 +675,35 @@ describe("FogBugz API", () => {
           "<response><cases><case><ixBug>42</ixBug><fallaufwand><hrsBillableEst>10</hrsBillableEst><hrsCurrEst>12</hrsCurrEst><hrsXtTotal>6</hrsXtTotal><hrsXtBillable>5</hrsXtBillable><hrsXtCurrentMonthTotal>2</hrsXtCurrentMonthTotal><hrsXtCurrentMonthBillable>2</hrsXtCurrentMonthBillable><sAbrechnungsregeln>Monthly</sAbrechnungsregeln></fallaufwand></case></cases></response>",
         );
       }
+      if (cmd === "search" && fields.cols === "ixBug,fallaufwand,falldetail") {
+        const detailByCase: Record<string, Record<string, unknown>> = {
+          "42": {
+            fMggmView: true,
+            uuidEffectiveXtProject: "{XT-1}",
+            sEffectiveXtProject: "Client > Main",
+            fShowXtStartButton: true,
+            fCanStartXtTimer: true,
+          },
+          "43": {
+            fMggmView: true,
+            ixXtFall: 77,
+            fShowXtStartButton: true,
+            fCanStartXtTimer: false,
+            sXtStartUnavailableReason: "No XT project",
+          },
+          "44": {
+            fMggmView: false,
+            uuidEffectiveXtProject: "{XT-1}",
+            fShowXtStartButton: false,
+            fCanStartXtTimer: false,
+          },
+        };
+        const caseId = fields.q ?? "42";
+        const falldetail = JSON.stringify(detailByCase[caseId] ?? {});
+        return new Response(
+          `<response><cases><case><ixBug>${caseId}</ixBug><fallaufwand><hrsBillableEst>10</hrsBillableEst><hrsCurrEst>12</hrsCurrEst><hrsXtTotal>6</hrsXtTotal><hrsXtBillable>5</hrsXtBillable><hrsXtCurrentMonthTotal>2</hrsXtCurrentMonthTotal><hrsXtCurrentMonthBillable>2</hrsXtCurrentMonthBillable><sAbrechnungsregeln>Monthly</sAbrechnungsregeln></fallaufwand><falldetail><![CDATA[${falldetail}]]></falldetail></case></cases></response>`,
+        );
+      }
       if (cmd === "search") {
         const falldetail = JSON.stringify({
           fMggmView: true,
@@ -802,6 +831,14 @@ describe("FogBugz API", () => {
       hrsXtBillable: 5,
       sAbrechnungsregeln: "Monthly",
     });
+
+    expect(await api.caseThreadSummary("tok", 42)).toMatchObject({
+      aufwand: { hrsBillableEst: 10, hrsXtBillable: 5 },
+      xtStart: { show: true, canStart: true, projectName: "Client > Main" },
+    });
+    // Case without an XT project (43) and non-MGGM view (44) omit xtStart.
+    expect((await api.caseThreadSummary("tok", 43)).xtStart).toBeUndefined();
+    expect((await api.caseThreadSummary("tok", 44)).xtStart).toBeUndefined();
 
     const timer = await api.activeXtTimer("tok");
     expect(timer).toMatchObject({

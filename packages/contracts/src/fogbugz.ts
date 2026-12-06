@@ -437,6 +437,12 @@ export const FogBugzCaseContextInput = Schema.Union([
     mitFallkopf: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
+export const FogBugzThreadXtStart = Schema.Struct({
+  show: Schema.Boolean,
+  canStart: Schema.Boolean,
+  projectName: Schema.optionalKey(Schema.String),
+  unavailableReason: Schema.optionalKey(Schema.String),
+});
 export const FogBugzThreadLink = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
@@ -444,6 +450,7 @@ export const FogBugzThreadLink = Schema.Struct({
   title: Schema.String,
   url: Schema.String,
   aufwand: Schema.optionalKey(FogBugzAufwand),
+  xtStart: Schema.optionalKey(FogBugzThreadXtStart),
 });
 const FogBugzNonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const FogBugzActiveXtTimer = Schema.Struct({

@@ -3,7 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { FogBugzError, type FogBugzAufwand, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { ExternalLinkIcon, FolderGit2Icon, LinkIcon, UnlinkIcon } from "lucide-react";
+import { ExternalLinkIcon, FolderGit2Icon, LinkIcon, PlayIcon, UnlinkIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { fogbugzEnvironment } from "../../state/fogbugz";
@@ -11,6 +11,7 @@ import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/qu
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
@@ -207,12 +208,51 @@ export function FogBugzThreadContext({
   const caseGitPermission = useAtomValue(
     fogbugzEnvironment.ensureCaseGit.permissionAtom(environmentId),
   );
+  const startXt = useAtomCommand(fogbugzEnvironment.startXtTimer, { reportFailure: false });
+  const canStartXt = useAtomValue(fogbugzEnvironment.startXtTimer.permissionAtom(environmentId));
   const caseGitAvailable = status.data?.connection?.capabilities?.caseGit !== false;
   const [caseId, setCaseId] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [startingXt, setStartingXt] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const preparedCase = useRef<number | null>(null);
+  const connection = status.data?.connection;
+  const xtStart = linked.data?.xtStart;
+  const showXtStart = Boolean(linked.data && connection?.authenticated && xtStart?.show);
+  const xtStartDisabled =
+    !canStartXt || !xtStart?.canStart || Boolean(xtStart?.unavailableReason) || startingXt;
+  const xtStartTooltip =
+    xtStart?.unavailableReason ??
+    (!canStartXt
+      ? uebersetzen("Insufficient permissions to start XpertTimer")
+      : !xtStart?.canStart
+        ? uebersetzen("XpertTimer cannot be started for this case right now")
+        : xtStart.projectName
+          ? `${uebersetzen("Start XpertTimer for this case")} (${xtStart.projectName})`
+          : uebersetzen("Start XpertTimer for this case"));
+  async function handleStartXtTimer() {
+    if (!linked.data || !connection?.authenticated || xtStartDisabled) return;
+    setStartingXt(true);
+    setError(null);
+    const result = await startXt({
+      environmentId,
+      input: {
+        connectionId: connection.id,
+        baseUrl: connection.baseUrl,
+        personId: connection.personId,
+        caseId: linked.data.caseId,
+      },
+    });
+    setStartingXt(false);
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: uebersetzen("Could not start XpertTimer"),
+        description: formatEnvironmentQueryError(result.cause),
+      });
+    }
+  }
   async function openCase() {
     if (!linked.data) return;
     const result = await openPreview(threadRef, linked.data.url);
@@ -256,7 +296,28 @@ export function FogBugzThreadContext({
   if (display === "context") return null;
   if (!status.data?.connection && !linked.data) return null;
   return (
-    <ThreadDetailsSection headingId="thread-details-fogbugz-heading" title="FogBugz">
+    <ThreadDetailsSection
+      headingId="thread-details-fogbugz-heading"
+      title="FogBugz"
+      actions={
+        showXtStart ? (
+          <SharedTooltipTrigger
+            label={xtStartTooltip}
+            render={<span className="inline-flex" tabIndex={xtStartDisabled ? 0 : undefined} />}
+          >
+            <Button
+              variant="outline"
+              size="micro"
+              disabled={xtStartDisabled}
+              onClick={() => void handleStartXtTimer()}
+            >
+              <PlayIcon aria-hidden className="size-2.5" />
+              <T>XT-Start</T>
+            </Button>
+          </SharedTooltipTrigger>
+        ) : undefined
+      }
+    >
       {linked.data ? (
         <>
           <p className="mb-1 px-2.5 text-xs break-words text-muted-foreground">

@@ -14,6 +14,7 @@ import {
   FogBugzError,
   FogBugzId,
   FogBugzProject,
+  type FogBugzThreadXtStart,
 } from "@t3tools/contracts";
 import { isPrivateNetworkHost, normalizeHostname } from "@t3tools/shared/hostClassification";
 import * as NodeNet from "node:net";
@@ -1077,6 +1078,56 @@ export class FogBugzApi {
     );
     if (!item) return undefined;
     return fallAufwand(item);
+  }
+
+  async caseThreadSummary(
+    token: string,
+    caseId: number,
+  ): Promise<{
+    aufwand?: typeof FogBugzAufwand.Type;
+    xtStart?: typeof FogBugzThreadXtStart.Type;
+  }> {
+    const cases = child(
+      await this.request({
+        cmd: "search",
+        token,
+        q: String(caseId),
+        cols: "ixBug,fallaufwand,falldetail",
+        max: "1",
+      }),
+      "cases",
+    );
+    const item = cases.children.find(
+      (node) => node.name === "case" && id(value(node, "ixBug")) === caseId,
+    );
+    if (!item) return {};
+    const aufwand = fallAufwand(item);
+    const fallDetail = parseFallDetailJson(item);
+    const effectiveProjectId = fallDetail
+      ? (asString(fallDetail.uuidEffectiveXtProject) ?? asString(fallDetail.uuidXtProject))
+      : undefined;
+    const effectiveProjectName = fallDetail
+      ? (asString(fallDetail.sEffectiveXtProject) ?? asString(fallDetail.sXtProject))
+      : undefined;
+    const showButton =
+      fallDetail !== null &&
+      asBoolean(fallDetail.fMggmView) === true &&
+      asBoolean(fallDetail.fShowXtStartButton) === true &&
+      Boolean(effectiveProjectId);
+    const xtStart: typeof FogBugzThreadXtStart.Type | undefined = showButton
+      ? {
+          show: true,
+          canStart: asBoolean(fallDetail.fCanStartXtTimer) === true,
+          ...(effectiveProjectName ? { projectName: effectiveProjectName } : {}),
+          ...(asString(fallDetail.sXtStartUnavailableReason)
+            ? { unavailableReason: asString(fallDetail.sXtStartUnavailableReason)! }
+            : {}),
+        }
+      : undefined;
+    return {
+      ...(aufwand ? { aufwand } : {}),
+      ...(xtStart ? { xtStart } : {}),
+    };
   }
 
   async activeXtTimer(token: string): Promise<FogBugzActiveXtTimer> {
