@@ -47,7 +47,11 @@ file reaches the server as written. Header values and OAuth client secrets show 
 and the next settings save moves them to the secret store.
 
 Most servers that sign in with OAuth need nothing more: the first agent session that uses one shows
-a notice with a **Sign in** button. Some, such as Google's, only accept a client you registered with
+a notice with a **Sign in** button. You can also sign in from **Settings → Tools**. In the local web
+app, keep the T3 Code tab open and approve access in the same browser. The dialog closes when the
+sign-in succeeds. If the dialog asks for a return address, paste the address your browser opened.
+
+Some servers, such as Google's, only accept a client you registered with
 them yourself. In Settings → Tools, edit the server and fill in **OAuth client**, or give that
 client's ID and secret under `oauth` in the file, the secret as a `${NAME}` variable or saved by an
 agent like any other key:

@@ -161,15 +161,19 @@ it.effect("signs a server in, hands sessions its token and refreshes it before i
     };
     assert.strictEqual(yield* oauth.status(server), "signedOut");
 
-    const { authorizationUrl } = yield* oauth.start(server);
+    const origin = "http://localhost:3773";
+    const { authorizationUrl } = yield* oauth.start(server, origin);
     const approved = new URL(authorizationUrl);
     assert.strictEqual(approved.searchParams.get("client_id"), "registered");
     const callback = new URL(approved.searchParams.get("redirect_uri")!);
+    assert.strictEqual(callback.href, `${origin}/oauth/mcp-client/callback`);
     callback.searchParams.set("code", "c");
     callback.searchParams.set("state", approved.searchParams.get("state")!);
-    // A pasted address from another sign-in, or another page with this state, is refused.
-    const stale = yield* Effect.flip(oauth.complete(server, `${callback.origin}/?code=c&state=x`));
-    assert.include(stale.detail, "isn't from this sign-in");
+    // A return from another sign-in, or another page with this state, is refused.
+    const stale = new URL(callback);
+    stale.searchParams.set("state", "expired");
+    const staleError = yield* Effect.flip(oauth.complete(server, stale.href));
+    assert.include(staleError.detail, "isn't from this sign-in");
     const elsewhere = new URL(callback);
     elsewhere.pathname = "/elsewhere";
     const misrouted = yield* Effect.flip(oauth.complete(server, elsewhere.toString()));
@@ -188,6 +192,31 @@ it.effect("signs a server in, hands sessions its token and refreshes it before i
     };
     assert.isUndefined(yield* oauth.accessToken(moved));
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "only registers browser returns on loopback and keeps a pre-registered client's redirect path",
+  () =>
+    Effect.gen(function* () {
+      const mock = yield* oauthServer();
+      const oauth = yield* McpClientOAuth.McpClientOAuth;
+      const server: ResolvedMcpServer = {
+        name: "local",
+        transport: { type: "http", url: mock.url, headers: [] },
+      };
+      const refused = yield* Effect.flip(oauth.start(server, "https://example.com"));
+      assert.include(refused.detail, "local T3 Code URL");
+      const registered: ResolvedMcpServer = {
+        ...server,
+        transport: { type: "http", url: mock.url, headers: [], oauth: { clientId: "existing" } },
+      };
+      const approval = new URL(
+        (yield* oauth.start(registered, "http://localhost:3773")).authorizationUrl,
+      );
+      const redirect = new URL(approval.searchParams.get("redirect_uri")!);
+      assert.strictEqual(redirect.hostname, "127.0.0.1");
+      assert.strictEqual(redirect.pathname, "/callback");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("refuses a sign-in whose token endpoint is plain HTTP off this machine", () =>

@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { mcpBrowserCallbackUri } from "@t3tools/shared/providerAuthReturnUrl";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
@@ -239,9 +240,10 @@ function discoveryFrom(
 export class McpClientOAuth extends Context.Service<
   McpClientOAuth,
   {
-    /** The page to approve on. Its redirect is a loopback address the user pastes back. */
+    /** The page to approve on, returning to the local web client or its manual loopback flow. */
     readonly start: (
       server: ResolvedMcpServer,
+      browserOrigin?: string,
     ) => Effect.Effect<{ readonly authorizationUrl: string }, McpClientOAuthError>;
     readonly complete: (
       server: ResolvedMcpServer,
@@ -484,7 +486,10 @@ const make = Effect.gen(function* () {
     return { clientId, issuedClientSecret: stringOf(response.body?.client_secret) };
   });
 
-  const start = Effect.fn("McpClientOAuth.start")(function* (server: ResolvedMcpServer) {
+  const start = Effect.fn("McpClientOAuth.start")(function* (
+    server: ResolvedMcpServer,
+    browserOrigin?: string,
+  ) {
     const key = yield* keyOf(server);
     const signOutsAtStart = signOuts.get(key) ?? 0;
     const url = urlOf(server);
@@ -498,11 +503,15 @@ const make = Effect.gen(function* () {
     if (!tokenEndpointTrusted(server, discovery.issuer, discovery.tokenEndpoint)) {
       return yield* refuseTrust(server);
     }
-    // Nothing listens here: the user pastes back the address the browser was sent to.
-    const port = yield* random.intBetween(20_000, 60_000);
-    const redirectUri = `http://127.0.0.1:${port}/callback`;
-    const registered =
-      server.transport.type === "http" ? server.transport.oauth?.clientId : undefined;
+    const registered = configuredOAuth(server)?.clientId;
+    // A client registered by the user already has its redirect path. Only dynamic registration
+    // can choose the web callback. Manual clients paste back the URL on their random port.
+    const redirectUri =
+      browserOrigin === undefined || registered !== undefined
+        ? `http://127.0.0.1:${yield* random.intBetween(20_000, 60_000)}/callback`
+        : mcpBrowserCallbackUri(browserOrigin);
+    if (redirectUri === undefined)
+      return yield* fail(server, "Open the sign-in from a local T3 Code URL.");
     let client: { readonly clientId: string; readonly issuedClientSecret: string | undefined };
     if (registered !== undefined) {
       if (!configuredIssuerAllowed(server, discovery.issuer)) return yield* refuseTrust(server);
