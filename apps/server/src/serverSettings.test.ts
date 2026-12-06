@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  DEFAULT_PROVIDER_INSTANCE_CONFIGS,
   DEFAULT_SERVER_SETTINGS,
   type ManagedPolicyDocument,
   ModelSelection,
@@ -20,6 +21,7 @@ import { createModelSelection } from "@t3tools/shared/model";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Duration from "effect/Duration";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -49,6 +51,7 @@ const decodePreHttpUsageLimitSources = Schema.decodeUnknownSync(
   ),
 );
 
+const decodeModelSelection = Schema.decodeEffect(ModelSelection);
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
 const decodeServerSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings));
 const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch);
@@ -112,6 +115,209 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect("preserves an unreadable defaults profile without automatically resuming threads", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const document = '{"defaultsProfile":"unsupported","autoResumeLimitedThreads":false}';
+      yield* fs.writeFileString(config.settingsPath, document);
+      const settings = yield* service.getSettings;
+      assert.isFalse(settings.autoResumeLimitedThreads);
+      assert.equal(settings.modelCapacityRetryDelayMinutes, 0);
+      assert.isFalse(settings.continueThreadsAfterServerUpdate);
+      assert.equal(yield* fs.readFileString(config.settingsPath), document);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
+    "uses MGGM defaults for a new environment and retains explicit opt-outs after reload",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const settings = yield* service.getSettings;
+        assert.deepEqual(
+          settings.defaultModelSelection,
+          DEFAULT_SERVER_SETTINGS.defaultModelSelection,
+        );
+        assert.isFalse(
+          settings.providerInstances[ProviderInstanceId.make("githubCopilot")]!.enabled,
+        );
+        assert.isNull(settings.sidebarAutoSettleAfterDays);
+        assert.isTrue(settings.autoResumeLimitedThreads);
+        assert.equal(settings.modelCapacityRetryDelayMinutes, 5);
+
+        yield* service.updateSettings({
+          favorites: [],
+          defaultModelSelection: null,
+          defaultAutoPull: false,
+          autoResumeLimitedThreads: false,
+          modelCapacityRetryDelayMinutes: 0,
+          enableProviderUpdateChecks: true,
+          sidebarAutoSettleAfterDays: 7,
+          fogbugzAutoSettle: "resolved",
+          fogbugzAutoUnsettle: true,
+          fogbugzAutoAnalyze: "assigned",
+          projectSettingsOverrides: {
+            [ProjectId.make("fogbugz-project")]: {
+              fogbugzAutoAnalyze: "initial",
+              fogbugzAutoSettle: "closed",
+            },
+          },
+          pullRequestMergeMethod: null,
+        });
+        const reloaded = yield* ServerSettingsModule.ServerSettingsService.pipe(
+          Effect.flatMap((reloadedService) => reloadedService.getSettings),
+          Effect.provide(
+            ServerSettingsModule.layer.pipe(
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(ManagedPolicy.layerTest()),
+            ),
+          ),
+        );
+        assert.deepInclude(reloaded, {
+          favorites: [],
+          defaultModelSelection: null,
+          defaultAutoPull: false,
+          autoResumeLimitedThreads: false,
+          modelCapacityRetryDelayMinutes: 0,
+          enableProviderUpdateChecks: true,
+          sidebarAutoSettleAfterDays: 7,
+          fogbugzAutoSettle: "resolved",
+          fogbugzAutoUnsettle: true,
+          fogbugzAutoAnalyze: "assigned",
+          projectSettingsOverrides: {
+            [ProjectId.make("fogbugz-project")]: {
+              fogbugzAutoAnalyze: "initial",
+              fogbugzAutoSettle: "closed",
+            },
+          },
+          pullRequestMergeMethod: null,
+        });
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
+    "preserves omitted upstream defaults and personal provider choices through migration",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({
+            providerInstances: {
+              claudeAgent: { driver: "claudeAgent", enabled: false, config: {} },
+              claude_work: { driver: "claudeAgent", config: {} },
+              githubCopilot: {
+                driver: "acpRegistry",
+                enabled: true,
+                config: { commandPath: "copilot" },
+              },
+              codex_work: { driver: "codex", enabled: true, config: { homePath: "/work/codex" } },
+            },
+          }),
+        );
+        const settings = yield* service.getSettings;
+        assert.deepInclude(settings, {
+          favorites: null,
+          defaultModelSelection: null,
+          defaultAutoPull: false,
+          autoResumeLimitedThreads: false,
+          enableProviderUpdateChecks: true,
+          sidebarAutoSettleAfterDays: 3,
+          pullRequestMergeMethod: null,
+        });
+        assert.isFalse(settings.providerInstances[ProviderInstanceId.make("claudeAgent")]!.enabled);
+        assert.isTrue(settings.providerInstances[ProviderInstanceId.make("claude_work")]!.enabled);
+        assert.isTrue(
+          settings.providerInstances[ProviderInstanceId.make("githubCopilot")]!.enabled,
+        );
+        assert.deepEqual(
+          settings.providerInstances[ProviderInstanceId.make("codex_work")]!.config,
+          {
+            homePath: "/work/codex",
+          },
+        );
+        const document = JSON.parse(yield* fs.readFileString(config.settingsPath));
+        assert.equal(document.defaultsProfile, "mggm");
+        const reloaded = yield* ServerSettingsModule.ServerSettingsService.pipe(
+          Effect.flatMap((reloadedService) => reloadedService.getSettings),
+          Effect.provide(
+            ServerSettingsModule.layer.pipe(
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(ManagedPolicy.layerTest()),
+            ),
+          ),
+        );
+        assert.deepEqual(reloaded, settings);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
+    "persists a different model as a complete selection and preserves the profile on reload",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const selection = yield* decodeModelSelection({
+          instanceId: "codex",
+          model: "gpt-6-luna",
+          options: [{ id: "reasoningEffort", value: "medium" }],
+        });
+        yield* service.updateSettings({ defaultModelSelection: selection });
+        const document = JSON.parse(yield* fs.readFileString(config.settingsPath));
+        assert.equal(document.defaultsProfile, "mggm");
+        assert.deepEqual(document.defaultModelSelection, selection);
+        const reloaded = yield* ServerSettingsModule.ServerSettingsService.pipe(
+          Effect.flatMap((reloadedService) => reloadedService.getSettings),
+          Effect.provide(
+            ServerSettingsModule.layer.pipe(
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(ManagedPolicy.layerTest()),
+            ),
+          ),
+        );
+        assert.deepEqual(reloaded.defaultModelSelection, selection);
+        assert.isTrue(reloaded.defaultAutoPull);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("serializes concurrent model preference edits without cancelling duplicate adds", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const provider = ProviderInstanceId.make("codex_work");
+      yield* service.updateSettings({ favorites: [] });
+      yield* Effect.all(
+        [
+          service.updateSettings({
+            setModelFavorites: [{ provider, model: "sol", favorite: true }],
+          }),
+          service.updateSettings({
+            setModelFavorites: [{ provider, model: "sol", favorite: true }],
+          }),
+          service.updateSettings({
+            setModelFavorites: [{ provider, model: "luna", favorite: true }],
+          }),
+          service.updateSettings({ setModelsHidden: [{ provider, model: "astra", hidden: true }] }),
+          service.updateSettings({ setModelsHidden: [{ provider, model: "luna", hidden: true }] }),
+          service.updateSettings({
+            setProviderModelOrder: { provider, modelOrder: ["luna", "sol"] },
+          }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const settings = yield* service.getSettings;
+      assert.deepEqual(settings.favorites?.map((entry) => entry.model).sort(), ["luna", "sol"]);
+      assert.deepEqual(settings.providerModelPreferences?.[provider]?.hiddenModels.toSorted(), [
+        "astra",
+        "luna",
+      ]);
+      assert.deepEqual(settings.providerModelPreferences?.[provider]?.modelOrder, ["luna", "sol"]);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("persists and broadcasts model preferences to other connected clients", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -379,6 +585,250 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("creates provider instances atomically without overwriting a concurrent add", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const instanceId = ProviderInstanceId.make("acpRegistry_shared");
+      const results = yield* Effect.forEach(
+        ["First", "Second"],
+        (displayName) =>
+          serverSettings
+            .updateProviderInstance({
+              operation: "create",
+              instanceId,
+              instance: {
+                driver: ProviderDriverKind.make("acpRegistry"),
+                displayName,
+                config: { agentId: "shared", distribution: "auto" },
+              },
+            })
+            .pipe(Effect.result),
+        { concurrency: "unbounded" },
+      );
+
+      assert.equal(results.filter((result) => result._tag === "Success").length, 1);
+      assert.equal(results.filter((result) => result._tag === "Failure").length, 1);
+      assert.isTrue(
+        ["First", "Second"].includes(
+          (yield* serverSettings.getSettings).providerInstances[instanceId]?.displayName ?? "",
+        ),
+      );
+
+      // An inherited Object.prototype member is not an instance that already exists.
+      for (const name of ["constructor", "toString", "valueOf"]) {
+        const prototypeNamedId = ProviderInstanceId.make(name);
+        const created = yield* serverSettings.updateProviderInstance({
+          operation: "create",
+          instanceId: prototypeNamedId,
+          instance: { driver: ProviderDriverKind.make("codex") },
+        });
+        assert.isTrue(Object.hasOwn(created.providerInstances, prototypeNamedId));
+      }
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("pauses provider-instance mutations while a settings snapshot is in use", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const snapshotEntered = yield* Deferred.make<void>();
+      const releaseSnapshot = yield* Deferred.make<void>();
+      const mutationCompleted = yield* Deferred.make<void>();
+      const instanceId = ProviderInstanceId.make("acpRegistry_kilo");
+
+      const snapshotFiber = yield* serverSettings
+        .withSettingsSnapshot(() =>
+          Deferred.succeed(snapshotEntered, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseSnapshot)),
+          ),
+        )
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(snapshotEntered);
+
+      const mutationFiber = yield* serverSettings
+        .updateProviderInstance({
+          operation: "upsert",
+          instanceId,
+          instance: {
+            driver: ProviderDriverKind.make("acpRegistry"),
+            displayName: "Kilo",
+            config: { agentId: "kilo", distribution: "auto" },
+          },
+        })
+        .pipe(
+          Effect.tap(() => Deferred.succeed(mutationCompleted, undefined)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+      yield* Effect.yieldNow;
+
+      assert.isTrue(Option.isNone(yield* Deferred.poll(mutationCompleted)));
+      yield* Deferred.succeed(releaseSnapshot, undefined);
+      yield* Fiber.join(snapshotFiber);
+      yield* Fiber.join(mutationFiber);
+      assert.equal(
+        (yield* serverSettings.getSettings).providerInstances[instanceId]?.displayName,
+        "Kilo",
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("buffers changes after a subscription is acquired but before it is consumed", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const changes = yield* serverSettings.subscribeChanges;
+
+        yield* serverSettings.updateSettings({
+          addProjectBaseDirectory: "~/next",
+        });
+
+        const firstChange = yield* changes.pipe(Stream.runHead, Effect.timeout("1 second"));
+        assert.equal(Option.getOrUndefined(firstChange)?.addProjectBaseDirectory, "~/next");
+      }),
+    ).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("preserves saved usage settings during cleanup edits and removes custom prices", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const serverConfig = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const prices = {
+          inputCostPerMillionTokens: 2,
+          outputCostPerMillionTokens: 8,
+          cacheReadCostPerMillionTokens: 0,
+        };
+        const readPersisted = fileSystem
+          .readFileString(serverConfig.settingsPath)
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings))));
+
+        yield* serverSettings.updateSettings({ usagePriceOverrides: { "example-model": prices } });
+        const usageModelAliases = { "example-preview": "example-model" };
+        const sourceId = UsageLimitSourceId.make("hub");
+        const usageLimitSources = {
+          [sourceId]: {
+            kind: "cliproxy" as const,
+            url: "https://hub.example.test",
+            managementKey: "",
+            enabled: true,
+          },
+        };
+        const saved = yield* serverSettings.updateSettings({
+          usageModelAliases,
+          usageLimitSources,
+        });
+        const updated = yield* serverSettings.updateSettings({
+          storageCleanup: { worktreeSettledAfterDays: 0, worktreeKeepWhen: "any-local-files" },
+        });
+        assert.deepStrictEqual(updated.usageLimitSources, saved.usageLimitSources);
+        const persisted = yield* readPersisted;
+        assert.deepStrictEqual(persisted.usagePriceOverrides, { "example-model": prices });
+        assert.deepStrictEqual(persisted.usageModelAliases, usageModelAliases);
+        assert.deepStrictEqual(persisted.usageLimitSources, usageLimitSources);
+        assert.equal(persisted.storageCleanup.worktreeSettledAfterDays, 0);
+        assert.equal(persisted.storageCleanup.worktreeKeepWhen, "any-local-files");
+
+        yield* serverSettings.updateSettings({ usagePriceOverrides: { "example-model": null } });
+        const restored = yield* readPersisted;
+        assert.deepStrictEqual(restored.usagePriceOverrides, {});
+      }),
+    ).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("persists and broadcasts thread settlement settings", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const serverConfig = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const changes = yield* serverSettings.subscribeChanges;
+
+        const next = yield* serverSettings.updateSettings({
+          sidebarAutoSettleAfterDays: null,
+          sidebarAutoSettleOnMerge: false,
+        });
+        const change = Option.getOrUndefined(yield* Stream.runHead(changes));
+        const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
+
+        const persisted = JSON.parse(raw) as Record<string, unknown>;
+
+        assert.strictEqual(next.sidebarAutoSettleAfterDays, null);
+        assert.isFalse(next.sidebarAutoSettleOnMerge);
+        assert.strictEqual(change?.sidebarAutoSettleAfterDays, null);
+        assert.isFalse(change?.sidebarAutoSettleOnMerge);
+        assert.isUndefined(persisted.sidebarAutoSettleAfterDays);
+        assert.isFalse(persisted.sidebarAutoSettleOnMerge);
+      }),
+    ).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("preserves model when switching providers via textGenerationModelSelection", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+
+      yield* serverSettings.updateSettings({
+        textGenerationModelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-sonnet-4-6",
+          options: createModelSelection(
+            ProviderInstanceId.make("claudeAgent"),
+            "claude-sonnet-4-6",
+            [{ id: "effort", value: "high" }],
+          ).options!,
+        },
+      });
+
+      const next = yield* serverSettings.updateSettings({
+        textGenerationModelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-5.4",
+          options: createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4", [
+            { id: "reasoningEffort", value: "high" },
+          ]).options!,
+        },
+      });
+
+      assert.deepEqual(
+        next.textGenerationModelSelection,
+        createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4", [
+          { id: "reasoningEffort", value: "high" },
+        ]),
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
+    "keeps a custom instance's selection when the driver's default instance is disabled",
+    () =>
+      Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const instanceId = ProviderInstanceId.make("claude_openrouter");
+
+        const next = yield* serverSettings.updateSettings({
+          providerInstances: {
+            [ProviderInstanceId.make("claudeAgent")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: false,
+            },
+            [instanceId]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: true,
+              config: { customModels: ["openai/gpt-5.5"] },
+            },
+          },
+          textGenerationModelSelection: {
+            instanceId,
+            model: "openai/gpt-5.5",
+          },
+        });
+
+        assert.deepEqual(next.textGenerationModelSelection, {
+          instanceId,
+          model: "openai/gpt-5.5",
+        });
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect.each(["codex"])(
     "falls back to enabled instance %s after disabling the selection",
     (fallbackId) =>
@@ -454,12 +904,122 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             enabled: false,
             config: {},
           },
+          [ProviderInstanceId.make("claudeAgent")]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            enabled: true,
+            config: {},
+          },
         },
       });
 
       assert.equal(next.textGenerationModelSelection.instanceId, "claudeAgent");
       assert.equal(next.textGenerationModelSelection.model, "claude-haiku-5-5");
     }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  // A backend behind a custom model may refuse the built-in default.
+  it.effect("falls back to the thread default when it is a custom model on that instance", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const claude = ProviderInstanceId.make("claudeAgent");
+      const providerInstances = {
+        [ProviderInstanceId.make("codex")]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: false,
+          config: {},
+        },
+        [claude]: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          enabled: true,
+          config: { customModels: ["z-ai/glm-5.3-flash"] },
+        },
+      };
+
+      const custom = yield* serverSettings.updateSettings({
+        providerInstances,
+        defaultModelSelection: {
+          instanceId: claude,
+          model: "z-ai/glm-5.3-flash",
+          options: [{ id: "thinking", value: false }],
+        },
+      });
+      assert.deepEqual(custom.textGenerationModelSelection, {
+        instanceId: claude,
+        model: "z-ai/glm-5.3-flash",
+        options: [{ id: "thinking", value: false }],
+      });
+
+      const builtIn = yield* serverSettings.updateSettings({
+        defaultModelSelection: { instanceId: claude, model: "claude-fable-5-1" },
+      });
+      assert.equal(builtIn.textGenerationModelSelection.model, "claude-haiku-5-5");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
+    "preserves the source control writer selection when its provider instance is disabled",
+    () =>
+      Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const serverConfig = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const instanceId = ProviderInstanceId.make("codex_writer");
+        const sourceControlWriterModelSelection = {
+          instanceId,
+          model: "gpt-5.4-mini",
+        };
+
+        yield* serverSettings.updateSettings({
+          providerInstances: {
+            [instanceId]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+              config: {},
+            },
+          },
+          sourceControlWriterModelSelection,
+        });
+
+        const next = yield* serverSettings.updateSettings({
+          providerInstances: {
+            [instanceId]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: false,
+              config: {},
+            },
+          },
+        });
+
+        assert.deepEqual(next.sourceControlWriterModelSelection, sourceControlWriterModelSelection);
+        assert.deepEqual(
+          ServerSettingsModule.resolveSourceControlWriterModelSelection(next, undefined, null),
+          next.textGenerationModelSelection,
+        );
+        assert.deepEqual(
+          (yield* serverSettings.getSettings).sourceControlWriterModelSelection,
+          sourceControlWriterModelSelection,
+        );
+
+        const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
+        assert.deepEqual(
+          JSON.parse(raw).sourceControlWriterModelSelection,
+          sourceControlWriterModelSelection,
+        );
+
+        const restored = yield* serverSettings.updateSettings({
+          providerInstances: {
+            [instanceId]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+              config: {},
+            },
+          },
+        });
+        assert.deepEqual(
+          ServerSettingsModule.resolveSourceControlWriterModelSelection(restored, undefined, null),
+          sourceControlWriterModelSelection,
+        );
+      }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect("moves customized legacy provider settings into default instances on load", () =>
@@ -484,6 +1044,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const settings = yield* serverSettings.getSettings;
 
       assert.deepEqual(settings.providerInstances, {
+        ...DEFAULT_PROVIDER_INSTANCE_CONFIGS,
+        [ProviderInstanceId.make("githubCopilot")]: {
+          ...DEFAULT_PROVIDER_INSTANCE_CONFIGS[ProviderInstanceId.make("githubCopilot")]!,
+          enabled: true,
+        },
         [ProviderInstanceId.make("codex")]: {
           driver: ProviderDriverKind.make("codex"),
           config: { binaryPath: "/opt/guard/bin/codex" },
@@ -501,6 +1066,305 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.deepEqual(persisted.providerInstances.codex, {
         driver: "codex",
         config: { binaryPath: "/opt/guard/bin/codex" },
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("keeps an explicit default instance over the legacy blob for its driver", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fileSystem.writeFileString(
+        serverConfig.settingsPath,
+        JSON.stringify({
+          providers: { codex: { binaryPath: "/legacy/codex" } },
+          providerInstances: {
+            codex: { driver: "codex", enabled: true, config: { binaryPath: "/explicit/codex" } },
+          },
+        }),
+      );
+
+      const settings = yield* serverSettings.getSettings;
+
+      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("codex")], {
+        driver: ProviderDriverKind.make("codex"),
+        enabled: true,
+        config: { binaryPath: "/explicit/codex" },
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("enables previously used optional providers while migrating legacy settings", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fileSystem.writeFileString(
+        serverConfig.settingsPath,
+        JSON.stringify({
+          providers: { opencode: { serverUrl: "http://127.0.0.1:4096" }, cursor: {} },
+          providerInstances: {
+            cursor_work: { driver: "cursor", config: {} },
+            opencode_unused: { driver: "opencode", config: {} },
+          },
+        }),
+      );
+      yield* recordProviderUsage("opencode");
+      yield* recordProviderUsage("grok", null);
+      yield* recordProviderUsage("cursor", "cursor_work");
+
+      const settings = yield* serverSettings.getSettings;
+
+      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("opencode")], {
+        driver: ProviderDriverKind.make("opencode"),
+        enabled: true,
+        config: { serverUrl: "http://127.0.0.1:4096" },
+      });
+
+      assert.isTrue(settings.providerInstances[ProviderInstanceId.make("grok")]?.enabled);
+      assert.isTrue(settings.providerInstances[ProviderInstanceId.make("cursor_work")]?.enabled);
+
+      assert.isTrue(settings.providerInstances[ProviderInstanceId.make("cursor")]?.enabled);
+      const unused = settings.providerInstances[ProviderInstanceId.make("opencode_unused")];
+      assert.isDefined(unused);
+      assert.isFalse(resolveProviderInstanceEnabled(unused));
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("keeps explicit legacy disables even when provider history shows use", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fileSystem.writeFileString(
+        serverConfig.settingsPath,
+        JSON.stringify({ providers: { grok: { enabled: false, binaryPath: "/opt/grok" } } }),
+      );
+      yield* recordProviderUsage("grok");
+
+      const settings = yield* serverSettings.getSettings;
+
+      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("grok")], {
+        driver: ProviderDriverKind.make("grok"),
+        enabled: false,
+        config: { binaryPath: "/opt/grok" },
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("runs provider history only for files that still carry the legacy map", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fileSystem.writeFileString(serverConfig.settingsPath, "{}");
+      yield* recordProviderUsage("grok");
+
+      const settings = yield* serverSettings.getSettings;
+
+      assert.deepEqual(settings.providerInstances, {
+        ...DEFAULT_PROVIDER_INSTANCE_CONFIGS,
+        [ProviderInstanceId.make("claudeAgent")]: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          enabled: true,
+          config: {},
+        },
+        [ProviderInstanceId.make("githubCopilot")]: {
+          ...DEFAULT_PROVIDER_INSTANCE_CONFIGS[ProviderInstanceId.make("githubCopilot")]!,
+          enabled: true,
+        },
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("migrates legacy providers from an invalid file without rewriting it", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const raw =
+        '{"addProjectBaseDirectory":42,"continueThreadsAfterServerUpdate":"false","providers":{"codex":{"binaryPath":"/x"}}}';
+      yield* fileSystem.writeFileString(serverConfig.settingsPath, raw);
+
+      const settings = yield* serverSettings.getSettings;
+
+      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("codex")], {
+        driver: ProviderDriverKind.make("codex"),
+        config: { binaryPath: "/x" },
+      });
+
+      assert.isFalse(settings.continueThreadsAfterServerUpdate);
+      assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), raw);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("falls back to the defaults when only a legacy field is rejected", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const raw = '{"agentFeedback":{"mode":"auto"},"providers":1}';
+      yield* fileSystem.writeFileString(serverConfig.settingsPath, raw);
+
+      const settings = yield* serverSettings.getSettings;
+
+      assert.equal(settings.agentFeedback.mode, "off");
+      assert.isFalse(settings.continueThreadsAfterServerUpdate);
+      assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), raw);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("keeps a default-off provider's new instance disabled and sparse on disk", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+
+      const next = yield* serverSettings.updateSettings({
+        providerInstances: {
+          [ProviderInstanceId.make("grok")]: {
+            driver: ProviderDriverKind.make("grok"),
+            config: {},
+          },
+        },
+      });
+
+      const grok = next.providerInstances[ProviderInstanceId.make("grok")];
+      assert.isDefined(grok);
+      assert.isFalse(resolveProviderInstanceEnabled(grok));
+      const persisted = JSON.parse(yield* fileSystem.readFileString(serverConfig.settingsPath));
+      assert.isUndefined(persisted.providers);
+      assert.isUndefined(persisted.providerInstances.grok.enabled);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("loads the shipped Copilot provider in fresh server settings", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const settings = yield* service.getSettings;
+      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("githubCopilot")], {
+        driver: ProviderDriverKind.make("acpRegistry"),
+        displayName: "GitHub Copilot",
+        enabled: false,
+        config: { source: "registry", agentId: "github-copilot-cli", commandPath: "copilot" },
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("keeps an explicit Copilot disable and executable configuration on load", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const instance = {
+        driver: ProviderDriverKind.make("acpRegistry"),
+        enabled: false,
+        displayName: "Work Copilot",
+        config: { source: "local", commandPath: "/opt/copilot", commandArgs: ["--acp"] },
+      };
+      yield* fileSystem.writeFileString(
+        serverConfig.settingsPath,
+        JSON.stringify({ providerInstances: { githubCopilot: instance } }),
+      );
+
+      const settings = yield* service.getSettings;
+      assert.deepEqual(
+        settings.providerInstances[ProviderInstanceId.make("githubCopilot")],
+        instance,
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("keeps an explicit managed Copilot installation on load", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const instance = {
+        driver: ProviderDriverKind.make("acpRegistry"),
+        enabled: true,
+        config: { source: "registry", agentId: "github-copilot-cli", commandPath: "" },
+      };
+      yield* fileSystem.writeFileString(
+        serverConfig.settingsPath,
+        JSON.stringify({ providerInstances: { githubCopilot: instance } }),
+      );
+
+      const settings = yield* service.getSettings;
+      assert.deepEqual(
+        settings.providerInstances[ProviderInstanceId.make("githubCopilot")],
+        instance,
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("resets only the shipped Copilot instance when its overrides are removed", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const copilotId = ProviderInstanceId.make("githubCopilot");
+      const customId = ProviderInstanceId.make("custom_agent");
+      const custom = { driver: ProviderDriverKind.make("acpRegistry"), enabled: false };
+      yield* service.updateSettings({
+        providerInstances: {
+          [copilotId]: { driver: ProviderDriverKind.make("acpRegistry"), enabled: false },
+          [customId]: custom,
+        },
+      });
+      const disabled = yield* service.getSettings;
+      assert.isFalse(disabled.providerInstances[copilotId]?.enabled);
+      const persisted = JSON.parse(yield* fileSystem.readFileString(serverConfig.settingsPath));
+      assert.deepEqual(persisted.providerInstances.githubCopilot, {
+        driver: "acpRegistry",
+        enabled: false,
+      });
+
+      const reset = yield* service.updateProviderInstance({
+        operation: "remove",
+        instanceId: copilotId,
+      });
+      assert.deepEqual(
+        reset.providerInstances[copilotId],
+        DEFAULT_PROVIDER_INSTANCE_CONFIGS[copilotId],
+      );
+      assert.deepEqual(reset.providerInstances[customId], custom);
+      const resetFile = JSON.parse(yield* fileSystem.readFileString(serverConfig.settingsPath));
+      assert.isUndefined(resetFile.providerInstances.githubCopilot);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("folds a legacy in-config enabled flag into the envelope on load", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+
+      yield* fileSystem.writeFileString(
+        serverConfig.settingsPath,
+        '{"providerInstances":{"grok":{"driver":"grok","enabled":true,"config":{"enabled":false}},"codex_work":{"driver":"codex","config":{"enabled":true,"homePath":"~/.codex"}},"cursor":{"driver":"cursor","config":{"enabled":"nope"}}}}',
+      );
+
+      const settings = yield* serverSettings.getSettings;
+
+      const grokId = ProviderInstanceId.make("grok");
+      const codexWorkId = ProviderInstanceId.make("codex_work");
+      assert.deepEqual(settings.providerInstances[grokId], {
+        driver: ProviderDriverKind.make("grok"),
+        enabled: false,
+        config: {},
+      });
+
+      assert.deepEqual(settings.providerInstances[codexWorkId], {
+        driver: ProviderDriverKind.make("codex"),
+        enabled: true,
+        config: { homePath: "~/.codex" },
+      });
+
+      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("cursor")], {
+        driver: ProviderDriverKind.make("cursor"),
+        config: { enabled: "nope" },
       });
     }).pipe(Effect.provide(layerServerSettings())),
   );
@@ -553,6 +1417,66 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.equal(yield* token, "sk-second");
     }).pipe(Effect.provide(layerSettings));
   });
+  it.effect("writes only non-default settings to disk", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* serverSettings.updateSettings({
+        addProjectBaseDirectory: "~/Development",
+        observability: {
+          otlpTracesUrl: "http://localhost:4318/v1/traces",
+          otlpMetricsUrl: "http://localhost:4318/v1/metrics",
+        },
+        automaticGitFetchInterval: Duration.seconds(10),
+      });
+
+      const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
+      assert.deepEqual(JSON.parse(raw), {
+        defaultsProfile: "mggm",
+        addProjectBaseDirectory: "~/Development",
+        idleCompaction: "onReturn",
+        observability: {
+          otlpTracesUrl: "http://localhost:4318/v1/traces",
+          otlpMetricsUrl: "http://localhost:4318/v1/metrics",
+        },
+        backgroundActivity: {
+          schemaVersion: 1,
+          profile: "custom",
+          baseProfile: "balanced",
+          overrides: {
+            automaticGitFetchInterval: 10_000,
+          },
+        },
+        automaticGitFetchInterval: 10_000,
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("saves a writing style whose other fields are defaults", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* serverSettings.updateSettings({
+        sourceControlWritingStyle: { mode: "conventional_commits" },
+      });
+      yield* serverSettings.updateSettings({ addProjectBaseDirectory: "~/Development" });
+
+      const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
+      assert.deepEqual(JSON.parse(raw), {
+        addProjectBaseDirectory: "~/Development",
+        sourceControlWritingStyle: { mode: "conventional_commits" },
+        defaultsProfile: "mggm",
+        idleCompaction: "onReturn",
+      });
+      assert.deepEqual((yield* serverSettings.getSettings).sourceControlWritingStyle, {
+        mode: "conventional_commits",
+        customInstructions: "",
+        followChangeRequestTemplates: true,
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
 
   it.effect.each(
     [
@@ -2227,6 +3151,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const stored = JSON.parse(yield* fs.readFileString(config.settingsPath));
         assert.deepEqual(stored.providerInstances[claudeId], {
           driver: claude,
+          enabled: true,
           displayName: "Claude (work)",
           environment: [{ ...bedrock, value: "0" }, { ...bedrock, value: "2" }, userVariable],
           config: { binaryPath: "/usr/local/bin/claude" },
@@ -2443,6 +3368,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const stored = JSON.parse(yield* fs.readFileString(config.settingsPath));
         assert.deepEqual(stored.providerInstances[claudeId], {
           ...storedClaude,
+          enabled: true,
           displayName: "Claude (work)",
           config: { ...storedClaude.config, autoCompactWindow: "400000" },
         });

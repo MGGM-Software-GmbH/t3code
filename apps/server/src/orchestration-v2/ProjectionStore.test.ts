@@ -6506,6 +6506,361 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect(
+    "scopes actionable provider state and paged-out questions to the requested bounded thread",
+    () =>
+      Effect.gen(function* () {
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const projectId = ProjectId.make("project:bounded-provider-scope");
+        const targetThreadId = ThreadId.make("thread:bounded-provider-scope:target");
+        const unrelatedThreadId = ThreadId.make("thread:bounded-provider-scope:unrelated");
+        const makeThread = (threadId: ThreadId) => ({
+          createdBy: "user" as const,
+          creationSource: "web" as const,
+          id: threadId,
+          projectId,
+          title: String(threadId),
+          providerInstanceId,
+          modelSelection,
+          runtimeMode: "full-access" as const,
+          interactionMode: "default" as const,
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        });
+        for (const threadId of [targetThreadId, unrelatedThreadId]) {
+          yield* projectionStore.apply({
+            id: EventId.make(`event:bounded-provider-scope:thread:${threadId}`),
+            type: "thread.created",
+            threadId,
+            occurredAt: now,
+            payload: makeThread(threadId),
+          });
+          const sessionId = ProviderSessionId.make(`provider-session:${threadId}`);
+          const providerThreadId = ProviderThreadId.make(`provider-thread:${threadId}`);
+          yield* projectionStore.apply({
+            id: EventId.make(`event:bounded-provider-scope:session:${threadId}`),
+            type: "provider-session.attached",
+            threadId,
+            driver,
+            occurredAt: now,
+            payload: {
+              id: sessionId,
+              driver,
+              providerInstanceId,
+              status: "running",
+              cwd: "/workspace",
+              model: modelSelection.model,
+              capabilities: CodexProviderCapabilitiesV2,
+              createdAt: now,
+              updatedAt: now,
+              lastError: null,
+            },
+          });
+          yield* projectionStore.apply({
+            id: EventId.make(`event:bounded-provider-scope:provider-thread:${threadId}`),
+            type: "provider-thread.updated",
+            threadId,
+            driver,
+            occurredAt: now,
+            payload: {
+              id: providerThreadId,
+              driver,
+              providerInstanceId,
+              providerSessionId: sessionId,
+              appThreadId: threadId,
+              ownerNodeId: null,
+              nativeThreadRef: null,
+              nativeConversationHeadRef: null,
+              status: "active",
+              firstRunOrdinal: null,
+              lastRunOrdinal: null,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+          const requestId = RuntimeRequestId.make(`question:${threadId}`);
+          const nodeId = NodeId.make(`question-node:${threadId}`);
+          yield* projectionStore.apply({
+            id: EventId.make(`event:bounded-provider-scope:request:${threadId}`),
+            type: "runtime-request.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: requestId,
+              nodeId,
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "user_input",
+              status: "pending",
+              responseCapability: { type: "message" },
+              createdAt: now,
+              resolvedAt: null,
+            },
+          });
+          for (let ordinal = 1; ordinal <= 4; ordinal += 1) {
+            const common = {
+              id: TurnItemId.make(`item:${threadId}:${ordinal}`),
+              threadId,
+              runId: null,
+              nodeId: ordinal === 1 ? nodeId : null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal,
+              status: "completed" as const,
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            };
+            yield* projectionStore.apply({
+              id: EventId.make(`event:bounded-provider-scope:item:${threadId}:${ordinal}`),
+              type: "turn-item.updated",
+              threadId,
+              occurredAt: now,
+              payload:
+                ordinal === 1
+                  ? {
+                      ...common,
+                      type: "user_input_request",
+                      requestId,
+                      questions: [
+                        { id: "choice", header: "Choice", question: "Continue?", options: [] },
+                      ],
+                    }
+                  : {
+                      ...common,
+                      type: "command_execution",
+                      input: "pwd",
+                      output: "history",
+                      exitCode: 0,
+                    },
+            });
+          }
+        }
+
+        const snapshot = yield* projectionStore.getThreadSnapshotWindow(targetThreadId, {
+          rowLimit: 2,
+        });
+
+        assert.deepEqual(
+          snapshot.projection.providerSessions.map((session) => session.id),
+          [ProviderSessionId.make(`provider-session:${targetThreadId}`)],
+        );
+        assert.deepEqual(
+          snapshot.projection.providerThreads.map((thread) => thread.id),
+          [ProviderThreadId.make(`provider-thread:${targetThreadId}`)],
+        );
+        assert.deepEqual(
+          snapshot.projection.turnItems.map((item) => item.ordinal),
+          [1, 3, 4],
+        );
+        const bounded = buildBoundedThreadProjection({
+          projection: snapshot.projection,
+          snapshotSequence: snapshot.snapshotSequence,
+          policy: { maxItems: 1, maxEncodedBytes: 1_048_576 },
+        });
+        assert.deepEqual(
+          bounded.projection.visibleTurnItems.map((row) => row.item.ordinal),
+          [4],
+        );
+        assert.deepEqual(
+          bounded.projection.turnItems.map((item) => item.ordinal),
+          [4, 1],
+        );
+        assert.lengthOf(bounded.projection.runtimeRequests, 1);
+        const pending = bounded.projection.runtimeRequests[0]!;
+        yield* projectionStore.apply({
+          id: EventId.make("event:bounded-provider-scope:resolved"),
+          type: "runtime-request.updated",
+          threadId: targetThreadId,
+          occurredAt: now,
+          payload: { ...pending, status: "resolved", resolvedAt: now },
+        });
+        const resolved = yield* projectionStore.getThreadSnapshotWindow(targetThreadId, {
+          rowLimit: 2,
+        });
+        assert.deepEqual(
+          resolved.projection.turnItems.map((item) => item.ordinal),
+          [3, 4],
+        );
+      }),
+  );
+
+  it.effect("projects root provider owners into the shell in first-use order", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const projectId = ProjectId.make("project:provider-history");
+      const threadId = ThreadId.make("thread:provider-history");
+      const claudeInstanceId = ProviderInstanceId.make("claude");
+      const claudeDriver = ProviderDriverKind.make("claudeAgent");
+      yield* projectionStore.apply({
+        id: EventId.make("event:provider-history:thread"),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          createdBy: "user",
+          creationSource: "web",
+          id: threadId,
+          projectId,
+          title: "Provider history",
+          providerInstanceId,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        },
+      });
+      const providerThreads = [
+        { suffix: "codex", instanceId: providerInstanceId, ownerNodeId: null, seconds: 0 },
+        {
+          suffix: "claude-subagent",
+          instanceId: claudeInstanceId,
+          ownerNodeId: NodeId.make("node:provider-history"),
+          seconds: 1,
+        },
+        { suffix: "claude", instanceId: claudeInstanceId, ownerNodeId: null, seconds: 2 },
+        { suffix: "codex-again", instanceId: providerInstanceId, ownerNodeId: null, seconds: 3 },
+      ] as const;
+      for (const providerThread of providerThreads) {
+        const createdAt = DateTime.add(now, { seconds: providerThread.seconds });
+        yield* projectionStore.apply({
+          id: EventId.make(`event:provider-history:${providerThread.suffix}`),
+          type: "provider-thread.updated",
+          threadId,
+          driver: providerThread.instanceId === claudeInstanceId ? claudeDriver : driver,
+          occurredAt: createdAt,
+          payload: {
+            id: ProviderThreadId.make(`provider-thread:provider-history:${providerThread.suffix}`),
+            driver: providerThread.instanceId === claudeInstanceId ? claudeDriver : driver,
+            providerInstanceId: providerThread.instanceId,
+            providerSessionId: null,
+            appThreadId: threadId,
+            ownerNodeId: providerThread.ownerNodeId,
+            nativeThreadRef: null,
+            nativeConversationHeadRef: null,
+            status: "idle",
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            createdAt,
+            updatedAt: createdAt,
+          },
+        });
+      }
+
+      const shell = (yield* projectionStore.getShellSnapshot()).threads.find(
+        (thread) => thread.id === threadId,
+      );
+      assert.deepEqual(shell?.providerInstanceHistory, [providerInstanceId, claudeInstanceId]);
+    }),
+  );
+
+  it.effect("shows the native goal of the active provider thread on the shell", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:provider-goal");
+      yield* projectionStore.apply({
+        id: EventId.make("event:provider-goal:thread"),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          createdBy: "user",
+          creationSource: "web",
+          id: threadId,
+          projectId: ProjectId.make("project:provider-goal"),
+          title: "Provider goal",
+          providerInstanceId,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        },
+      });
+      const applyProviderThread = (
+        suffix: string,
+        goal: OrchestrationV2ProviderThread["goal"],
+        seconds: number,
+      ) =>
+        projectionStore.apply({
+          id: EventId.make(`event:provider-goal:${suffix}:${seconds}`),
+          type: "provider-thread.updated",
+          threadId,
+          driver,
+          occurredAt: DateTime.add(now, { seconds }),
+          payload: {
+            id: ProviderThreadId.make(`provider-thread:provider-goal:${suffix}`),
+            driver,
+            providerInstanceId,
+            providerSessionId: null,
+            appThreadId: threadId,
+            ownerNodeId: null,
+            nativeThreadRef: null,
+            nativeConversationHeadRef: null,
+            status: "idle",
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            goal,
+            createdAt: now,
+            updatedAt: DateTime.add(now, { seconds }),
+          },
+        });
+      const shellGoal = Effect.map(
+        projectionStore.getShellSnapshot(),
+        (snapshot) => snapshot.threads.find((thread) => thread.id === threadId)?.goal,
+      );
+      const goal = { objective: "Ship it", status: "active" as const, tokensUsed: 10 };
+
+      yield* applyProviderThread("first", goal, 0);
+      assert.deepEqual(yield* shellGoal, goal);
+      yield* applyProviderThread("second", null, 1);
+      assert.isNull(yield* shellGoal);
+    }),
+  );
+
   // regression: #17141 shell snapshot decoding blocked other database reads
   it.effect("reads the shell snapshot first and decodes it in a separate step", () =>
     Effect.gen(function* () {
@@ -8257,6 +8612,96 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect(
+    "finds persisted capacity failures only while retries are enabled for the same model",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = yield* addRolledBackRecoveryCandidate("capacity-candidate");
+        const original = (yield* store.getThreadProjection(threadId)).runs[0]!;
+        const now = yield* DateTime.now;
+        yield* store.apply({
+          id: EventId.make("capacity-candidate:run"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...original, status: "failed", completedAt: now },
+        });
+        const item = {
+          id: TurnItemId.make("capacity-candidate:error"),
+          type: "error" as const,
+          threadId,
+          runId: original.id,
+          nodeId: original.rootNodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 2,
+          status: "failed" as const,
+          title: "Provider error",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          failure: {
+            class: "provider_error" as const,
+            code: null,
+            retryable: null,
+            message: "Selected model is at capacity. Please try a different model.",
+          },
+        };
+        yield* store.apply({
+          id: EventId.make("capacity-candidate:error"),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: item,
+        });
+        const options = {
+          now,
+          autoResume: false,
+          snooze: false,
+          modelCapacityRetryDelayMinutes: 5,
+        };
+        const candidate = (yield* store.getLimitRecoveryCandidates(options)).find(
+          (row) => row.id === threadId,
+        );
+        assert.equal(candidate?.lastError, item.failure.message);
+        assert.equal(candidate?.latestRunId, original.id);
+        assert.isNull(candidate?.usageLimitResetAt);
+        assert.isUndefined(
+          (yield* store.getLimitRecoveryCandidates({
+            ...options,
+            modelCapacityRetryDelayMinutes: 0,
+          })).find((row) => row.id === threadId),
+        );
+        const projection = yield* store.getThreadProjection(threadId);
+        yield* store.apply({
+          id: EventId.make("capacity-candidate:model-changed"),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...projection.thread,
+            modelSelection: { ...modelSelection, model: "different-model" },
+          },
+        });
+        assert.isUndefined(
+          (yield* store.getLimitRecoveryCandidates(options)).find((row) => row.id === threadId),
+        );
+        yield* store.apply({
+          id: EventId.make("capacity-candidate:other-error"),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...item, failure: { ...item.failure, message: "Authentication failed" } },
+        });
+        assert.isUndefined(
+          (yield* store.getLimitRecoveryCandidates(options)).find((row) => row.id === threadId),
+        );
+      }),
+  );
+
   it.effect("projects only the latest failed root turn's limit into SQL and memory shells", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -8324,6 +8769,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             id: sqlShell.id,
             status: sqlShell.status,
             lastErrorClass: sqlShell.lastErrorClass,
+            lastError: sqlShell.lastError,
             usageLimitResetAt: sqlShell.usageLimitResetAt,
             latestRunId: sqlShell.latestRunId,
             latestRunCompletedAt: sqlShell.latestRunCompletedAt,

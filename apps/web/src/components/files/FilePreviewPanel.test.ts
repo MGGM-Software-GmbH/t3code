@@ -50,6 +50,7 @@ describe("file comment annotations", () => {
 
 describe("resolveFilePreviewPath", () => {
   it.each([
+    ["", null],
     ["/repo/project", null],
     ["/repo/project/src/main.ts", "/repo/project/src/main.ts"],
   ])("opens %s in the appropriate workspace surface", (path, expected) => {

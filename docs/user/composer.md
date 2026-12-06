@@ -42,6 +42,9 @@ Choose your default follow-up behavior in **Settings → Chat → Follow-up beha
 - **Queue**: Holds the message on the server for the next turn.
 - **Steer**: Injects the message into the running turn (when supported by the agent).
 
+In a touch browser, long-press the Steer or Queue button to send with the opposite action.
+Releasing after the long press does not send the message again.
+
 Shortcuts while a turn is running:
 
 - **Opposite action**: `Cmd+Enter` (macOS) or `Ctrl+Enter` (Windows/Linux) uses the non-default action. If your send shortcut already requires `Cmd/Ctrl+Enter`, add `Shift`. On mobile, long-press the send button or use `Cmd/Ctrl+Return` on a hardware keyboard.
@@ -126,6 +129,10 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 - **Send now**: Injects it immediately into a running turn (or moves a slash command to the front of the queue).
 - **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
 - **Remove**: Cancels the queued message.
+
+On web and desktop, hover over a queued message and drag the grip on its left.
+Drop it where the line marks the new position. You can also tab to the grip and
+press the up or down arrow key to move the message one place.
 
 If you stop the agent or the server restarts, queued messages pause in order. Click **Resume** in an empty composer (or send a new message) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
 

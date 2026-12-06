@@ -269,4 +269,46 @@ describe("wordsHast", () => {
     expect(html).not.toMatch(/onload|javascript|position|<a |<script/);
     expect(html).toContain('aria-label="y"');
   });
+
+  it.each([
+    ["notes/[TODO].md", "[TODO].md"],
+    ["notes/~~draft~~.md", "~~draft~~.md"],
+    ["notes/&#91;TODO&#93;.md", "&#91;TODO&#93;.md"],
+  ])("renders sent composer file mention %s with literal basename %s", (path, basename) => {
+    const tree = wordsHast(serializeComposerFileLink(path), {
+      ...ASSISTANT,
+      math: true,
+      extensions: { userMessage: true },
+    });
+    const paragraph = tree.children[0] as Element;
+    const anchor = paragraph.children[0] as Element;
+    expect(anchor.tagName).toBe("a");
+    expect(anchor.children).toEqual([{ type: "text", value: basename }]);
+    expect(isMarkdownFileLinkLabel(basename, String(anchor.properties.href))).toBe(true);
+  });
+
+  it("renders ==highlight== marks safely without corrupting equality expressions, dividers, or code blocks", () => {
+    const options = { ...ASSISTANT, escapeHtml: true, extensions: { highlight: true } };
+    const html = toHtml(
+      wordsHast(
+        [
+          "Mark ==important== and ==x== here.",
+          "Do not mark if status == 1 and mode == 2 or ==== Heading ==== or ==   ==.",
+          "Skip `==code==` and [==link==](https://example.test).",
+          "Escape <img src=x onerror=alert(1)> raw HTML.",
+        ].join("\n\n"),
+        options,
+      ),
+    );
+    expect(html).toContain("<mark ");
+    expect(html).toContain(">important</mark>");
+    expect(html).toContain(">x</mark>");
+    expect(html).toContain("if status == 1 and mode == 2");
+    expect(html).toContain("==== Heading ====");
+    expect(html).toContain("==   ==");
+    expect(html).toContain(">==code==</code>");
+    expect(html).toContain(">==link==</a>");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&#x3C;img src=x onerror=alert(1)>");
+  });
 });

@@ -245,6 +245,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --animate-step-ping: step-ping 520ms ease-out;
   --animate-check-draw: check-draw 200ms ease-out;
   --color-warning-foreground: var(--warning-foreground);
+  --color-reset-expiry-foreground: var(--reset-expiry-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
   --color-error-foreground: var(--error-foreground);
@@ -268,6 +269,21 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-ring: var(--contrast-ring);
   --color-input: var(--contrast-input);
   --color-border: var(--contrast-border);
+  /* The native FogBugz history separates compact event headers from note bodies. */
+  --color-fogbugz-event-header: light-dark(#eff1f3, #192430);
+  --color-fogbugz-event-body: light-dark(#fff, #213140);
+  --color-fogbugz-event-border: light-dark(#99a6b2, #52687d);
+  --color-fogbugz-event-pinned-header: light-dark(#e9f2fb, #1a2c3d);
+  --color-fogbugz-event-pinned-border: light-dark(#4e7fa8, #588ab6);
+  --color-fogbugz-event-internal-header: light-dark(#faf4e4, #2e2618);
+  --color-fogbugz-event-internal-border: light-dark(#cbb06b, #8b7438);
+  --color-fogbugz-notice-unread-bg: light-dark(#fff8db, #352b14);
+  --color-fogbugz-notice-unread-border: light-dark(#e0b443, #9f7c26);
+  --color-fogbugz-alert-error-bg: light-dark(#fdf2f2, #38181a);
+  --color-fogbugz-alert-error-border: light-dark(#d9534f, #b04643);
+  --color-fogbugz-alert-warn-bg: light-dark(#fef9e7, #332914);
+  --color-fogbugz-alert-warn-border: light-dark(#d4a017, #9c7a22);
+  --color-fogbugz-link: light-dark(#1d4ed8, #7cc4ff);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--contrast-accent-foreground);
   --color-accent: var(--contrast-accent);
@@ -1221,6 +1237,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --success-foreground: var(--color-emerald-700);
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
+  --reset-expiry-foreground: var(--color-orange-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
   --update: var(--primary);
   --update-foreground: var(--primary);
@@ -1231,7 +1248,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --sidebar-muted-foreground: var(--muted-foreground);
   --sidebar-control-surface: var(--color-zinc-100);
   --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
+  --sidebar-row-active: #dedfe2;
   --sidebar-row-selected: var(--color-white);
   --sidebar-border: var(--border);
   --sidebar-stage-fade: var(--sidebar);
@@ -1273,12 +1290,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --guest-foreground: var(--color-fuchsia-300);
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
+    --reset-expiry-foreground: var(--color-orange-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
     --update-foreground: var(--color-blue-400);
     --sidebar: var(--card);
     --sidebar-control-surface: var(--muted);
     --sidebar-row-hover: var(--accent);
-    --sidebar-row-active: var(--accent);
+    --sidebar-row-active: #34363a;
     --sidebar-row-selected: var(--muted);
     --sidebar-stage-fade: var(--card);
     --terminal-cursor: rgb(180 203 255);
@@ -1286,9 +1304,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-/* Keep both sidebar implementations (default and legacy) on the same quiet
-   zinc hierarchy: zinc-50 navigation, zinc-25 hover, and white selected/raised
-   surfaces. */
+/* Keep both sidebar implementations on the same zinc hierarchy, with a
+   distinct surface for the open thread. */
 [data-app-sidebar] {
   --background: var(--color-zinc-25);
   --foreground: var(--color-zinc-900);
@@ -1305,7 +1322,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --sidebar-muted-foreground: var(--color-zinc-500);
   --sidebar-control-surface: var(--color-zinc-100);
   --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
   --sidebar-row-selected: var(--color-white);
   --sidebar-border: var(--color-zinc-200);
   --sidebar-stage-fade: var(--sidebar);
@@ -1326,7 +1342,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --sidebar-muted-foreground: var(--muted-foreground);
     --sidebar-control-surface: var(--muted);
     --sidebar-row-hover: color-mix(in srgb, var(--contrast-foreground) 8%, transparent);
-    --sidebar-row-active: color-mix(in srgb, var(--contrast-foreground) 11%, transparent);
     --sidebar-row-selected: color-mix(in srgb, var(--contrast-foreground) 7%, transparent);
     --sidebar-border: var(--border);
     --sidebar-stage-fade: var(--card);

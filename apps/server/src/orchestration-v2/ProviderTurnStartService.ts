@@ -44,6 +44,9 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterV2.ts";
 import { withTurnStartReservation, withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
+import { withCaseGitRoot } from "../fogbugz/caseGitInstructions.ts";
+import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -400,6 +403,7 @@ export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   never,
   | EventSink.EventSinkV2
+  | FogBugzCaseGit.FogBugzCaseGit
   | ContextHandoffService.ContextHandoffServiceV2
   | IdAllocator.IdAllocatorV2
   | FileSystem.FileSystem
@@ -417,11 +421,13 @@ export const layer: Layer.Layer<
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | TaskFolders.TaskFolders
   | ThreadWorktreeRestore
+  | WorkspaceFileSystem.WorkspaceFileSystem
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
+    const caseGit = yield* FogBugzCaseGit.FogBugzCaseGit;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -436,6 +442,7 @@ export const layer: Layer.Layer<
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const workspaceFiles = yield* WorkspaceFileSystem.WorkspaceFileSystem;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1116,6 +1123,11 @@ export const layer: Layer.Layer<
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
+      // Queued turns can start after the browser closes or the workspace changes.
+      const reviewContextRecords = yield* workspaceFiles.refreshReviewComments({
+        cwd: resolvedRuntimePolicy.cwd,
+        records: message.context?.records ?? [],
+      });
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
       );
@@ -1398,7 +1410,7 @@ export const layer: Layer.Layer<
         providerMessage,
         projectComposerContextForProvider({
           text: providerMessage.text,
-          records: providerMessage.context?.records ?? [],
+          records: reviewContextRecords,
         }),
       );
       const slashCommand = isSlashCommandMessage(providerMessage);
@@ -2551,6 +2563,11 @@ export const layer: Layer.Layer<
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
           const start = compact ? session.compactThread! : session.startTurn;
+          const caseContext =
+            compact || goalCommand
+              ? null
+              : yield* caseGit.prepareTurn(projection.thread.id, run.id);
+          if (!(yield* isCurrentAttemptInStatus("running"))) return;
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
             sideChatHandoff === undefined || compact || slashCommand
@@ -2565,11 +2582,16 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const context = [caseContext?.text ?? "", delivery.context, sideChatContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
-          const startInput = noteContinuation ? promptedInput : turnInput;
+          const startInput = {
+            ...(noteContinuation ? promptedInput : turnInput),
+            runtimePolicy: caseContext?.canWrite
+              ? withCaseGitRoot(turnInput.runtimePolicy, caseContext.cwd)
+              : turnInput.runtimePolicy,
+          };
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
           const missedAttachments =
@@ -2779,9 +2801,8 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      // Case instructions are prepared at delivery time, including native follow-ups.
+      const deliverySession = makeDeliverySession(session, startWithHandoffs);
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

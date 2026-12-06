@@ -156,11 +156,13 @@ import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
 import { useOpenIssueLink } from "../lib/openIssueLink";
+import { fogbugzEnvironment } from "../state/fogbugz";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
 import { useEnvironmentQuery } from "../state/query";
 import { readThreadShell, useProjects } from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { shellEnvironment } from "../state/shell";
+import { useOpenEditorWithFeedback } from "../useOpenEditorWithFeedback";
 import { assetEnvironment } from "../state/assets";
 import {
   readEnvironmentScope,
@@ -182,7 +184,9 @@ import {
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { resolvePullRequestPreviewTarget } from "@t3tools/client-runtime/change-request-links";
 import {
+  mayContainFogBugzCaseLink,
   mayContainStandaloneIssueLink,
+  parseFogBugzCaseUrl,
   resolveIssueLinkTarget,
 } from "@t3tools/client-runtime/issue-links";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -206,6 +210,7 @@ import {
 import { resolveLinkTarget } from "../browser/browserLinkTarget";
 import { PullRequestLinkPreview } from "./pullRequest/PullRequestLinkPreview";
 import { IssueLinkPreview, IssueLinkPreviewFallback } from "./issue/IssueLinkPreview";
+import { FogBugzLinkPreview } from "./fogbugz/FogBugzLinkPreview";
 import { MarkdownCodeBlock, SuspenseShikiCodeBlock } from "./chat/MarkdownCodeBlock";
 import { createMarkdownRenderer } from "./chat/markdownRenderer";
 import type { MarkdownExtensions, WordsHastOptions } from "../markdown/wordsHast";
@@ -422,10 +427,9 @@ const GITHUB_ALERT_PRESENTATIONS: Record<
 
 function normalizeMarkdownLinkHrefKey(href: string): string {
   const normalizedHref = normalizeMarkdownLinkDestination(href);
-  const rewrittenHref = rewriteMarkdownFileUriHref(normalizedHref) ?? normalizedHref;
-  return WINDOWS_DRIVE_PATH_REGEX.test(rewrittenHref)
-    ? rewrittenHref.replaceAll("\\", "/")
-    : rewrittenHref;
+  return WINDOWS_DRIVE_PATH_REGEX.test(normalizedHref)
+    ? normalizedHref.replaceAll("\\", "/")
+    : normalizedHref;
 }
 
 /** A component per element, with the hast node it renders, as react-markdown typed them. */
@@ -459,7 +463,8 @@ function markdownUrlTransform(href: string) {
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
   if (parseMarkdownSandboxFileLink(href)) return href;
-  return rewriteMarkdownFileUriHref(href) ?? safeUrl(href);
+  // Keep the scheme until file-link resolution can distinguish URI escapes from literal host paths.
+  return rewriteMarkdownFileUriHref(href) !== null ? href : safeUrl(href);
 }
 
 const NO_MARKDOWN_EDITORS: ReadonlyArray<EditorId> = [];
@@ -773,12 +778,16 @@ function useChatMarkdownState(
         ? issueTrackerEnvironment.connections({ environmentId, input: {} })
         : null,
     ).data ?? undefined;
+  const fogbugzConnection =
+    useEnvironmentQuery(
+      environmentId !== null && mayContainFogBugzCaseLink(text)
+        ? fogbugzEnvironment.status({ environmentId, input: {} })
+        : null,
+    ).data?.connection ?? null;
   const [preferredEditor] = usePreferredEditor(availableEditors);
   const preferredEditorMenuLabel = openInEditorMenuLabel(preferredEditor, messages);
   const openInPreferredEditor = useOpenInPreferredEditor(environmentId, availableEditors, cwd);
-  const openInEditor = useAtomCommand(shellEnvironment.openInEditor, {
-    reportFailure: false,
-  });
+  const openInEditor = useOpenEditorWithFeedback("caller");
   const revealFileInFileManager = (filePath: string) => {
     if (environmentId === null) {
       return Promise.resolve(
@@ -1167,6 +1176,7 @@ function useChatMarkdownState(
     projects,
     issueProjects,
     issueTrackers,
+    fogbugzConnection,
     linkedThreadPullRequestFor,
     resolveThreadPullRequest,
     resolvedTheme,
@@ -1386,6 +1396,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       projects,
       issueProjects,
       issueTrackers,
+      fogbugzConnection,
       linkedThreadPullRequestFor,
       resolveThreadPullRequest,
       pullRequestsEnabled,
@@ -1471,6 +1482,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
         issueTarget === null || environmentId === null
           ? null
           : { environmentId, input: issueTarget.ref };
+      const fogbugzCaseLink =
+        environmentId !== null && href && fogbugzConnection?.authenticated
+          ? parseFogBugzCaseUrl(href, fogbugzConnection.baseUrl)
+          : null;
+      const fogbugzPreviewTarget =
+        fogbugzCaseLink === null || environmentId === null || !fogbugzConnection
+          ? null
+          : { environmentId, caseId: fogbugzCaseLink.caseId, connection: fogbugzConnection };
       const isSameDocumentLink = href?.startsWith("#") ?? false;
       const onClick = props.onClick;
       const canOpenInPreview =
@@ -1516,7 +1535,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
             if (
               !href ||
               openChangeRequestLink(event, href, undefined, environmentId ?? undefined) ||
-              openIssueLink(event, href, environmentId ?? undefined, issueTrackers)
+              openIssueLink(
+                event,
+                href,
+                environmentId ?? undefined,
+                issueTrackers,
+                fogbugzConnection,
+              )
             ) {
               return;
             }
@@ -1684,6 +1709,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
       }
       if (issuePreviewTarget !== null) {
         return <IssueLinkPreview link={link} originalUrl={href} target={issuePreviewTarget} />;
+      }
+      if (fogbugzPreviewTarget !== null) {
+        return <FogBugzLinkPreview link={link} originalUrl={href} target={fogbugzPreviewTarget} />;
       }
       return <SharedTooltipTrigger render={link} label={href} />;
     }

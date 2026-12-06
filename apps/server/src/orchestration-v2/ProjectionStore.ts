@@ -1,6 +1,7 @@
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import { applyOrchestrationV2ThreadVisit, pendingGuestMessageCount } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
@@ -15,6 +16,9 @@ import type {
   OrchestrationV2ThreadHistoryPage,
 } from "@t3tools/contracts";
 import {
+  GEMINI_CAPACITY_MESSAGE_PARTS,
+  MODEL_CAPACITY_ERROR_MESSAGE,
+  isModelCapacityError,
   latestRootProviderFailure,
   latestUnheldRun,
   runRanAfter,
@@ -211,6 +215,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "id"
   | "status"
   | "lastErrorClass"
+  | "lastError"
   | "latestRunId"
   | "usageLimitResetAt"
   | "archivedAt"
@@ -723,6 +728,7 @@ export interface ProjectionStoreV2Shape {
     readonly now: DateTime.Utc;
     readonly autoResume: boolean;
     readonly snooze: boolean;
+    readonly modelCapacityRetryDelayMinutes?: number;
   }) => Effect.Effect<ReadonlyArray<ProjectionLimitRecoveryCandidate>, ProjectionStoreV2Error>;
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
@@ -2104,8 +2110,10 @@ export function threadShellFromProjection(
     settledOverride: projection.thread.settledOverride,
     settledAt: projection.thread.settledAt,
     unsettledAt: projection.thread.unsettledAt ?? null,
+    unsettledReason: projection.thread.unsettledReason,
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
+    lastSnoozeWakeAt: projection.thread.lastSnoozeWakeAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
@@ -2413,8 +2421,10 @@ function shellFromState(input: {
     settledOverride: input.state.thread.settledOverride,
     settledAt: input.state.thread.settledAt,
     unsettledAt: input.state.thread.unsettledAt ?? null,
+    unsettledReason: input.state.thread.unsettledReason,
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
+    lastSnoozeWakeAt: input.state.thread.lastSnoozeWakeAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
@@ -5321,6 +5331,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
     );
 
+    const capacityFailureFilter = (payload: Statement.Fragment) => {
+      const message = sql`trim(json_extract(${payload}, '$.failure.message'))`;
+      return sql.or([
+        sql`${message} = ${MODEL_CAPACITY_ERROR_MESSAGE}`,
+        ...GEMINI_CAPACITY_MESSAGE_PARTS.map(
+          ([prefix, suffix]) => sql`${message} GLOB ${`${prefix}?*${suffix}`}`,
+        ),
+      ]);
+    };
+
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
         const rows = yield* sql<{
@@ -5328,9 +5348,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly run_id: string;
           readonly completed_at: string | null;
           readonly failure_payload_json: string;
+          readonly run_payload_json: string;
           readonly last_error: string | null;
         }>`
           SELECT t.payload_json, r.run_id, r.completed_at,
+            r.payload_json AS run_payload_json,
             item.payload_json AS failure_payload_json,
             (
               SELECT json_extract(session.payload_json, '$.lastError')
@@ -5368,19 +5390,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE t.deleted_at IS NULL
             -- The sweep runs every scheduler tick. Without this list the latest-run
             -- lookup above sorts every run of every thread, tens of milliseconds
-            -- for one long thread; only threads with a usage-limit failure qualify.
+            -- for one long thread; only quota or enabled capacity retries qualify.
             AND t.thread_id IN (
               SELECT failure.thread_id FROM orchestration_v2_projection_turn_items failure
-              -- Spelled as in 099_BackgroundRecoveryIndexes so the partial index serves it.
+              -- Spelled as in 103_BackgroundRecoveryIndexes so the partial index serves it.
               WHERE failure.type = 'error' AND failure.status = 'failed'
                 AND CASE WHEN json_valid(failure.payload_json) THEN
                   json_extract(failure.payload_json, '$.failure.class') = 'usage_limit'
+                  ELSE 0 END
+              UNION ALL
+              SELECT failure.thread_id FROM orchestration_v2_projection_turn_items failure
+              WHERE ${booleanInt((options.modelCapacityRetryDelayMinutes ?? 0) > 0)}
+                AND failure.type = 'error' AND failure.status = 'failed'
+                AND CASE WHEN json_valid(failure.payload_json) THEN
+                  ${capacityFailureFilter(sql`failure.payload_json`)}
                   ELSE 0 END
             )
             AND t.archived_at IS NULL
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND json_valid(item.payload_json)
-            AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
+            AND ((json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
             AND json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL
             AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
             AND (
@@ -5416,6 +5445,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 )
               )
             )
+            ) OR (
+              ${booleanInt((options.modelCapacityRetryDelayMinutes ?? 0) > 0)}
+              AND ${capacityFailureFilter(sql`item.payload_json`)}
+            ))
             AND NOT EXISTS (
               SELECT 1 FROM orchestration_v2_projection_runtime_requests request
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
@@ -5430,11 +5463,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             item.type === "error" ? item.failure : null,
             row.last_error,
           );
-          if (summary.lastErrorClass !== "usage_limit") continue;
+          if (summary.lastErrorClass !== "usage_limit" && !isModelCapacityError(summary.lastError))
+            continue;
+          if (
+            isModelCapacityError(summary.lastError) &&
+            !modelSelectionsEqual(
+              thread.modelSelection,
+              (yield* decodeRunPayload(row.run_payload_json)).modelSelection,
+            )
+          )
+            continue;
           candidates.push({
             id: thread.id,
             status: "failed",
             lastErrorClass: summary.lastErrorClass,
+            lastError: summary.lastError,
             usageLimitResetAt: summary.usageLimitResetAt,
             latestRunId: RunId.make(row.run_id),
             latestRunCompletedAt:

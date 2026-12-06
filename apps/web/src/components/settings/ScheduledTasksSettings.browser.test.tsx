@@ -5,13 +5,13 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   ProviderDriverKind,
-  type ServerProvider,
-  type UnifiedSettings,
+  ProviderInstanceId,
   ScheduledTaskId,
   ThreadId,
   type ScheduledTask,
+  type ServerProvider,
+  type UnifiedSettings,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -61,10 +61,10 @@ const threadFamilyRead = {
 
 const state = vi.hoisted(() => ({
   connected: true,
+  secondary: false,
   tasksLoaded: true,
   remove: vi.fn(),
   tasks: [] as ScheduledTask[],
-  secondary: false,
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
   settings: null as unknown as UnifiedSettings,
   upsert: vi.fn(),
@@ -169,6 +169,18 @@ vi.mock(import("../../state/threads"), async (original) => {
     threadFamilies: { ...actual.threadFamilies, familyAtom: (() => threadFamilyRead) as never },
   };
 });
+vi.mock(import("../../state/queries"), async (original) => ({
+  ...(await original()),
+  usePaginatedBranches: (() => ({
+    data: { refs: [], isRepo: true, hasPrimaryRemote: false, nextCursor: null, totalCount: 0 },
+    refs: [],
+    error: null,
+    isPending: false,
+    isFetchingNextPage: false,
+    refresh: vi.fn(),
+    loadNext: vi.fn(),
+  })) as never,
+}));
 // Mirrors the real query: a null request (disconnected environment) has no data.
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
@@ -187,6 +199,10 @@ vi.mock(import("../../state/environments"), async (original) => ({
   useEnvironment: ((id: EnvironmentId) =>
     id === secondaryId ? secondaryEnvironment() : environment()) as never,
 }));
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  readEnvironmentScope: (() => true) as never,
+}));
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useProjects: (() => [{ id: projectId, environmentId, title: "Project" }]) as never,
@@ -194,13 +210,17 @@ vi.mock(import("../../state/entities"), async (original) => ({
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
   ...(await original()),
   useEnvironmentSettings: (() => state.settings) as never,
+  useEnvironmentModelPreferences: (() => ({ favorites: [] })) as never,
 }));
 
-function setupEffortTask() {
+function setupModelOptionsTask() {
   setup();
   const selection = {
     ...task.modelSelection,
-    options: [{ id: "reasoningEffort", value: "high" }],
+    options: [
+      { id: "reasoningEffort", value: "high" },
+      { id: "serviceTier", value: "ultrafast" },
+    ],
   };
   state.tasks = [{ ...task, threadId: null, modelSelection: selection }];
   state.settings = { ...DEFAULT_UNIFIED_SETTINGS, defaultModelSelection: selection };
@@ -213,7 +233,7 @@ function setupEffortTask() {
       version: null,
       status: "ready",
       auth: { status: "authenticated" },
-      checkedAt: "2026-11-03T00:00:00.000Z",
+      checkedAt: "2026-11-16T00:00:00.000Z",
       models: [
         {
           slug: selection.model,
@@ -231,11 +251,32 @@ function setupEffortTask() {
                 ],
                 currentValue: "low",
               },
+              {
+                id: "serviceTier",
+                label: "Speed",
+                type: "select",
+                options: [
+                  { id: "default", label: "Standard", isDefault: true },
+                  { id: "priority", label: "Fast" },
+                  { id: "ultrafast", label: "Ultrafast" },
+                ],
+                currentValue: "default",
+              },
             ],
           }),
         },
         { slug: "plain", name: "Plain model", isCustom: false, capabilities: null },
         { slug: "gpt-5.5", name: "Bound model", isCustom: false, capabilities: null },
+        {
+          slug: "toggle",
+          name: "Fast toggle model",
+          isCustom: false,
+          capabilities: createModelCapabilities({
+            optionDescriptors: [
+              { id: "fastMode", label: "Fast", type: "boolean", currentValue: true },
+            ],
+          }),
+        },
       ],
       skills: [],
       slashCommands: [],
@@ -245,7 +286,7 @@ function setupEffortTask() {
 }
 
 async function fillTitleAndPrompt() {
-  await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "Effort task");
+  await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "Model options task");
   await userEvent.fill(page.getByRole("textbox", { name: "Prompt", exact: true }), "Review issues");
 }
 
@@ -278,10 +319,10 @@ describe("ScheduledTasksSettings", () => {
     );
   });
 
-  it.each([false])(
-    "keeps model options when the same model is reselected (existing task: %s)",
+  it.each([false, true])(
+    "keeps reasoning and speed when reselecting the same account and model (existing task: %s)",
     async (editing) => {
-      const selection = setupEffortTask();
+      const selection = setupModelOptionsTask();
       await using screen = await render(
         <ScheduledTasksSettings {...(editing ? { taskId: task.id } : {})} />,
       );
@@ -293,7 +334,7 @@ describe("ScheduledTasksSettings", () => {
       await fillTitleAndPrompt();
       await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
       await page.getByRole("option", { name: /GPT-5.4/ }).click();
-      await expect.element(page.getByRole("button", { name: "High", exact: true })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: /^High(?: |$)/ })).toBeVisible();
       await page.getByRole("button", { name: editing ? "Save task" : "Create task" }).click();
       await vi.waitFor(() =>
         expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
@@ -304,13 +345,17 @@ describe("ScheduledTasksSettings", () => {
     },
   );
 
-  it("saves a changed effort and drops options when switching models", async () => {
-    const selection = setupEffortTask();
+  it.each([
+    ["Standard", "default"],
+    ["Fast", "priority"],
+    ["Ultrafast", "ultrafast"],
+  ])("saves and reopens changed reasoning with %s speed", async (label, tier) => {
+    const selection = setupModelOptionsTask();
     await using screen = await render(<ScheduledTasksSettings taskId={task.id} />);
-    await fillTitleAndPrompt();
-    await page.getByRole("button", { name: "High", exact: true }).click();
+    await page.getByRole("button", { name: /^High(?: |$)/ }).click();
     await page.getByRole("menuitemradio", { name: /^Low/ }).click();
-    await expect.element(page.getByRole("button", { name: "Low", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /^Low(?: |$)/ }).click();
+    await page.getByRole("menuitemradio", { name: new RegExp(`^${label}`) }).click();
     await page.getByRole("button", { name: "Save task" }).click();
     await vi.waitFor(() =>
       expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
@@ -318,17 +363,30 @@ describe("ScheduledTasksSettings", () => {
         input: expect.objectContaining({
           modelSelection: {
             ...selection,
-            options: expect.arrayContaining([{ id: "reasoningEffort", value: "low" }]),
+            options: [
+              { id: "reasoningEffort", value: "low" },
+              { id: "serviceTier", value: tier },
+            ],
           },
         }),
       }),
     );
-
+    const savedSelection = state.upsert.mock.lastCall![1].input.modelSelection;
+    state.tasks = state.tasks.map((entry) => ({ ...entry, modelSelection: savedSelection }));
     await screen.rerender(<ScheduledTasksSettings />);
     await screen.rerender(<ScheduledTasksSettings taskId={task.id} />);
+    await page.getByRole("button", { name: /^Low(?: |$)/ }).click();
+    await expect
+      .element(page.getByRole("menuitemradio", { name: new RegExp(`^${label}`) }))
+      .toHaveAttribute("aria-checked", "true");
+  });
+
+  it("clears incompatible options when switching models", async () => {
+    const selection = setupModelOptionsTask();
+    await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
     await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
     await page.getByRole("option", { name: /Plain model/ }).click();
-    expect(page.getByRole("button", { name: "High", exact: true }).query()).toBeNull();
+    expect(page.getByRole("button", { name: /^High(?: |$)/ }).query()).toBeNull();
     await page.getByRole("button", { name: "Save task" }).click();
     await vi.waitFor(() =>
       expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
@@ -339,6 +397,27 @@ describe("ScheduledTasksSettings", () => {
       }),
     );
   });
+
+  it("saves the displayed Standard when a provider defaults its Fast toggle to on", async () => {
+    const selection = setupModelOptionsTask();
+    await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+    await page.getByRole("option", { name: /Fast toggle model/ }).click();
+    await page.getByRole("button", { name: "Save task" }).click();
+    await vi.waitFor(() =>
+      expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
+        environmentId,
+        input: expect.objectContaining({
+          modelSelection: {
+            instanceId: selection.instanceId,
+            model: "toggle",
+            options: [{ id: "fastMode", value: false }],
+          },
+        }),
+      }),
+    );
+  });
+
   it("creates on a permitted secondary and reacts to permission changes", async () => {
     setup();
     state.secondary = true;
@@ -358,5 +437,112 @@ describe("ScheduledTasksSettings", () => {
     await expect.element(create).toBeEnabled();
     await create.click();
     await expect.element(page.getByLabelText("Runs on")).toHaveTextContent("Secondary");
+  });
+
+  it("waits for every machine before saying there are no tasks", async () => {
+    setup();
+    state.secondary = true;
+    const registry = AtomRegistry.make();
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    registry.set(taskList(secondaryId), AsyncResult.success({ tasks: [], timeZone: "UTC" }));
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <ScheduledTasksSettings />
+      </RegistryContext.Provider>,
+    );
+    await expect
+      .element(screen.getByRole("status", { name: "Loading scheduled tasks…" }))
+      .toBeVisible();
+    await expect.element(screen.getByText("No scheduled tasks")).not.toBeInTheDocument();
+
+    await act(() =>
+      registry.set(
+        taskList(environmentId),
+        AsyncResult.success({ tasks: [task], timeZone: "UTC" }),
+      ),
+    );
+    await expect.element(screen.getByText("Review issues")).toBeVisible();
+    await expect.element(screen.getByText("No scheduled tasks")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("status", { name: "Loading scheduled tasks…" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("keeps the permitted representative as the creation target", async () => {
+    setup();
+    state.secondary = true;
+    await using screen = await render(<ScheduledTasksSettings />);
+    await screen.getByRole("button", { name: "New task" }).click();
+    await expect.element(page.getByLabelText("Runs on")).toHaveTextContent("Laptop");
+  });
+
+  it("disables creation without a connected target", async () => {
+    setup();
+    state.connected = false;
+    await using screen = await render(<ScheduledTasksSettings />);
+    await expect.element(screen.getByRole("button", { name: "New task" })).toBeDisabled();
+  });
+
+  it("keeps a linked task's unsaved edits across a disconnect and reconnect", async () => {
+    setup();
+    await using screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await expect.element(page.getByRole("dialog").getByText("Fix login bug")).toBeVisible();
+    const name = page.getByRole("dialog").getByRole("textbox", { name: "Name" });
+    await expect.element(name).toHaveValue("Review issues");
+    await userEvent.fill(name, "Review stale issues");
+
+    state.connected = false;
+    await screen.rerender(<ScheduledTasksSettings taskId={task.id} />);
+
+    await expect.element(name).toHaveValue("Review stale issues");
+
+    state.connected = true;
+    await screen.rerender(<ScheduledTasksSettings taskId={task.id} />);
+    await expect.element(name).toHaveValue("Review stale issues");
+  });
+
+  it("offers no model choice for a task bound to a thread, whose runs use the thread's model", async () => {
+    setupModelOptionsTask();
+    state.tasks = [{ ...state.tasks[0]!, threadId: task.threadId }];
+    await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await expect.element(page.getByRole("dialog").getByText("Fix login bug")).toBeVisible();
+    const enabledPicker = document.querySelector(
+      '[role="dialog"] [data-chat-provider-model-picker]:not(:disabled)',
+    );
+    expect(enabledPicker).toBeNull();
+    expect(page.getByRole("button", { name: "High", exact: true }).query()).toBeNull();
+    await expect
+      .element(page.getByRole("dialog").getByRole("button", { name: "Bound model", exact: true }))
+      .toBeDisabled();
+  });
+
+  it("keeps an editor the user opened when the linked task loads later", async () => {
+    setup();
+    state.tasksLoaded = false;
+    await using screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await userEvent.click(page.getByRole("button", { name: "New task" }));
+    const dialog = page.getByRole("dialog");
+    const name = dialog.getByRole("textbox", { name: "Name" });
+    await userEvent.fill(name, "My draft");
+
+    state.tasksLoaded = true;
+    await screen.rerender(<ScheduledTasksSettings taskId={task.id} />);
+
+    await expect.element(dialog.getByRole("heading", { name: "New task" })).toBeInTheDocument();
+    await expect.element(name).toHaveValue("My draft");
+  });
+
+  it("keeps a new task's draft when the user clicks outside the editor", async () => {
+    setup();
+    await using _screen = await render(<ScheduledTasksSettings />);
+    await userEvent.click(page.getByRole("button", { name: "New task" }));
+    const dialog = page.getByRole("dialog");
+    const name = dialog.getByRole("textbox", { name: "Name" });
+    await userEvent.fill(name, "My draft");
+
+    await userEvent.click(document.body, { position: { x: 1, y: 1 } });
+
+    await expect.element(dialog).toHaveAttribute("data-open");
+    await expect.element(name).toHaveValue("My draft");
   });
 });

@@ -1,3 +1,4 @@
+import { editorFailure } from "~/editorFailure";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
 import { msg, T, useGT, useMessages, Var, select } from "gt-react";
@@ -1449,8 +1450,8 @@ function CheckoutGitActionsControl({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Unable to open file`,
-          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+          title: gt("Unable to open file"),
+          description: editorFailure(error),
           ...(threadToastData !== undefined ? { data: threadToastData } : {}),
         }),
       );

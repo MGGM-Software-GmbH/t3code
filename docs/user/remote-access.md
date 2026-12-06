@@ -67,6 +67,16 @@ The first server browser tab downloads ~120 MB headless Chromium (shared with [H
 sudo t3 browser setup
 ```
 
+Pages that load without text can mean the host has no fonts. Browser setup is safe to run again and reloads an existing
+AppArmor profile without replacing administrator changes. Without `sudo`, it
+reports what it would change and exits unsuccessfully when setup is required.
+
+The Linux shell installer runs browser setup before reporting a successful
+installation. If root is needed, it uses non-interactive sudo. If that is not
+available, run the printed setup command with root privileges and rerun the
+installer. Installing an extracted archive manually still needs the setup
+command above on affected hosts.
+
 This installs an AppArmor profile for Chrome's sandbox plus missing libraries and fonts. Never run the T3 server as root (Chrome's sandbox rejects root); if sandboxing is impossible on your host, set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the server environment and restart.
 
 ## Link another environment

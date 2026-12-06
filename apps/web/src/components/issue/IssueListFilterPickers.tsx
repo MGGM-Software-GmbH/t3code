@@ -251,7 +251,7 @@ function LabelChoices(props: {
 }) {
   const gt = useGT();
   const [query, setQuery] = useState("");
-  const known = useIssueFilterCandidates(props.scopes);
+  const known = useIssueFilterCandidates(props.scopes, "labels");
   const visible = issueFilterLabelChoices(known.labels, props.value, query);
   return (
     <>
@@ -312,7 +312,7 @@ function AssigneeChoices(props: {
 }) {
   const gt = useGT();
   const [query, setQuery] = useState("");
-  const known = useIssueFilterCandidates(props.scopes);
+  const known = useIssueFilterCandidates(props.scopes, "assignees");
   const visible = issueFilterAssigneeChoices(known.assignees, props.value, query);
   return (
     <>

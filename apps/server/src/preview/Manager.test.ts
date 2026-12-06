@@ -59,6 +59,40 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 
+  it.effect("keeps the tab's profile across status reports", () =>
+    Effect.gen(function* () {
+      const threadId = freshThreadId();
+      const manager = yield* PreviewManager.PreviewManager;
+
+      const opened = yield* manager.open({ threadId, profileId: "work", colorScheme: "dark" });
+      expect(opened.profileId).toBe("work");
+      expect(opened.colorScheme).toBe("dark");
+
+      yield* manager.reportStatus({
+        threadId,
+        tabId: opened.tabId,
+        navStatus: { _tag: "Success", url: "http://localhost:5173/", title: "Dev" },
+        canGoBack: true,
+        canGoForward: false,
+      });
+      const listed = yield* manager.list({ threadId });
+      expect(listed.sessions.find((s) => s.tabId === opened.tabId)?.profileId).toBe("work");
+      expect(listed.sessions.find((s) => s.tabId === opened.tabId)?.colorScheme).toBe("dark");
+    }),
+  );
+
+  it.effect("opens a server tab with the requested zoom and appearance", () =>
+    Effect.gen(function* () {
+      const threadId = freshThreadId();
+      const manager = yield* PreviewManager.PreviewManager;
+      const rendering = { zoomFactor: 0.8, colorScheme: "dark" } as const;
+
+      const opened = yield* manager.open({ threadId, runtime: "server", ...rendering });
+
+      expect(opened).toMatchObject(rendering);
+    }),
+  );
+
   it.effect("reissues presentation requests without replaying them on navigation", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();

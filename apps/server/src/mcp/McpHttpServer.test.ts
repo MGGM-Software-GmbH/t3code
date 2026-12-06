@@ -1,3 +1,4 @@
+import { FogBugzService } from "../fogbugz/FogBugzService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -8,6 +9,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeviceId,
   EnvironmentId,
+  OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   PreviewTabId,
@@ -55,6 +57,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import * as PdSecrets from "../environment/PdSecrets.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
@@ -106,9 +109,28 @@ const client = McpSchema.McpServerClient.of({
 const layerTest = McpHttpServer.layerPreviewToolkit.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
+  Layer.provideMerge(Layer.mock(FogBugzService)({ thread: () => Effect.succeed(null) })),
   Layer.provideMerge(PreviewAutomationBroker.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-http-server-test-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+const layerPullRequestsTest = McpHttpServer.layerPullRequestsToolkit.pipe(
+  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+  Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
+  Layer.provideMerge(Layer.mock(FogBugzService)({ thread: () => Effect.succeed(null) })),
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.mock(ProjectService.ProjectService)({}),
+      Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+      Layer.mock(PullRequestService.PullRequestService)({}),
+      Layer.mock(GitManager.GitManager)({}),
+      Layer.mock(Orchestrator.OrchestratorV2)({}),
+      Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+      ServerSettings.layerTest(),
+      NodeServices.layer,
+      NodeCrypto.layer,
+    ),
+  ),
 );
 
 const snapshotResult = {
@@ -219,6 +241,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     Layer.provide(
       Layer.mergeAll(
         McpToolAccessTestkit.liveThreadsLayer,
+        Layer.mock(FogBugzService)({ thread: () => Effect.succeed(null) }),
         Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({}),
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(PreviewManager.PreviewManager)({}),
@@ -1336,6 +1359,13 @@ it.effect("hides tools for links and refuses another environment while the beta 
           failure: OrchestratorMcpFailure,
           failureMode: "return",
         }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff),
+        Tool.make("browser_sign_in", {
+          description: "Checks browser sign-in discovery.",
+          dependencies: [McpInvocationContext.McpInvocationContext],
+          success: Schema.Struct({ links: Schema.Number }),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+        }).annotate(McpSchema.EnabledWhen, McpInvocationContext.browserCredentialsEnabled),
         Tool.make("where", {
           description: "Says where it ran.",
           parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
@@ -1346,16 +1376,27 @@ it.effect("hides tools for links and refuses another environment while the beta 
       );
       const settingsContext = yield* Layer.build(ServerSettings.layerTest());
       const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);
+      let installed = true;
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.toolkitRegistration(
           LinksToolkit,
           McpToolAccess.toLayer(LinksToolkit, {
             links: McpToolAccess.reads(() => Effect.succeed({ links: 0 })),
+            browser_sign_in: McpToolAccess.readsAsCaller(() => Effect.succeed({ links: 0 })),
             where: McpToolAccess.reads(() => Effect.succeed({ ranIn: "here" })),
           }),
         ),
       ).pipe(
         Layer.provide(Layer.succeedContext(settingsContext)),
+        Layer.provide(
+          Layer.mock(PdSecrets.PdSecrets)({
+            browserSignInAvailable: () =>
+              settings.getSettings.pipe(
+                Effect.map((current) => installed && current.pdSecretsBrowserSignInEnabled),
+                Effect.orElseSucceed(() => false),
+              ),
+          }),
+        ),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(
           Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -1423,6 +1464,17 @@ it.effect("hides tools for links and refuses another environment while the beta 
         content: [{ text: expect.stringContaining("Linked environments is off on this machine") }],
       });
       expect((yield* ranIn(environmentId)).structuredContent).toEqual({ ranIn: "here" });
+
+      for (const [available, enabled] of [
+        [true, false],
+        [true, true],
+        [false, true],
+        [true, false],
+      ] as const) {
+        installed = available;
+        yield* settings.updateSettings({ pdSecretsBrowserSignInEnabled: enabled });
+        expect((yield* listed()).includes("browser_sign_in")).toBe(available && enabled);
+      }
 
       yield* settings.updateSettings({ linkedEnvironmentsEnabled: true });
       expect(yield* listed()).toEqual(["links", "where"]);
@@ -1925,7 +1977,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         ["proxyToken", scopeFor("proxyToken")],
         ["otherToken", scopeFor("otherToken")],
       ]);
-      const tool = (name: string, description: string) =>
+      const tool = <Name extends string>(name: Name, description: string) =>
         Tool.make(name, {
           description,
           parameters: Schema.Struct({ url: Schema.optional(Schema.String) }),
@@ -1956,7 +2008,12 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         failureMode: "return",
       });
       const OptionalToolkit = Toolkit.make(
-        tool("delegate_task", "Delegates a task."),
+        Tool.make("delegate_task", {
+          parameters: OrchestratorMcpDelegateTaskInput,
+          success: Schema.Struct({ ok: Schema.Boolean }),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+        }),
         tool("preview_open", "Opens a browser preview."),
         tool("schedule_task", "Schedules a task."),
         oversizedTool,
@@ -1964,6 +2021,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         disabledTool,
       );
       const reads = McpToolAccess.reads(() => Effect.succeed({ ok: true }));
+      const delegations: Array<OrchestratorMcpDelegateTaskInput> = [];
       const pngBytes = new Uint8Array([
         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
       ]);
@@ -1972,7 +2030,12 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           McpHttpServer.toolkitRegistration(
             OptionalToolkit,
             McpToolAccess.toLayer(OptionalToolkit, {
-              delegate_task: reads,
+              delegate_task: McpToolAccess.reads((input: OrchestratorMcpDelegateTaskInput) =>
+                Effect.sync(() => {
+                  delegations.push(input);
+                  return { ok: true };
+                }),
+              ),
               preview_open: reads,
               schedule_task: reads,
               oversized_budget_tool: reads,
@@ -2099,8 +2162,31 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const deferring = yield* session("deferringToken", "deferred");
       const proxying = yield* session("proxyToken", "deferred-proxy");
       const other = yield* session("otherToken");
+      expect((yield* other.call("tool_call", { name: "delegate_task" })).error).toBeDefined();
+      expect((yield* deferring.call("tool_call", { name: "delegate_task" })).error).toBeDefined();
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
       expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
+      const review = {
+        task: "Review the proposed change.",
+        role: "review",
+        target: {
+          providerInstanceId: "codex",
+          model: "gpt-6.2-astra",
+          options: { reasoningEffort: "xhigh" },
+        },
+      };
+      expect((yield* proxying.call("delegate_task", review)).result?.structuredContent).toEqual({
+        ok: true,
+      });
+      expect(delegations).toEqual([
+        {
+          ...review,
+          target: {
+            ...review.target,
+            options: [{ id: "reasoningEffort", value: "xhigh" }],
+          },
+        },
+      ]);
       expect(yield* other.listed).toEqual([
         "delegate_task",
         "device_close",
@@ -2180,7 +2266,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       ).toEqual({ ok: true });
       // Core tools such as delegate_task also work through tool_call if the agent evicts them.
       expect(
-        (yield* proxying.call("tool_call", { name: "delegate_task", arguments: {} })).result
+        (yield* proxying.call("tool_call", { name: "delegate_task", arguments: review })).result
           ?.structuredContent,
       ).toEqual({ ok: true });
       const imageCall = yield* proxying.call("tool_call", {

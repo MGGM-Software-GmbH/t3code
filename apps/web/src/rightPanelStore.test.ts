@@ -18,6 +18,32 @@ import {
 const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
 const refB = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-B"));
 
+it("reuses the FogBugz tab across project mappings and preserves distinct URL paths", () => {
+  const { openIssue } = useRightPanelStore.getState();
+  const target = {
+    projectId: "first",
+    environmentId: "env-1",
+    tracker: "fogbugz",
+    host: "fogbugz:https://example.test/Support/",
+    scope: "12",
+    key: "42",
+    url: "https://example.test/Support/default.asp?42",
+  };
+  openIssue(refA, target);
+  openIssue(refA, { ...target, projectId: "second" });
+  openIssue(refA, {
+    ...target,
+    host: "fogbugz:https://example.test/support/",
+    url: "https://example.test/support/default.asp?42",
+  });
+  const tabs = selectThreadRightPanelState(
+    useRightPanelStore.getState().byThreadKey,
+    refA,
+  ).surfaces;
+  expect(tabs).toHaveLength(2);
+  expect(tabs[0]).toMatchObject({ projectId: "second", host: target.host });
+});
+
 beforeEach(() => {
   useClosedViewStore.setState({ entries: [] });
   useRightPanelStore.setState({
@@ -40,6 +66,41 @@ async function reloadRightPanelStore() {
 }
 
 describe("rightPanelStore", () => {
+  it.each(["fogbugz-cases", "fogbugz-case-git"] as const)(
+    "persists, closes, and reopens one %s surface per scoped thread",
+    async (kind) => {
+      const store = useRightPanelStore.getState();
+      const remoteRef = scopeThreadRef("env-2" as EnvironmentId, refA.threadId);
+      store.open(refA, kind);
+      store.open(refA, kind);
+      store.open(remoteRef, "files");
+      await reloadRightPanelStore();
+      expect(
+        selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces,
+      ).toEqual([{ id: kind, kind }]);
+      expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, remoteRef)).toBe(
+        "files",
+      );
+      useRightPanelStore.getState().closeSurface(refA, kind);
+      expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBeNull();
+      const closed = useClosedViewStore.getState().entries[0]!;
+      const { storage, name } = useClosedViewStore.persist.getOptions();
+      const persisted = await storage!.getItem(name!);
+      useClosedViewStore.setState({ entries: [] });
+      await storage!.setItem(name!, persisted!);
+      await useClosedViewStore.persist.rehydrate();
+      expect(useClosedViewStore.getState().entries[0]).toEqual(closed);
+      expect(
+        await reopenClosedView(closed, {
+          openPreview: async () => {
+            throw new Error("Unexpected browser launch");
+          },
+          workspaceAvailable: true,
+        }),
+      ).toBe(true);
+      expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe(kind);
+    },
+  );
   it("opens a hosted side chat's panel actions in its parent's panel until unhosted", () => {
     const store = useRightPanelStore.getState();
     const unhost = hostRightPanel(refB, refA);

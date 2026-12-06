@@ -295,6 +295,17 @@ export function encodeMarkdownLinkBoundaryWhitespace(url: string, strayPercent: 
     .join("%");
 }
 
+function decodeMarkdownPath(value: string, isFileUrl: boolean): string {
+  // Bare host paths can contain literal URI escapes, including encoded thread IDs.
+  try {
+    return decodeURIComponent(
+      isFileUrl ? value : value.replace(/%3a/gi, (escape) => `%25${escape.slice(1)}`),
+    );
+  } catch {
+    return value;
+  }
+}
+
 export function normalizeMarkdownLinkDestination(value: string): string {
   const trimmed = trimAscii(value);
   return trimmed.startsWith("<") && trimmed.endsWith(">") ? trimmed.slice(1, -1) : trimmed;
@@ -326,7 +337,7 @@ export function markdownDestinationHostPath(source: string): string | null {
       : stripSlashPrefixedWindowsDrive(safeDecodeURIComponent(target.path));
   }
   return stripSlashPrefixedWindowsDrive(
-    safeDecodeURIComponent(splitMarkdownLinkSearchAndHash(source).path),
+    decodeMarkdownPath(splitMarkdownLinkSearchAndHash(source).path, false),
   );
 }
 
@@ -494,11 +505,10 @@ export function parseMarkdownFileLink(href: string): FilePathPosition | null {
   const sandboxFile = parseMarkdownSandboxFileLink(normalized);
   if (sandboxFile) return sandboxFile;
 
-  const fileUrl = normalized.toLowerCase().startsWith("file:")
-    ? parseFileUrlHref(normalized)
-    : null;
+  const isFileUrl = normalized.toLowerCase().startsWith("file:");
+  const fileUrl = isFileUrl ? parseFileUrlHref(normalized) : null;
   const source = fileUrl ?? splitMarkdownLinkSearchAndHash(normalized);
-  const path = stripSlashPrefixedWindowsDrive(safeDecodeURIComponent(trimAscii(source.path)));
+  const path = stripSlashPrefixedWindowsDrive(decodeMarkdownPath(trimAscii(source.path), isFileUrl));
   const hash = safeDecodeURIComponent(trimAscii(source.hash));
   if (path.length === 0 || hasExternalScheme(path)) return null;
 

@@ -28,7 +28,7 @@ import {
 import { type EnvironmentId, type EnvironmentMachineKind } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
-import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import { canSnooze, type SnoozePreset, resolveThreadWakeNotification } from "@t3tools/client-runtime/state/thread-settled";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -237,7 +237,7 @@ export function threadRowStatusLabel(
 }
 
 export type ThreadRowStatusValue =
-  | { readonly kind: "woke"; readonly onDismiss: () => void }
+  | { readonly kind: "woke"; readonly onDismiss: () => void; readonly label?: string }
   | {
       readonly kind: "run";
       readonly label: StatusLabel;
@@ -259,7 +259,7 @@ export function ThreadRowStatus(props: {
       <Pressable
         className="-m-2.5 flex-row items-center gap-1 p-2.5"
         accessibilityRole="button"
-        accessibilityLabel={gt`Dismiss Woke notification`}
+        accessibilityLabel={gt("Dismiss {wert1} notification", { wert1: value.label ?? "Woke" })}
         onPress={value.onDismiss}
         onLongPress={() => undefined}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -279,7 +279,7 @@ export function ThreadRowStatus(props: {
             selected ? selectedThreadRowColors.foregroundClassName : "text-warning-foreground",
           )}
         >
-          {gt({ context: "thread came back from snooze" })`Woke`}
+          {value.label ?? gt({ context: "thread came back from snooze" })`Woke`}
         </Text>
       </Pressable>
     );
@@ -1001,7 +1001,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const rawStatus = resolveThreadListV2Status(thread);
   const status = resolveThreadListV2RowStatus(thread);
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
-  const showsWoke = status === "ready" && props.wokeAt !== null;
+  const wakeNotification = resolveThreadWakeNotification(thread, props.wokeAt);
+  const showsWoke = status === "ready" && wakeNotification !== null;
+  const wakeLabel = wakeNotification?.label ?? "Woke";
+  const wakeAt = wakeNotification?.at ?? null;
   const statusEntry = threadRowStatusLabel(status, {
     goalActive: thread.goal?.status === "active",
     unread: isUnread,
@@ -1065,12 +1068,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
   const handleAcknowledgeWoke = useCallback(() => {
-    if (props.preview || props.wokeAt === null) return;
+    if (props.preview || wakeAt === null) return;
     void visitThread({
       environmentId: thread.environmentId,
-      input: { threadId: thread.id, visitedAt: props.wokeAt },
+      input: { threadId: thread.id, visitedAt: wakeAt },
     });
-  }, [props.preview, props.wokeAt, thread.environmentId, thread.id, visitThread]);
+  }, [props.preview, wakeAt, thread.environmentId, thread.id, visitThread]);
   // VoiceOver cannot focus buttons inside the accessible row.
   const rowAccessibilityActions = useMemo(
     () => [
@@ -1081,11 +1084,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ? [{ name: "openIssues", label: issueBadgeLabel }]
         : []),
       ...(showsWoke && !pendingSync && !props.preview
-        ? [{ name: "dismissWoke", label: gt`Dismiss Woke notification` }]
+        ? [{ name: "dismissWoke", label: gt("Dismiss {wert1} notification", { wert1: wakeLabel }) }]
         : []),
       ...(hostPressure ? [{ name: "hostPressure", label: hostPressure.title }] : []),
     ],
-    [gt, hostPressure, issueBadgeLabel, pendingSync, prBadgeLabel, props.preview, showsWoke],
+    [gt, hostPressure, issueBadgeLabel, pendingSync, prBadgeLabel, props.preview, showsWoke, wakeLabel],
   );
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
@@ -1696,7 +1699,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           <ThreadRowStatus
             environmentId={thread.environmentId}
             selected={selected}
-            value={{ kind: "woke", onDismiss: handleAcknowledgeWoke }}
+            value={{ kind: "woke", onDismiss: handleAcknowledgeWoke, label: wakeLabel }}
           />
         ) : statusEntry ? (
           <ThreadRowStatus

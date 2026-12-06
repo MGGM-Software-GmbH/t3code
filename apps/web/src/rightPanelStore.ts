@@ -34,6 +34,8 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "workflow-run",
+  "fogbugz-cases",
+  "fogbugz-case-git",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -109,6 +111,8 @@ export type RightPanelSurface =
    * A thread of the panel's environment shown beside it: a side chat or a subagent. Which one is
    * the thread's own lineage, so the surface only names it.
    */
+  | { id: "fogbugz-cases"; kind: "fogbugz-cases" }
+  | { id: "fogbugz-case-git"; kind: "fogbugz-case-git" }
   | ThreadSurface
   /** A linked environment's thread, read through `viaEnvironmentId`; it has no thread here. */
   | LinkedThreadSurface
@@ -339,6 +343,10 @@ const singletonSurface = (
       return { id: "files", kind };
     case "pull-requests":
       return { id: "pull-requests", kind };
+    case "fogbugz-cases":
+      return { id: "fogbugz-cases", kind };
+    case "fogbugz-case-git":
+      return { id: "fogbugz-case-git", kind };
     case "device":
       return { id: "device", kind };
   }
@@ -409,6 +417,8 @@ function issueSurfaceId(target: Omit<IssueSurfaceTarget, "url">): IssueSurface["
   const environment =
     target.environmentId === undefined ? "" : `${encodeURIComponent(target.environmentId)}:`;
   const host = target.host === undefined ? "" : `${encodeURIComponent(target.host.toLowerCase())}:`;
+  if (target.tracker === "fogbugz" && target.host)
+    return `issue:${environment}fogbugz:${encodeURIComponent(target.host)}:${encodeURIComponent(target.key)}`;
   return `issue:${environment}${encodeURIComponent(target.projectId)}:${target.tracker}:${host}${encodeURIComponent(target.scope.toLowerCase())}:${encodeURIComponent(target.key)}`;
 }
 
@@ -419,7 +429,9 @@ function issueSurface(target: IssueSurfaceTarget): IssueSurface {
     ...(target.environmentId === undefined ? {} : { environmentId: target.environmentId }),
     projectId: target.projectId,
     tracker: target.tracker,
-    ...(typeof target.host === "string" ? { host: target.host.toLowerCase() } : {}),
+    ...(typeof target.host === "string"
+      ? { host: target.tracker === "fogbugz" ? target.host : target.host.toLowerCase() }
+      : {}),
     scope: target.scope,
     key: target.key,
     ...(typeof target.url === "string" ? { url: target.url } : {}),
@@ -1080,11 +1092,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           userAction(state, scopedThreadKey(ref), (current) => {
             const surface = issueSurface(target);
             const next = upsertSurface(current, surface);
-            return target.url
+            return target.url || target.tracker === "fogbugz"
               ? {
                   ...next,
                   surfaces: next.surfaces.map((entry) =>
-                    entry.id === surface.id ? surface : entry,
+                    entry.kind === "issue" && entry.id === surface.id
+                      ? { ...entry, ...surface }
+                      : entry,
                   ),
                 }
               : next;

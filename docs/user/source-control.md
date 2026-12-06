@@ -87,6 +87,12 @@ Open **Issues** from the sidebar utility row or **Open issues** in the command p
 
 ## Troubleshooting
 
+Cross-repository links can use a project on the same host to read a review. Azure DevOps reviews
+require a project checked out from the matching organization and repository. When **Fix** or
+**Resolve** opens a thread from thread details, the draft belongs to the current project.
+For a review from another repository, the draft includes the task and review URL, and T3 leaves
+the project's checkout in place.
+
 - **Not authenticated**: Run the host's CLI login on the server and click **Rescan** (for Bitbucket/tokens, verify Settings or server env vars).
 - **GitHub verification fails**: Upgrade `gh` to 2.81.0+ or save a token in Settings.
 - **Push fails**: Check Git SSH/HTTPS credentials separately from API auth.

@@ -1435,7 +1435,8 @@ export function resolveFffNativeDependencies(
     );
   }
 
-  // Linux builds link glibc, so a musl host cannot start them and never loads fff's musl binary.
+  // The Linux Node and Electron runtimes require glibc. A direct musl
+  // dependency is rejected by pnpm's glibc-only staging configuration.
   return Object.fromEntries(
     architectures.map((architecture) => [`@ff-labs/fff-bin-linux-${architecture}-gnu`, version]),
   );

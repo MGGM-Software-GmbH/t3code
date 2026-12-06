@@ -4052,6 +4052,7 @@ export const layerWithOptions = (
                 return [
                   Option.none<{
                     readonly entry: LiveSessionEntry;
+                    readonly heldProviderThreads: ReadonlyArray<OrchestrationV2ProviderThread>;
                     readonly idleUnloadFibers: ReadonlyArray<Fiber.Fiber<void, never>>;
                     readonly mcpCredentialId: string | undefined;
                   }>(),
@@ -4107,6 +4108,9 @@ export const layerWithOptions = (
                   entry: updatedEntry,
                   idleUnloadFibers,
                   mcpCredentialId: heldElsewhere ? undefined : detachedCredential,
+                  heldProviderThreads: [...entry.idleThreadUnloads.values()]
+                    .filter((pending) => pending.threadId === input.threadId)
+                    .map((pending) => pending.providerThread),
                 }),
                 updated,
               ] as const;
@@ -4123,7 +4127,7 @@ export const layerWithOptions = (
             if (Option.isNone(detachResult)) {
               return;
             }
-            const detached = detachResult.value.entry;
+            const { entry: detached, heldProviderThreads } = detachResult.value;
             if (
               detached.attachedThreadIds.size === 0 &&
               !detached.supportsMultipleProviderThreads
@@ -4135,6 +4139,13 @@ export const layerWithOptions = (
                 detachedThreadId: input.threadId,
               });
               return;
+            }
+            // A cross-instance switch repoints the row before this detach, so the projection
+            // can miss what this session still holds for the thread.
+            for (const heldProviderThread of heldProviderThreads) {
+              if (!detachedProviderThreads.some((thread) => thread.id === heldProviderThread.id)) {
+                detachedProviderThreads = [...detachedProviderThreads, heldProviderThread];
+              }
             }
             if (detached.supportsMultipleProviderThreads) {
               yield* unloadUnattachedProviderThreads({

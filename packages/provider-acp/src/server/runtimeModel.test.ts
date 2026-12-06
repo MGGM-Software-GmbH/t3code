@@ -1107,6 +1107,29 @@ describe("extractMcpToolCallIdentity", () => {
     ).toBeUndefined();
   });
 
+  it("recovers T3 identity from Hermes editor-renamed MCP tool titles", () => {
+    const identityFor = (title: string) =>
+      extractMcpToolCallIdentity(
+        toolCallFromUpdate({
+          sessionUpdate: "tool_call",
+          toolCallId: "hermes-1",
+          kind: "other",
+          title,
+          status: "pending",
+          rawInput: { title: "Chart", html: "<p>hi</p>", height: 320 },
+        }),
+      );
+
+    expect(identityFor("mcp__editor_t3_code_f6129534__html_render")).toEqual({
+      server: "t3-code",
+      tool: "html_render",
+    });
+    expect(identityFor("mcp__editor_github_1234abcd__html_render")).toEqual({
+      server: "editor_github_1234abcd",
+      tool: "html_render",
+    });
+  });
+
   it("recovers T3 identity from Kiro's @-scoped titles", () => {
     for (const tool of ["html_render", "t3_thread_read", "delegate_task"]) {
       const toolCall = toolCallFromUpdate({
@@ -1171,10 +1194,60 @@ describe("extractMcpToolCallIdentity", () => {
       },
     });
 
+    expect(extractMcpToolCallIdentity(toolCall)).toBeUndefined();
+  });
+
+  it("unwraps T3 tool_call when Antigravity routes it through call_mcp_tool", () => {
+    const toolCall = toolCallFromUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "call-mcp-proxy-1",
+      kind: "execute",
+      title: "MCP Tool tool_call",
+      status: "completed",
+      rawInput: {
+        ServerName: "t3-code",
+        ToolName: "tool_call",
+        Arguments: {
+          name: "html_render",
+          arguments: { title: "Chart", html: "<p>hi</p>", height: 240 },
+        },
+      },
+    });
+
     expect(extractMcpToolCallIdentity(toolCall)).toEqual({
       server: "t3-code",
       tool: "html_render",
       input: { title: "Chart", html: "<p>hi</p>", height: 240 },
     });
+  });
+});
+
+describe("embeddedTerminalIdsFromSessionUpdate", () => {
+  it("collects terminal ids from tool_call content before the text rewrite", () => {
+    expect(
+      embeddedTerminalIdsFromSessionUpdate({
+        sessionId: "session-1",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "call_1",
+          status: "in_progress",
+          content: [
+            { type: "terminal", terminalId: "t3-term-9" },
+            { type: "content", content: { type: "text", text: "noise" } },
+          ],
+        },
+      }),
+    ).toEqual({ toolCallId: "call_1", terminalIds: ["t3-term-9"] });
+    expect(
+      embeddedTerminalIdsFromSessionUpdate({
+        sessionId: "session-1",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "call_2",
+          title: "Tool",
+          status: "pending",
+        },
+      }),
+    ).toBeUndefined();
   });
 });

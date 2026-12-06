@@ -64,6 +64,9 @@ import {
   mergeOlderSubagentsIntoProjection,
   nextEarlierHistoryContinuationBudget,
   oldestHistorySeam,
+  oldestLocalHistoryOrdinal,
+  oldestPendingQuestion,
+  retainPendingQuestionHistory,
   type ThreadHistoryMeta,
 } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
@@ -127,6 +130,7 @@ function historyMetaFromSnapshot(snapshot: OrchestrationV2ThreadDetailSnapshot):
     error: null,
     expanded: false,
     latestLocalTurnOrdinal: snapshot.latestLocalTurnOrdinal ?? null,
+    oldestLoadedTurnOrdinal: oldestLocalHistoryOrdinal(snapshot.projection),
   };
 }
 
@@ -474,15 +478,46 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // state when only the projection changes. Bounded installs pass history so
     // projection + cursor persist together in one enqueue.
     const next = yield* SubscriptionRef.updateAndGet(state, (previous) => {
-      const history =
+      let history =
         options?.history !== undefined
           ? options.history
           : options?.resetHistory === true
             ? EMPTY_THREAD_HISTORY_META
             : previous.history;
+      const previousOldest = previous.history.oldestLoadedTurnOrdinal;
+      const incomingOldest = history.oldestLoadedTurnOrdinal;
+      if (
+        options?.history !== undefined &&
+        Option.isSome(previous.data) &&
+        oldestPendingQuestion(thread) !== undefined &&
+        previousOldest !== null &&
+        incomingOldest !== null &&
+        previousOldest < incomingOldest
+      ) {
+        const incomingIds = new Set(thread.visibleTurnItems.map((row) => row.sourceItemId));
+        if (
+          previous.data.value.visibleTurnItems.some(
+            (row) =>
+              row.sourceThreadId === threadId &&
+              row.item.ordinal >= previousOldest &&
+              incomingIds.has(row.sourceItemId),
+          )
+        ) {
+          history = {
+            ...history,
+            historyCursor: previous.history.historyCursor,
+            hasMoreHistory: previous.history.hasMoreHistory,
+            oldestLoadedTurnOrdinal: previousOldest,
+          };
+        }
+      }
       return {
         ...previous,
-        data: Option.some(thread),
+        data: Option.some(
+          Option.isSome(previous.data)
+            ? retainPendingQuestionHistory(previous.data.value, thread)
+            : thread,
+        ),
         status: Option.isSome(previous.error)
           ? ("cached" as const)
           : waiting
@@ -782,6 +817,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     throughEntryId?: string,
     workAnchorId?: string,
     range?: ThreadHistoryController.ThreadHistoryRangeRequest,
+    pendingQuestionOnly = false,
   ): Effect.fn.Return<ThreadHistoryController.ThreadHistoryLoadEarlierResult> {
     const workCursor = (latest: EnvironmentThreadState) =>
       Option.getOrNull(latest.data)?.visibleTurnItems.find(
@@ -891,12 +927,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           workAnchorId !== undefined || jumping || closesGap
             ? null
             : nextEarlierHistoryContinuationBudget(page, continuationBudget);
-        const keepPaging =
+        const keepPaging = !pendingQuestionOnly && (
           workAnchorId !== undefined
             ? page.nextCursor !== null
             : page.detached !== true &&
               page.hasMoreHistory &&
-              (jumping ? !page.items.some(({ item }) => reachesTarget(item)) : nextBudget !== null);
+              (jumping ? !page.items.some(({ item }) => reachesTarget(item)) : nextBudget !== null));
         if (keepPaging && (page.nextCursor === null || page.nextCursor === fetchCursor))
           return yield* failLoad(
             workAnchorId === undefined
@@ -1062,6 +1098,38 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         ),
     });
     yield* Effect.addFinalizer(() => historyController.value.unregister(registration));
+  }
+
+  if (canLoadHistory) {
+    yield* SubscriptionRef.changes(state).pipe(
+      Stream.runForEach(() =>
+        Effect.gen(function* () {
+          const current = yield* SubscriptionRef.get(state);
+          if (
+            Option.isNone(current.data) ||
+            current.status === "cached" ||
+            current.status === "empty" ||
+            current.status === "deleted" ||
+            Option.isSome(current.error) ||
+            current.history.loading ||
+            current.history.error !== null ||
+            !current.history.hasMoreHistory ||
+            current.history.historyCursor === null
+          )
+            return;
+          const question = oldestPendingQuestion(current.data.value);
+          if (
+            question === undefined ||
+            (current.history.oldestLoadedTurnOrdinal !== null &&
+              current.history.oldestLoadedTurnOrdinal <= question.ordinal)
+          )
+            return;
+          // Recheck pending requests after each page; an answer may arrive during the fetch.
+          yield* loadEarlier(undefined, undefined, undefined, true);
+        }),
+      ),
+      Effect.forkScoped,
+    );
   }
 
   yield* SubscriptionRef.changes(supervisor.state).pipe(

@@ -14,6 +14,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
@@ -82,6 +83,7 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { ROLLBACK_FAILED_MESSAGE } from "./CheckpointRollbackService.ts";
@@ -122,6 +124,13 @@ const layerPlatformTest = Layer.mergeAll(
     runForThread: () => Effect.succeed({ status: "no-script" }),
   }),
   Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+  Layer.mock(FogBugzCaseGit.FogBugzCaseGit)({
+    prepareTurn: () => Effect.succeed(null),
+    finishTurn: () => Effect.void,
+  }),
+  Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({
+    refreshReviewComments: ({ records }) => Effect.succeed([...records]),
+  }),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
   }),
@@ -376,7 +385,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
@@ -3802,16 +3811,34 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         type: "thread.unsettle",
         commandId: CommandId.make("runtime-layer-lifecycle-unsettle"),
         threadId,
-        reason: "user",
+        reason: "fogbugz-reactivated",
       });
       const activeProjection = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(activeProjection.thread.settledOverride, "active");
       assert.isNull(activeProjection.thread.settledAt);
       assert.isNotNull(activeProjection.thread.unsettledAt);
+      assert.equal(activeProjection.thread.unsettledReason, "fogbugz-reactivated");
       const activeShell = (yield* orchestrator.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       );
       assert.deepEqual(activeShell?.unsettledAt, activeProjection.thread.unsettledAt);
+      assert.equal(activeShell?.unsettledReason, "fogbugz-reactivated");
+
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("runtime-layer-lifecycle-user-unsettle"),
+        threadId,
+        reason: "user",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("runtime-layer-lifecycle-already-active"),
+        threadId,
+        reason: "fogbugz-reactivated",
+      });
+      const alreadyActive = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(alreadyActive.thread.unsettledReason, "user");
+      assert.deepEqual(alreadyActive.thread.unsettledAt, activeProjection.thread.unsettledAt);
 
       yield* orchestrator.dispatch({
         type: "thread.settle",
@@ -11875,13 +11902,45 @@ it.layer(layerSharedApplicationDataPlaneTest)("shared application data plane", (
 });
 
 it.layer(layerTest)("usage-limit recovery", (it) => {
-  it.effect.each(["interrupted", "usage_limit"] as const)(
-    "manually resumes an %s run ahead of its queued message only once",
+  it.effect.each([
+    "interrupted",
+    "usage_limit",
+    "capacity",
+    "capacity-auto",
+    "capacity-gemini",
+    "capacity-gemini-503",
+    "capacity-cancel",
+    "capacity-disabled",
+    "capacity-play-disabled",
+    "capacity-model-change",
+  ] as const)(
+    "guards manual and automatic continuation of an %s run with a queued message",
     (reason) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const events = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`manual-resume:${reason}`);
+        const preferences = yield* ServerSettings.ServerSettingsService;
+        const capacity = reason.startsWith("capacity");
+        const gemini = reason.startsWith("capacity-gemini");
+        const geminiDetail = "No capacity available for model gemini-4-neon-xhigh on the server";
+        const capacityMessage = gemini
+          ? reason === "capacity-gemini-503"
+            ? `Our servers are experiencing high traffic right now, please try again in a minute. (UNAVAILABLE (code 503): ${geminiDetail})`
+            : geminiDetail
+          : "Selected model is at capacity. Please try a different model.";
+        const selectedModel = capacity
+          ? {
+              instanceId: gemini ? antigravityInstanceId : modelSelection.instanceId,
+              model: gemini ? "gemini-4-neon" : modelSelection.model,
+              options: gemini
+                ? [{ id: "thought_level", value: "xhigh" }]
+                : [
+                    { id: "reasoningEffort", value: "high" },
+                    { id: "serviceTier", value: "default" },
+                  ],
+            }
+          : modelSelection;
         const projectId = ProjectId.make(`manual-resume:project:${reason}`);
         const now = yield* DateTime.now;
         const createdAt = DateTime.formatIso(now);
@@ -11889,7 +11948,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           projectId,
           title: "Resume project",
           workspaceRoot: process.cwd(),
-          defaultModelSelection: modelSelection,
+          defaultModelSelection: selectedModel,
           createdAt,
         });
         yield* orchestrator.dispatch({
@@ -11898,7 +11957,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           threadId,
           projectId,
           title: "Interrupted thread",
-          modelSelection,
+          modelSelection: selectedModel,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
@@ -11956,8 +12015,8 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           ],
         });
         let scheduledResume: ReturnType<typeof limitRecoveryCommand> = null;
-        if (reason === "usage_limit") {
-          const resetAt = DateTime.formatIso(DateTime.add(now, { minutes: 1 }));
+        if (reason === "usage_limit" || capacity) {
+          const resetAt = DateTime.formatIso(DateTime.add(now, { minutes: capacity ? 5 : 1 }));
           yield* events.write({
             events: [
               {
@@ -11977,32 +12036,77 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
                   parentItemId: null,
                   ordinal: 2,
                   status: "failed",
-                  title: "Usage limit reached",
+                  title: capacity ? "Provider error" : "Usage limit reached",
                   startedAt: now,
                   completedAt: now,
                   updatedAt: now,
                   failure: {
-                    class: "usage_limit",
-                    message: "Plan limit reached.",
-                    code: "usageLimitExceeded",
+                    class: capacity ? "provider_error" : "usage_limit",
+                    message: capacity ? capacityMessage : "Plan limit reached.",
+                    code: capacity ? null : "usageLimitExceeded",
                     retryable: null,
-                    resetAt,
+                    ...(capacity ? {} : { resetAt }),
                   },
                 },
               },
             ],
           });
-          const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
-            (thread) => thread.id === threadId,
-          )!;
-          yield* orchestrator.dispatch(
-            limitRecoveryCommand(shell, true, DateTime.toEpochMillis(now))!,
-          );
+          const store = yield* ProjectionStore.ProjectionStoreV2;
+          const candidates = yield* store.getLimitRecoveryCandidates({
+            now,
+            autoResume: true,
+            snooze: false,
+            modelCapacityRetryDelayMinutes: 5,
+          });
+          const shell = candidates.find((thread) => thread.id === threadId);
+          assert.isDefined(shell);
+          const arm = limitRecoveryCommand(shell!, true, DateTime.toEpochMillis(now), false, 5);
+          if (arm?.type !== "thread.metadata.update" || !arm.limitRecovery)
+            assert.fail("Expected the recovery worker to schedule the failed run");
+          yield* orchestrator.autoArmLimitRecovery({
+            commandId: arm.commandId,
+            threadId,
+            limitRecovery: arm.limitRecovery,
+          });
           const armed = (yield* orchestrator.getShellSnapshot()).threads.find(
             (thread) => thread.id === threadId,
           )!;
-          scheduledResume = limitRecoveryCommand(armed, true, Date.parse(resetAt));
+          assert.isNull(limitRecoveryCommand(armed, true, Date.parse(resetAt) - 1, false, 5));
+          scheduledResume = limitRecoveryCommand(armed, true, Date.parse(resetAt), false, 5);
           assert.isNotNull(scheduledResume);
+        }
+        if (reason === "capacity-play-disabled")
+          yield* preferences.updateSettings({ modelCapacityRetryDelayMinutes: 0 });
+        if (reason.startsWith("capacity-") && reason !== "capacity-play-disabled") {
+          const current = yield* orchestrator.getThreadProjection(threadId);
+          if (reason === "capacity-cancel") {
+            yield* orchestrator.dispatch({
+              type: "thread.metadata.update",
+              commandId: CommandId.make(`manual-resume:cancel:${reason}`),
+              threadId,
+              limitRecovery: { ...current.thread.limitRecovery!, autoResume: false },
+            });
+          }
+          if (reason === "capacity-disabled")
+            yield* preferences.updateSettings({ modelCapacityRetryDelayMinutes: 0 });
+          if (reason === "capacity-model-change") {
+            yield* orchestrator.dispatch({
+              type: "thread.model-selection.set",
+              commandId: CommandId.make(`manual-resume:model:${reason}`),
+              threadId,
+              modelSelection: { ...selectedModel, model: "different-model" },
+            });
+          }
+          yield* TestClock.adjust("5 minutes");
+          yield* orchestrator.dispatch(scheduledResume!);
+          yield* orchestrator.dispatch(scheduledResume!);
+          const continued = yield* orchestrator.getThreadProjection(threadId);
+          const shouldResume = reason === "capacity-auto" || gemini;
+          assert.lengthOf(continued.runs, shouldResume ? 3 : 2);
+          if (shouldResume) assert.deepEqual(continued.runs[2]?.modelSelection, selectedModel);
+          if (reason === "capacity-disabled")
+            yield* preferences.updateSettings({ modelCapacityRetryDelayMinutes: 5 });
+          return;
         }
         const resume = (suffix: string) => ({
           type: "message.dispatch" as const,
@@ -12032,15 +12136,18 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             (item) => item.runId === after.runs[2]?.id && item.type === "user_message",
           ),
         );
+        assert.deepEqual(after.runs[2]?.modelSelection, selectedModel);
         assert.equal(
           (yield* orchestrator.dispatch(resume("second")).pipe(Effect.exit))._tag,
           "Failure",
         );
         if (scheduledResume !== null) {
-          yield* TestClock.adjust("1 minute");
+          yield* TestClock.adjust(capacity ? "5 minutes" : "1 minute");
           yield* orchestrator.dispatch(scheduledResume);
         }
         assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 3);
+        if (reason === "capacity-play-disabled")
+          yield* preferences.updateSettings({ modelCapacityRetryDelayMinutes: 5 });
       }),
   );
 

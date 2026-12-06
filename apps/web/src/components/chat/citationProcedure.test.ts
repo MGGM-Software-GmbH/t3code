@@ -49,6 +49,80 @@ describe("loadCitedHistory", () => {
       title: "The cited response is unavailable",
     });
   });
+
+  it("rejects a citation that names a user message", async () => {
+    const history = scriptedHistory([{ message: "other", hasMoreHistory: false }]);
+    await expect(history.run()).resolves.toMatchObject({
+      _tag: "failed",
+      title: "The citation does not refer to an assistant response",
+    });
+  });
+
+  it("stops on a failed page", async () => {
+    const history = scriptedHistory([notLoaded]);
+    await expect(history.run(["error"])).resolves.toMatchObject({
+      _tag: "failed",
+      title: "Could not load the cited response",
+    });
+    expect(history.loads).toBe(1);
+  });
+
+  it("reports an unavailable response when the store has nothing older to page", async () => {
+    const history = scriptedHistory([notLoaded]);
+    await expect(history.run(["noop"])).resolves.toMatchObject({
+      _tag: "failed",
+      title: "The cited response is unavailable",
+    });
+    expect(history.loads).toBe(1);
+  });
+
+  it("gives up after a bounded number of pages that never reach the response", async () => {
+    const history = scriptedHistory([notLoaded]);
+    await expect(history.run()).resolves.toMatchObject({
+      _tag: "failed",
+      title: "Could not load the cited response",
+    });
+    expect(history.loads).toBe(20);
+  });
+
+  it("ends quietly when the citation is left mid-load", async () => {
+    const history = scriptedHistory([notLoaded]);
+    const outcome = history.run();
+    history.controller.abort();
+    await expect(outcome).resolves.toEqual({ _tag: "aborted" });
+  });
+});
+
+describe("citedThreadSnapshot", () => {
+  const settledHistory = {
+    historyCursor: null,
+    hasMoreHistory: false,
+    loading: false,
+    error: null,
+    expanded: false,
+    latestLocalTurnOrdinal: null,
+    oldestLoadedTurnOrdinal: null,
+  };
+  const unloaded = {
+    thread: null,
+    history: settledHistory,
+    status: "synchronizing",
+    error: null,
+    messageId: "cited",
+  } satisfies Parameters<typeof citedThreadSnapshot>[0];
+
+  it("keeps waiting while a thread that has not loaded yet is still synchronizing", () => {
+    expect(citedThreadSnapshot(unloaded)).toBeNull();
+  });
+
+  it("fails the citation when the thread could not load at all", async () => {
+    const snapshot = citedThreadSnapshot({ ...unloaded, error: "Thread not found." });
+    expect(snapshot).not.toBeNull();
+    await expect(scriptedHistory([snapshot]).run()).resolves.toMatchObject({
+      _tag: "failed",
+      title: "Could not load the cited response",
+    });
+  });
 });
 
 describe("resolveCitationPhase", () => {
