@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   BellIcon,
   CalendarIcon,
@@ -61,6 +61,33 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 const TIDY_STORAGE_KEY = "t3.fogbugz.tidyCaseEvents";
 const TidyPreferenceSchema = Schema.Union([Schema.Boolean, Schema.Literals([0, 1])]);
+
+const HEADER_SURFACE_CLASS =
+  "rounded-sm border border-border bg-foreground/[0.025] dark:border-foreground/[0.15] dark:bg-foreground/[0.045]";
+const META_HAIRLINE_CLASS = "border-border/75 dark:border-foreground/[0.09]";
+const META_CELL_CLASS = "flex min-w-0 flex-col gap-0.5 px-2.5 py-1.5";
+const META_LABEL_CLASS = "truncate text-2xs leading-3.5 text-muted-foreground";
+const META_VALUE_CLASS = "flex min-w-0 items-center gap-1 text-xs leading-4 text-foreground/95";
+
+function optionalMetadataCellClass(index: number, count: number): string {
+  const isLast = index === count - 1;
+  const classes = [META_CELL_CLASS, "border-t", META_HAIRLINE_CLASS];
+  if (isLast && count % 2 === 1) {
+    classes.push("col-span-2");
+  } else if (index % 2 === 0) {
+    classes.push("border-r");
+  }
+  if (isLast) {
+    const rem = count % 3;
+    classes.push(rem === 1 ? "@md:col-span-3" : rem === 2 ? "@md:col-span-2" : "@md:col-span-1");
+    classes.push("@md:border-r-0");
+  } else if (index % 3 === 2) {
+    classes.push("@md:col-span-1", "@md:border-r-0");
+  } else {
+    classes.push("@md:col-span-1", "@md:border-r");
+  }
+  return classes.join(" ");
+}
 
 // Mirrors FogBugz TidyCaseEvents.EventHider: hide empty edit events without attachments or pins.
 function isTidyHiddenEvent(event: FogBugzCaseEvent): boolean {
@@ -812,16 +839,17 @@ function ConnectedCase({
     activeStaged.xtProject !== undefined
       ? (activeStaged.xtProject.uuid ?? undefined)
       : context?.xtProjectId;
-  const effectiveXtProjectDisplayName =
+  const effectiveXtProjectRawName =
     effectiveXtFallId !== null
       ? activeStaged.xtCase !== undefined
-        ? (activeStaged.xtCase.xtProjectName ?? gt`None`)
-        : (context?.effectiveXtProjectName ?? gt`None`)
+        ? activeStaged.xtCase.xtProjectName
+        : context?.effectiveXtProjectName
       : activeStaged.xtProject !== undefined
         ? activeStaged.xtProject.uuid === null
-          ? gt`None`
+          ? undefined
           : activeStaged.xtProject.name
-        : (context?.xtProjectName ?? gt`None`);
+        : context?.xtProjectName;
+  const effectiveXtProjectDisplayName = effectiveXtProjectRawName ?? gt`None`;
 
   const stagedXtWarning =
     activeStaged.xtCase?.id !== undefined &&
@@ -994,6 +1022,73 @@ function ConnectedCase({
     context?.xtFallId !== undefined
       ? context.effectiveXtProjectName
       : (context?.effectiveXtProjectName ?? context?.xtProjectName);
+
+  const showPriorityCell = context?.case.priorityId !== undefined;
+  const areaIsUnset = activeStaged.area === undefined && !context?.bereich;
+  const milestoneIsUnset = activeStaged.milestone === undefined && !context?.teilprojekt;
+  const readonlyXtProjectName =
+    canEdit || (editing !== undefined && operations.includes("edit"))
+      ? effectiveXtProjectRawName
+      : readOnlyXtProjectName;
+
+  // Mirrors FogBugz BugViewSideBar order for populated optional metadata fields.
+  const optionalMetadataFields: Array<{
+    key: string;
+    label: ReactNode;
+    value: ReactNode;
+  }> = [];
+  if (context?.correspondent) {
+    optionalMetadataFields.push({
+      key: "correspondent",
+      label: <T>Correspondent</T>,
+      value: (
+        <>
+          <MailIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+          <span className="truncate">{context.correspondent}</span>
+        </>
+      ),
+    });
+  }
+  if (context?.dueAt) {
+    optionalMetadataFields.push({
+      key: "due",
+      label: <T>Due</T>,
+      value: (
+        <>
+          <CalendarIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+          <span className="truncate">
+            {formatGermanTimestamp(context.dueAt, { includeWeekday: false })}
+          </span>
+        </>
+      ),
+    });
+  }
+  if (context?.tags && context.tags.length > 0) {
+    optionalMetadataFields.push({
+      key: "tags",
+      label: <T>Tags</T>,
+      value: (
+        <>
+          <TagIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+          <span className="wrap-anywhere">{context.tags.join(", ")}</span>
+        </>
+      ),
+    });
+  }
+  if (context?.version) {
+    optionalMetadataFields.push({
+      key: "version",
+      label: context.custom1Name ?? <T>Version</T>,
+      value: <span className="truncate">{context.version}</span>,
+    });
+  }
+  if (context?.computer) {
+    optionalMetadataFields.push({
+      key: "computer",
+      label: context.custom2Name ?? <T>Computer</T>,
+      value: <span className="truncate">{context.computer}</span>,
+    });
+  }
 
   return (
     <>
@@ -1191,7 +1286,7 @@ function ConnectedCase({
               <div
                 data-slot="fogbugz-header-metadata"
                 data-mode="edit"
-                className="mt-2 flex flex-wrap items-center gap-1.5 rounded-sm border border-border/70 bg-muted/20 p-2.5 text-xs text-muted-foreground"
+                className={`mt-2 flex flex-wrap items-center gap-1.5 p-2.5 text-xs text-muted-foreground ${HEADER_SURFACE_CLASS}`}
               >
                 {canEdit ? (
                   <CaseField
@@ -1486,221 +1581,234 @@ function ConnectedCase({
               <div
                 data-slot="fogbugz-header-metadata"
                 data-mode="readonly"
-                className="mt-2 rounded-sm border border-border/60 bg-muted/20 px-2.5 py-1.5 text-xs"
+                className={`mt-2 overflow-hidden text-xs ${HEADER_SURFACE_CLASS}`}
               >
-                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-4 text-muted-foreground">
-                  <span className="inline-flex items-center gap-1 text-foreground/90">
-                    {activeStaged.category !== undefined && (
+                <dl className="grid grid-cols-2 leading-4 @md:grid-cols-3">
+                  <div
+                    data-field="project"
+                    className={`${META_CELL_CLASS} border-r ${META_HAIRLINE_CLASS} @md:bg-foreground/[0.025]`}
+                  >
+                    <dt className={META_LABEL_CLASS}>
+                      <T>Project</T>
+                    </dt>
+                    <dd className={META_VALUE_CLASS}>
+                      <span className="truncate">{context.case.projectName}</span>
+                    </dd>
+                  </div>
+
+                  <div
+                    data-field="area"
+                    className={`${META_CELL_CLASS} ${META_HAIRLINE_CLASS} @md:border-r @md:bg-foreground/[0.025]`}
+                  >
+                    <dt className={META_LABEL_CLASS}>
+                      <T>Area</T>
+                    </dt>
+                    <dd className={META_VALUE_CLASS}>
+                      {activeStaged.area !== undefined && (
+                        <span
+                          aria-hidden
+                          className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                        />
+                      )}
+                      <span className={areaIsUnset ? "truncate text-muted-foreground" : "truncate"}>
+                        {areaIsUnset ? gt`None` : effectiveAreaName}
+                      </span>
+                    </dd>
+                  </div>
+
+                  <div
+                    data-field="milestone"
+                    className={`${META_CELL_CLASS} border-t border-r ${META_HAIRLINE_CLASS} @md:border-t-0 @md:border-r-0 @md:bg-foreground/[0.025]`}
+                  >
+                    <dt className={META_LABEL_CLASS}>
+                      <T>Milestone</T>
+                    </dt>
+                    <dd className={META_VALUE_CLASS}>
+                      {activeStaged.milestone !== undefined && (
+                        <span
+                          aria-hidden
+                          className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                        />
+                      )}
                       <span
-                        aria-hidden
-                        className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                      />
-                    )}
-                    {effectiveCategoryName}
-                  </span>
-                  {context.case.priorityId !== undefined && (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span className="inline-flex items-center gap-1">
+                        className={milestoneIsUnset ? "truncate text-muted-foreground" : "truncate"}
+                      >
+                        {effectiveMilestoneName}
+                      </span>
+                    </dd>
+                  </div>
+
+                  <div
+                    data-field="category"
+                    className={`${META_CELL_CLASS} border-t ${META_HAIRLINE_CLASS} @md:border-r`}
+                  >
+                    <dt className={META_LABEL_CLASS}>
+                      <T>Category</T>
+                    </dt>
+                    <dd className={META_VALUE_CLASS}>
+                      {activeStaged.category !== undefined && (
+                        <span
+                          aria-hidden
+                          className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                        />
+                      )}
+                      <span className="truncate">{effectiveCategoryName}</span>
+                    </dd>
+                  </div>
+
+                  <div
+                    data-field="assignee"
+                    className={`${META_CELL_CLASS} border-t border-r ${META_HAIRLINE_CLASS} @md:border-r`}
+                  >
+                    <dt className={META_LABEL_CLASS}>
+                      <T>Assigned</T>
+                    </dt>
+                    <dd className={META_VALUE_CLASS}>
+                      {activeStaged.assignee !== undefined && (
+                        <span
+                          aria-hidden
+                          className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                        />
+                      )}
+                      <span className="truncate">{effectiveAssigneeName}</span>
+                    </dd>
+                  </div>
+
+                  <div
+                    data-field="status"
+                    className={`${META_CELL_CLASS} border-t ${META_HAIRLINE_CLASS}`}
+                  >
+                    <dt className={META_LABEL_CLASS}>
+                      <T>Status</T>
+                    </dt>
+                    <dd className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-4 text-foreground/95">
+                      <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-foreground">
+                        {activeStaged.status !== undefined && (
+                          <span
+                            aria-hidden
+                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                          />
+                        )}
+                        <span className="wrap-anywhere">{effectiveStatusName}</span>
+                      </span>
+                      {!context.case.open && (
+                        <span className="font-medium text-muted-foreground">
+                          <T>Closed</T>
+                        </span>
+                      )}
+                      {activeStaged.operation === "close" && (
+                        <span className="inline-flex items-center gap-1 font-medium text-fogbugz-link">
+                          <span
+                            aria-hidden
+                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                          />
+                          <T>Close case</T>
+                        </span>
+                      )}
+                      {activeStaged.operation === "reopen" && (
+                        <span className="inline-flex items-center gap-1 font-medium text-fogbugz-link">
+                          <span
+                            aria-hidden
+                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                          />
+                          <T>Reopen case</T>
+                        </span>
+                      )}
+                      {context.intern && (
+                        <span className="inline-flex h-4.5 items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 leading-none font-semibold text-foreground/90">
+                          <LockIcon aria-hidden className="size-3" />
+                          <span className="[text-box:trim-both_cap_alphabetic]">
+                            {gt`Internal case`}
+                          </span>
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+
+                  {showPriorityCell && (
+                    <div
+                      data-field="priority"
+                      className={
+                        mggmView
+                          ? `${META_CELL_CLASS} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-1 @md:border-r`
+                          : `${META_CELL_CLASS} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-3`
+                      }
+                    >
+                      <dt className={META_LABEL_CLASS}>
+                        <T>Priority</T>
+                      </dt>
+                      <dd className={META_VALUE_CLASS}>
                         {activeStaged.priority !== undefined && (
                           <span
                             aria-hidden
                             className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
                           />
                         )}
-                        {effectivePriorityLabel}
-                      </span>
-                    </>
+                        <span className="truncate">{effectivePriorityLabel}</span>
+                      </dd>
+                    </div>
                   )}
-                  <span aria-hidden>·</span>
-                  <span className="inline-flex items-center gap-1 font-medium text-foreground/90">
-                    {activeStaged.status !== undefined && (
-                      <span
-                        aria-hidden
-                        className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                      />
-                    )}
-                    {effectiveStatusName}
-                  </span>
-                  {!context.case.open && (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span className="font-medium text-foreground/85">
-                        <T>Closed</T>
-                      </span>
-                    </>
-                  )}
-                  {activeStaged.operation === "close" && (
-                    <span className="inline-flex items-center gap-1 font-medium text-fogbugz-link">
-                      <span
-                        aria-hidden
-                        className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                      />
-                      <T>Close case</T>
-                    </span>
-                  )}
-                  {activeStaged.operation === "reopen" && (
-                    <span className="inline-flex items-center gap-1 font-medium text-fogbugz-link">
-                      <span
-                        aria-hidden
-                        className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                      />
-                      <T>Reopen case</T>
-                    </span>
-                  )}
-                  {context.intern && (
-                    <span className="inline-flex h-4.5 items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 leading-none font-semibold text-foreground/90">
-                      <LockIcon aria-hidden className="size-3" />
-                      <span className="[text-box:trim-both_cap_alphabetic]">
-                        {gt`Internal case`}
-                      </span>
-                    </span>
-                  )}
-                </div>
 
-                <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-px leading-4 @lg:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] @lg:gap-x-4">
-                  <dt className="whitespace-nowrap text-muted-foreground">
-                    <T>Assigned</T>
-                  </dt>
-                  <dd className="flex min-w-0 items-center gap-1 text-foreground/90">
-                    {activeStaged.assignee !== undefined && (
-                      <span
-                        aria-hidden
-                        className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                      />
-                    )}
-                    <span className="truncate">{effectiveAssigneeName}</span>
-                  </dd>
-                  {(context.bereich || activeStaged.area !== undefined) && (
-                    <>
-                      <dt className="whitespace-nowrap text-muted-foreground">
-                        <T>Area</T>
-                      </dt>
-                      <dd className="flex min-w-0 items-center gap-1 text-foreground/90">
-                        {activeStaged.area !== undefined && (
+                  {mggmView && (
+                    <div
+                      data-field="xt"
+                      className={
+                        showPriorityCell
+                          ? `${META_CELL_CLASS} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-2`
+                          : `${META_CELL_CLASS} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-3`
+                      }
+                    >
+                      <dt className={META_LABEL_CLASS}>XT</dt>
+                      <dd className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-4 text-foreground/95">
+                        {(activeStaged.xtProject !== undefined ||
+                          activeStaged.xtCase !== undefined) && (
                           <span
                             aria-hidden
                             className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
                           />
                         )}
-                        <span className="truncate">{effectiveAreaName}</span>
-                      </dd>
-                    </>
-                  )}
-                  {(context.teilprojekt || activeStaged.milestone !== undefined) && (
-                    <>
-                      <dt className="whitespace-nowrap text-muted-foreground">
-                        <T>Milestone</T>
-                      </dt>
-                      <dd className="flex min-w-0 items-center gap-1 text-foreground/90">
-                        {activeStaged.milestone !== undefined && (
-                          <span
-                            aria-hidden
-                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                          />
-                        )}
-                        <span className="truncate">{effectiveMilestoneName}</span>
-                      </dd>
-                    </>
-                  )}
-                  {mggmView &&
-                    (readOnlyXtProjectName ||
-                      activeStaged.xtProject !== undefined ||
-                      activeStaged.xtCase !== undefined ||
-                      effectiveXtFallId !== null) && (
-                      <>
-                        <dt className="whitespace-nowrap text-muted-foreground">XT</dt>
-                        <dd className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-foreground/90">
-                          {(activeStaged.xtProject !== undefined ||
-                            activeStaged.xtCase !== undefined) && (
-                            <span
-                              aria-hidden
-                              className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                            />
-                          )}
-                          <span className="wrap-anywhere">
-                            {canEdit || (editing !== undefined && operations.includes("edit"))
-                              ? effectiveXtProjectDisplayName
-                              : (readOnlyXtProjectName ?? gt`None`)}
-                          </span>
-                          {effectiveXtFallId !== null &&
-                            (onOpenCase ? (
-                              <SharedTooltipTrigger
-                                label={
-                                  effectiveXtFallTitle
-                                    ? gt`Open XT case #${{ id: effectiveXtFallId }}: ${{ title: effectiveXtFallTitle }}`
-                                    : gt`Open XT case #${{ id: effectiveXtFallId }}`
-                                }
-                                render={
-                                  <button
-                                    type="button"
-                                    onClick={() => openLinkedCase(effectiveXtFallId)}
-                                    className="cursor-pointer font-mono text-fogbugz-link hover:underline"
-                                  />
-                                }
-                              >
-                                #{effectiveXtFallId}
-                              </SharedTooltipTrigger>
-                            ) : (
-                              <span className="font-mono">#{effectiveXtFallId}</span>
-                            ))}
-                        </dd>
-                      </>
-                    )}
-                  {context.dueAt && (
-                    <>
-                      <dt className="whitespace-nowrap text-muted-foreground">
-                        <T>Due</T>
-                      </dt>
-                      <dd className="flex min-w-0 items-center gap-1 text-foreground/90">
-                        <CalendarIcon
-                          aria-hidden
-                          className="size-3 shrink-0 text-muted-foreground"
-                        />
-                        <span className="truncate">
-                          {formatGermanTimestamp(context.dueAt, { includeWeekday: false })}
+                        <span
+                          className={
+                            readonlyXtProjectName ? "wrap-anywhere" : "text-muted-foreground"
+                          }
+                        >
+                          {readonlyXtProjectName ?? gt`None`}
                         </span>
+                        {effectiveXtFallId !== null &&
+                          (onOpenCase ? (
+                            <SharedTooltipTrigger
+                              label={
+                                effectiveXtFallTitle
+                                  ? gt`Open XT case #${{ id: effectiveXtFallId }}: ${{ title: effectiveXtFallTitle }}`
+                                  : gt`Open XT case #${{ id: effectiveXtFallId }}`
+                              }
+                              render={
+                                <button
+                                  type="button"
+                                  onClick={() => openLinkedCase(effectiveXtFallId)}
+                                  className="cursor-pointer font-mono text-fogbugz-link hover:underline"
+                                />
+                              }
+                            >
+                              #{effectiveXtFallId}
+                            </SharedTooltipTrigger>
+                          ) : (
+                            <span className="font-mono">#{effectiveXtFallId}</span>
+                          ))}
                       </dd>
-                    </>
+                    </div>
                   )}
-                  {context.correspondent && (
-                    <>
-                      <dt className="whitespace-nowrap text-muted-foreground">
-                        <T>Correspondent</T>
-                      </dt>
-                      <dd className="flex min-w-0 items-center gap-1 text-foreground/90">
-                        <MailIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-                        <span className="truncate">{context.correspondent}</span>
-                      </dd>
-                    </>
-                  )}
-                  {context.version && (
-                    <>
-                      <dt className="whitespace-nowrap text-muted-foreground">
-                        {context.custom1Name ?? <T>Version</T>}
-                      </dt>
-                      <dd className="min-w-0 truncate text-foreground/90">{context.version}</dd>
-                    </>
-                  )}
-                  {context.computer && (
-                    <>
-                      <dt className="whitespace-nowrap text-muted-foreground">
-                        {context.custom2Name ?? <T>Computer</T>}
-                      </dt>
-                      <dd className="min-w-0 truncate text-foreground/90">{context.computer}</dd>
-                    </>
-                  )}
-                  {context.tags && context.tags.length > 0 && (
-                    <>
-                      <dt className="whitespace-nowrap text-muted-foreground">
-                        <T>Tags</T>
-                      </dt>
-                      <dd className="flex min-w-0 items-center gap-1 text-foreground/90">
-                        <TagIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-                        <span className="wrap-anywhere">{context.tags.join(", ")}</span>
-                      </dd>
-                    </>
-                  )}
+
+                  {optionalMetadataFields.map((field, index) => (
+                    <div
+                      key={field.key}
+                      data-field={field.key}
+                      className={optionalMetadataCellClass(index, optionalMetadataFields.length)}
+                    >
+                      <dt className={META_LABEL_CLASS}>{field.label}</dt>
+                      <dd className={META_VALUE_CLASS}>{field.value}</dd>
+                    </div>
+                  ))}
                 </dl>
               </div>
             )}

@@ -35,7 +35,10 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
     },
   ];
   return (
-    <div className="mt-3 grid max-w-3xl grid-cols-1 items-start gap-2 text-xs tabular-nums @md:grid-cols-2">
+    <div
+      data-slot="fogbugz-aufwand"
+      className="mt-2 grid grid-cols-1 items-start gap-2 text-xs tabular-nums @md:grid-cols-2"
+    >
       {zeilen.map(({ titel, buchung, soll, ist, monat, rest }, index) => {
         const prozent = (wert: number, basis: number) =>
           zahl.format(basis > 0 ? Math.round((wert * 100) / basis) : 0) + "%";
@@ -82,7 +85,7 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
         return (
           <details
             key={titel}
-            className="group rounded-sm border border-border/75 bg-card/35 px-2.5 py-1.5"
+            className="group rounded-sm border border-border bg-foreground/[0.025] px-2.5 py-1.5 dark:border-foreground/[0.15] dark:bg-foreground/[0.045]"
           >
             <SharedTooltipTrigger
               side="bottom"
@@ -105,7 +108,7 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
               />
               <span
                 aria-hidden="true"
-                className="relative col-span-3 flex h-1.5 overflow-hidden rounded-full bg-muted"
+                className="relative col-span-3 flex h-1.5 overflow-hidden rounded-full bg-foreground/[0.10] dark:bg-foreground/[0.12]"
               >
                 <span
                   className="rounded-l-full bg-info/55"
@@ -123,7 +126,9 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
                 )}
               </span>
             </SharedTooltipTrigger>
-            <div className="mt-2 border-t border-border/60 pt-2">{details}</div>
+            <div className="mt-2 border-t border-border/75 pt-2 dark:border-foreground/[0.09]">
+              {details}
+            </div>
           </details>
         );
       })}

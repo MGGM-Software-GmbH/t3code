@@ -101,7 +101,10 @@ export function FogBugzCaseHierarchy({
   if (!hasAny) return null;
 
   return (
-    <div className="mt-2.5 space-y-1.5 rounded-sm border bg-muted/25 px-2.5 py-1.5 text-xs">
+    <div
+      data-slot="fogbugz-case-hierarchy"
+      className="mt-2 space-y-1.5 rounded-sm border border-border bg-foreground/[0.025] px-2.5 py-1.5 text-xs dark:border-foreground/[0.15] dark:bg-foreground/[0.045]"
+    >
       {parent && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="shrink-0 font-medium text-muted-foreground">

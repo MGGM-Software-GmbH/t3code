@@ -4,6 +4,7 @@ import {
   ProjectId,
   WS_METHODS,
   type FogBugzCase,
+  type FogBugzCaseContext,
   type FogBugzCaseContextInput,
   type FogBugzCaseEvent,
   type FogBugzCaseNotificationEvent,
@@ -59,6 +60,8 @@ function parityFixture(
     revisedEvent903?: boolean;
     showXtStartButton?: boolean;
     threads?: FakeThread[];
+    omitHinweise?: boolean;
+    extraContext?: Partial<FogBugzCaseContext>;
   } = {},
 ) {
   const projectId = ProjectId.make("project-render");
@@ -500,37 +503,42 @@ function parityFixture(
           ...(unread.length > 0 ? { caseSnapshot: "snap-case-all" } : {}),
           events: notifications,
         },
-        hinweise: {
-          zielfehler: "",
-          zuordnungFehlt: !xtProjectId && !erstpruefung,
-          zuordnungText: !xtProjectId && !erstpruefung ? "XT project required!" : "",
-          freigabeFehlt: true,
-          freigabeText: "Approved hours required for this billable XT project.",
-          bugAbrechenbar: mainCase.categoryId === 1,
-          bugText: "Category Bug is assigned to a billable XT project.",
-          mehrGesamt: "",
-          mehrFreigabe: "",
-          erstpruefung,
-          metadatenZustand: erstpruefung ? "vorhanden" : "",
-          ...(erstpruefung
-            ? {
-                metadatenVorschlag: {
-                  vorschlagId: 50,
-                  werte: {
-                    falltitel: "Refined invoice export title",
-                    kategorie: 2,
-                    xtProjekt: "{XT-1111}",
-                    labels: [11],
-                  },
-                  katalog: {
-                    kategorien: { "2": "Feature" },
-                    xtProjekte: { "{XT-1111}": "Client -> Main XT" },
-                    labels: { "11": labelCatalog[1]! },
-                  },
-                },
-              }
-            : {}),
-        },
+        ...(options.omitHinweise
+          ? {}
+          : {
+              hinweise: {
+                zielfehler: "",
+                zuordnungFehlt: !xtProjectId && !erstpruefung,
+                zuordnungText: !xtProjectId && !erstpruefung ? "XT project required!" : "",
+                freigabeFehlt: true,
+                freigabeText: "Approved hours required for this billable XT project.",
+                bugAbrechenbar: mainCase.categoryId === 1,
+                bugText: "Category Bug is assigned to a billable XT project.",
+                mehrGesamt: "",
+                mehrFreigabe: "",
+                erstpruefung,
+                metadatenZustand: erstpruefung ? "vorhanden" : "",
+                ...(erstpruefung
+                  ? {
+                      metadatenVorschlag: {
+                        vorschlagId: 50,
+                        werte: {
+                          falltitel: "Refined invoice export title",
+                          kategorie: 2,
+                          xtProjekt: "{XT-1111}",
+                          labels: [11],
+                        },
+                        katalog: {
+                          kategorien: { "2": "Feature" },
+                          xtProjekte: { "{XT-1111}": "Client -> Main XT" },
+                          labels: { "11": labelCatalog[1]! },
+                        },
+                      },
+                    }
+                  : {}),
+              },
+            }),
+        ...options.extraContext,
       });
     },
     [WS_METHODS.issuesList]: (_input: IssueListInput) =>
@@ -1621,4 +1629,219 @@ it("keeps Tidy and Reload right-aligned on narrow mobile viewports with compact 
   } finally {
     if (!wasDark) document.documentElement.classList.remove("dark");
   }
+});
+
+it("renders aligned readonly metadata grid in FogBugz order with lifted dark surfaces and full-width effort cards", async () => {
+  const compositeOverDarkCanvas = (color: string) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "rgb(10, 10, 10)";
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = ctx.getImageData(0, 0, 1, 1).data;
+    return (red! + green! + blue!) / 3;
+  };
+
+  const { environment } = parityFixture({
+    showXtStartButton: true,
+    omitHinweise: true,
+    extraContext: {
+      teilprojekt: "Winter 2026",
+      xtProjectId: "{XT-1111}",
+      xtProjectName: "OPS-Mittlersoftware → Entwicklung",
+      effectiveXtProjectId: "{XT-1111}",
+      effectiveXtProjectName: "OPS-Mittlersoftware → Entwicklung",
+      xtFallId: 90,
+      xtFallTitle: "Parent epic case",
+      aufwand: {
+        hrsBillableEst: 0,
+        hrsXtBillable: 0,
+        hrsXtCurrentMonthBillable: 0,
+        hrsCurrEst: 0,
+        hrsXtTotal: 0.68,
+        hrsXtCurrentMonthTotal: 0.68,
+      },
+      notifications: {
+        serverNow: "2026-12-05T12:00:00Z",
+        events: [],
+      },
+    },
+  });
+  using _env = environment;
+  await using screen = await mountRoute("/issues");
+  await page.viewport(1800, 900);
+  await userEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "#100 External ticket without XT project" }),
+  );
+  await expect.element(screen.getByText("Latest follow-up comment")).toBeVisible();
+
+  const metaBox = screen.container.querySelector<HTMLElement>(
+    '[data-slot="fogbugz-header-metadata"][data-mode="readonly"]',
+  )!;
+  const hierarchyBox = screen.container.querySelector<HTMLElement>(
+    '[data-slot="fogbugz-case-hierarchy"]',
+  )!;
+  const aufwandBox = screen.container.querySelector<HTMLElement>('[data-slot="fogbugz-aufwand"]')!;
+  const fieldNodes = Array.from(metaBox.querySelectorAll<HTMLElement>("[data-field]"));
+  expect(fieldNodes.map((node) => node.dataset.field)).toEqual([
+    "project",
+    "area",
+    "milestone",
+    "category",
+    "assignee",
+    "status",
+    "priority",
+    "xt",
+  ]);
+
+  const cellRect = (name: string) =>
+    metaBox.querySelector<HTMLElement>(`[data-field="${name}"]`)!.getBoundingClientRect();
+
+  // Desktop 3-column grid matches FogBugz TopBar rows and aligns vertically across all rows.
+  expect(Math.abs(cellRect("project").top - cellRect("area").top)).toBeLessThan(1.5);
+  expect(Math.abs(cellRect("area").top - cellRect("milestone").top)).toBeLessThan(1.5);
+  expect(Math.abs(cellRect("category").top - cellRect("assignee").top)).toBeLessThan(1.5);
+  expect(Math.abs(cellRect("assignee").top - cellRect("status").top)).toBeLessThan(1.5);
+  expect(Math.abs(cellRect("priority").top - cellRect("xt").top)).toBeLessThan(1.5);
+
+  expect(Math.abs(cellRect("category").left - cellRect("project").left)).toBeLessThan(1.5);
+  expect(Math.abs(cellRect("assignee").left - cellRect("area").left)).toBeLessThan(1.5);
+  expect(Math.abs(cellRect("status").left - cellRect("milestone").left)).toBeLessThan(1.5);
+  expect(Math.abs(cellRect("priority").left - cellRect("project").left)).toBeLessThan(1.5);
+  expect(Math.abs(cellRect("xt").left - cellRect("area").left)).toBeLessThan(1.5);
+  expect(Math.abs(cellRect("xt").right - cellRect("milestone").right)).toBeLessThan(1.5);
+
+  // Effort cards use full header width instead of stopping at max-w-3xl.
+  const metaRect = metaBox.getBoundingClientRect();
+  const hierarchyRect = hierarchyBox.getBoundingClientRect();
+  const aufwandRect = aufwandBox.getBoundingClientRect();
+  expect(aufwandRect.width).toBeGreaterThan(768);
+  expect(Math.abs(hierarchyRect.right - metaRect.right)).toBeLessThan(1.5);
+  expect(Math.abs(aufwandRect.right - metaRect.right)).toBeLessThan(1.5);
+
+  const root = document.documentElement;
+  const wasDark = root.classList.contains("dark");
+  const prevProps = {
+    background: root.style.getPropertyValue("--background"),
+    foreground: root.style.getPropertyValue("--foreground"),
+    muted: root.style.getPropertyValue("--muted"),
+    border: root.style.getPropertyValue("--border"),
+  };
+  try {
+    root.classList.add("dark");
+    root.style.setProperty("--background", "#0a0a0a");
+    root.style.setProperty("--foreground", "#f5f5f5");
+    root.style.setProperty("--muted", "#111111");
+    root.style.setProperty("--border", "#191919");
+
+    const effortCard = aufwandBox.querySelector<HTMLElement>("details")!;
+    const effortTrack = effortCard.querySelector<HTMLElement>(
+      'summary > span[aria-hidden="true"]',
+    )!;
+    for (const box of [metaBox, hierarchyBox, effortCard]) {
+      const style = getComputedStyle(box);
+      expect(compositeOverDarkCanvas(style.backgroundColor)).toBeGreaterThanOrEqual(18);
+      expect(compositeOverDarkCanvas(style.borderTopColor)).toBeGreaterThanOrEqual(40);
+    }
+    expect(compositeOverDarkCanvas(getComputedStyle(effortTrack).backgroundColor)).toBeGreaterThan(
+      32,
+    );
+
+    // Edit mode preserves the same lifted outer surface and border contrast.
+    await userEvent.click(screen.getByRole("button", { name: "Edit case fields" }));
+    const editBox = screen.container.querySelector<HTMLElement>(
+      '[data-slot="fogbugz-header-metadata"][data-mode="edit"]',
+    )!;
+    expect(
+      compositeOverDarkCanvas(getComputedStyle(editBox).backgroundColor),
+    ).toBeGreaterThanOrEqual(18);
+    expect(
+      compositeOverDarkCanvas(getComputedStyle(editBox).borderTopColor),
+    ).toBeGreaterThanOrEqual(40);
+    await userEvent.click(screen.getByRole("button", { name: "Edit case fields" }));
+
+    // Narrow mobile viewport switches cleanly to 2 columns with full-width priority and XT cells.
+    await page.viewport(375, 820);
+    const metaDl = metaBox.querySelector<HTMLElement>("dl")!;
+    await vi.waitFor(() => {
+      expect(metaBox.getBoundingClientRect().width).toBeLessThan(360);
+    });
+    expect(metaDl.scrollWidth).toBeLessThanOrEqual(metaDl.clientWidth);
+    const mobileBoxWidth = metaDl.getBoundingClientRect().width;
+    expect(Math.abs(cellRect("project").top - cellRect("area").top)).toBeLessThan(1.5);
+    expect(cellRect("milestone").top).toBeGreaterThan(cellRect("project").bottom - 1.5);
+    expect(Math.abs(cellRect("priority").width - mobileBoxWidth)).toBeLessThan(1.5);
+    expect(Math.abs(cellRect("xt").width - mobileBoxWidth)).toBeLessThan(1.5);
+  } finally {
+    root.classList.toggle("dark", wasDark);
+    for (const [key, value] of Object.entries(prevProps)) {
+      const cssVar = `--${key}`;
+      if (value) root.style.setProperty(cssVar, value);
+      else root.style.removeProperty(cssVar);
+    }
+  }
+});
+
+it("appends populated optional metadata fields in FogBugz sidebar order with flush trailing spans", async () => {
+  const { environment } = parityFixture({
+    omitHinweise: true,
+    extraContext: {
+      correspondent: "customer@example.com",
+      dueAt: "2026-12-20T15:30:00Z",
+      tags: ["billing", "urgent"],
+      version: "9.4.2",
+      custom1Name: "Release version",
+      computer: "SRV-APP-01",
+      custom2Name: "Host",
+      notifications: {
+        serverNow: "2026-12-05T12:00:00Z",
+        events: [],
+      },
+    },
+  });
+  using _env = environment;
+  await using screen = await mountRoute("/issues");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "#100 External ticket without XT project" }),
+  );
+  await expect.element(screen.getByText("Latest follow-up comment")).toBeVisible();
+
+  const metaBox = screen.container.querySelector<HTMLElement>(
+    '[data-slot="fogbugz-header-metadata"][data-mode="readonly"]',
+  )!;
+  expect(
+    Array.from(metaBox.querySelectorAll<HTMLElement>("[data-field]")).map(
+      (node) => node.dataset.field,
+    ),
+  ).toEqual([
+    "project",
+    "area",
+    "milestone",
+    "category",
+    "assignee",
+    "status",
+    "priority",
+    "xt",
+    "correspondent",
+    "due",
+    "tags",
+    "version",
+    "computer",
+  ]);
+  expect(metaBox.querySelector('[data-field="milestone"]')?.textContent).toContain("Undecided");
+  expect(metaBox.querySelector('[data-field="xt"]')?.textContent).toContain("None");
+
+  const rect = (field: string) =>
+    metaBox.querySelector<HTMLElement>(`[data-field="${field}"]`)!.getBoundingClientRect();
+  expect(Math.abs(rect("correspondent").left - rect("project").left)).toBeLessThan(1.5);
+  expect(Math.abs(rect("due").left - rect("area").left)).toBeLessThan(1.5);
+  expect(Math.abs(rect("tags").left - rect("milestone").left)).toBeLessThan(1.5);
+  expect(Math.abs(rect("version").left - rect("project").left)).toBeLessThan(1.5);
+  expect(Math.abs(rect("computer").left - rect("area").left)).toBeLessThan(1.5);
+  expect(Math.abs(rect("computer").right - rect("milestone").right)).toBeLessThan(1.5);
 });
