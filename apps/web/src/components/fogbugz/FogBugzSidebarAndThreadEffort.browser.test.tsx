@@ -6,6 +6,8 @@ import {
   ProjectId,
   WS_METHODS,
   type FogBugzActiveXtTimer,
+  type FogBugzCaseContext,
+  type FogBugzCaseContextInput,
   type FogBugzStartXtTimerInput,
   type FogBugzStopXtTimerInput,
   type FogBugzThreadLink,
@@ -25,6 +27,7 @@ import { selectThreadPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 import { fogbugzEnvironment } from "~/state/fogbugz";
+import { FogBugzIssueDetail } from "./FogBugzIssueDetail";
 import { FogBugzThreadContext } from "./FogBugzThreadContext";
 import {
   ENVIRONMENT_ID,
@@ -127,9 +130,31 @@ it("renders the running XpertTimer indicator in the sidebar header, opens its ca
 
   const timerPill = screen.getByTestId("sidebar-fogbugz-xt-timer");
   await expect.element(timerPill).toBeVisible();
-  expect(timerPill.element().textContent).toContain("1:02");
+  const durationEl = timerPill.getByText("1:02", { exact: true });
+  const caseNumberEl = timerPill.getByText("#54795", { exact: true });
+  await expect.element(durationEl).toBeVisible();
+  await expect.element(caseNumberEl).toBeVisible();
   expect(timerPill.element().textContent).not.toMatch(/\d+:\d{2}:\d{2}/);
-  expect(timerPill.element().textContent).toContain("#54795");
+  expect(caseNumberEl.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
+    durationEl.element().getBoundingClientRect().right,
+  );
+  const wasDark = document.documentElement.classList.contains("dark");
+  document.documentElement.classList.add("dark");
+  try {
+    const pillStyle = getComputedStyle(timerPill.element());
+    expect(pillStyle.borderTopWidth).toBe("1px");
+    expect(pillStyle.borderTopStyle).toBe("solid");
+    const slashAlpha = pillStyle.borderTopColor.match(/\/\s*([0-9.]+)\s*\)/);
+    const rgbaAlpha = pillStyle.borderTopColor.match(/rgba?\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\s*\)/);
+    const borderAlpha = slashAlpha
+      ? Number.parseFloat(slashAlpha[1]!)
+      : rgbaAlpha
+        ? Number.parseFloat(rgbaAlpha[1]!)
+        : 1;
+    expect(borderAlpha).toBeGreaterThanOrEqual(0.2);
+  } finally {
+    if (!wasDark) document.documentElement.classList.remove("dark");
+  }
 
   // Open details popover to inspect full FogBugz timer details without seconds.
   await userEvent.click(timerPill.getByRole("button", { name: /XpertTimer details/ }));
@@ -552,4 +577,259 @@ it("opens linked FogBugz cases in the browser by default and in a native right-p
   await expect
     .element(unauthenticatedScreen.getByRole("button", { name: "Open FogBugz case", exact: true }))
     .toBeDisabled();
+});
+
+it("switches XT-Start to XT-Stop in case panel and Thread Details while running and reverts on switch or stop", async () => {
+  using _settings = withClientSettingsScope();
+  const baseUrl = "https://fogbugz.example/FogBugz/";
+  const connectionId = "xt-toggle-conn";
+  const thread54795 = threadWithHistory("xt-toggle-thread-54795", 1);
+  const thread54796 = threadWithHistory("xt-toggle-thread-54796", 1);
+  const thread54797 = threadWithHistory("xt-toggle-thread-54797", 1);
+  const startedCases: Array<number> = [];
+  const stopPayloads: Array<typeof FogBugzStopXtTimerInput.Type> = [];
+  let failNextStop = false;
+  let activeFetchCount = 0;
+  let timerState: FogBugzActiveXtTimer = {
+    active: false,
+    serverNow: "2026-12-06T19:30:00Z",
+  };
+
+  const makeCaseContext = (caseId: number, showXtStartButton: boolean): FogBugzCaseContext => ({
+    case: {
+      id: caseId,
+      title: `Case #${caseId}`,
+      projectId: 12,
+      projectName: "OPS",
+      status: "2 In Arbeit",
+      open: true,
+      assignedTo: 7,
+      assignedToName: "Manuel Stolte",
+      priority: "Must Fix (P3)",
+      priorityId: 3,
+      categoryId: 2,
+      categoryName: "Feature",
+      categoryIconType: 2,
+      url: `${baseUrl}default.asp?${caseId}`,
+    },
+    mggmView: true,
+    showXtStartButton,
+    canStartXtTimer: showXtStartButton,
+    events: [
+      {
+        id: caseId * 10,
+        eventType: 1,
+        author: "Manuel Stolte",
+        createdAt: "2026-12-06T18:00:00Z",
+        text: `Body for #${caseId}`,
+        verb: "Opened",
+        evtDescription: "Opened by Manuel Stolte",
+      },
+    ],
+  });
+
+  const makeThreadLink = (
+    threadId: typeof thread54795.id,
+    caseId: number,
+    showXtStart: boolean,
+  ): typeof FogBugzThreadLink.Type => ({
+    threadId,
+    projectId: ProjectId.make("project-render"),
+    caseId,
+    title: `Case #${caseId}`,
+    url: `${baseUrl}default.asp?${caseId}`,
+    ...(showXtStart ? { xtStart: { show: true, canStart: true, projectName: "OPS > Core" } } : {}),
+  });
+
+  const environment = installFakeEnvironment([thread54795, thread54796, thread54797], {
+    fogbugzIssues: true,
+    [WS_METHODS.fogbugzStatus]: () =>
+      Effect.succeed({
+        connection: {
+          id: connectionId,
+          baseUrl,
+          personId: 7,
+          personName: "Manuel Stolte",
+          authenticated: true,
+          capabilities: { caseGit: false },
+        },
+        projects: [
+          {
+            projectId: ProjectId.make("project-render"),
+            fogbugzProjectId: 12,
+            fogbugzProjectGroupId: null,
+          },
+        ],
+        threads: [],
+      }),
+    [WS_METHODS.fogbugzActiveXtTimer]: () => {
+      activeFetchCount += 1;
+      return Effect.succeed(timerState);
+    },
+    [WS_METHODS.fogbugzCaseContext]: (input: typeof FogBugzCaseContextInput.Type) =>
+      Effect.succeed(makeCaseContext(input.caseId, input.caseId !== 54797)),
+    [WS_METHODS.fogbugzThread]: ({ threadId }: { threadId: typeof thread54795.id }) => {
+      if (threadId === thread54795.id) return Effect.succeed(makeThreadLink(threadId, 54795, true));
+      if (threadId === thread54796.id) return Effect.succeed(makeThreadLink(threadId, 54796, true));
+      return Effect.succeed(makeThreadLink(threadId, 54797, false));
+    },
+    [WS_METHODS.fogbugzStartXtTimer]: (input: typeof FogBugzStartXtTimerInput.Type) => {
+      startedCases.push(input.caseId);
+      timerState = {
+        active: true,
+        serverNow: "2026-12-06T19:31:00Z",
+        uuidXtTime: `{TIME-${input.caseId}}`,
+        uuidXtProject: "{XT-1}",
+        projectLabel: "MGGM > OPS > Core",
+        secondsActive: 120,
+        minutesToday: 60,
+        syncConfirmed: true,
+        paused: false,
+        activeTimers: 1,
+        caseId: input.caseId,
+        caseTitle: `Case #${input.caseId}`,
+      };
+      return Effect.void;
+    },
+    [WS_METHODS.fogbugzStopXtTimer]: (input: typeof FogBugzStopXtTimerInput.Type) => {
+      stopPayloads.push(input);
+      if (failNextStop) {
+        failNextStop = false;
+        return Effect.fail(new FogBugzError({ code: "response" }));
+      }
+      timerState = { active: false, serverNow: "2026-12-06T19:32:00Z" };
+      return Effect.void;
+    },
+  });
+  using _env = environment;
+  appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId: ENVIRONMENT_ID, input: {} }));
+  appAtomRegistry.refresh(
+    fogbugzEnvironment.activeXtTimer({ environmentId: ENVIRONMENT_ID, input: {} }),
+  );
+
+  await page.viewport(960, 760);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <div className="grid grid-cols-2 gap-4 bg-background p-4">
+        <div data-testid="details-54795" className="w-72">
+          <FogBugzThreadContext
+            threadRef={{ environmentId: ENVIRONMENT_ID, threadId: thread54795.id }}
+            display="details"
+          />
+        </div>
+        <div data-testid="details-54796" className="w-72">
+          <FogBugzThreadContext
+            threadRef={{ environmentId: ENVIRONMENT_ID, threadId: thread54796.id }}
+            display="details"
+          />
+        </div>
+        <div data-testid="panel-54795" className="h-60 overflow-hidden rounded-md border">
+          <FogBugzIssueDetail
+            environmentId={ENVIRONMENT_ID}
+            caseId={54795}
+            host={`fogbugz:${baseUrl}`}
+          />
+        </div>
+        <div data-testid="panel-54796" className="h-60 overflow-hidden rounded-md border">
+          <FogBugzIssueDetail
+            environmentId={ENVIRONMENT_ID}
+            caseId={54796}
+            host={`fogbugz:${baseUrl}`}
+          />
+        </div>
+        <div data-testid="details-54797" className="w-72">
+          <FogBugzThreadContext
+            threadRef={{ environmentId: ENVIRONMENT_ID, threadId: thread54797.id }}
+            display="details"
+          />
+        </div>
+      </div>
+    </AppAtomRegistryProvider>,
+  );
+
+  const details54795 = screen.getByTestId("details-54795");
+  const details54796 = screen.getByTestId("details-54796");
+  const details54797 = screen.getByTestId("details-54797");
+  const panel54795 = screen.getByTestId("panel-54795");
+  const panel54796 = screen.getByTestId("panel-54796");
+
+  // Idle: #54795 and #54796 show XT-Start; #54797 without XT project shows no button.
+  await expect.element(details54795.getByRole("button", { name: "XT-Start" })).toBeVisible();
+  await expect.element(panel54795.getByRole("button", { name: "XT-Start" })).toBeVisible();
+  await expect.element(details54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
+  await expect.element(panel54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
+  expect(details54797.getByRole("button", { name: /XT-/ }).elements()).toHaveLength(0);
+
+  // Start #54795 from Thread Details -> both #54795 surfaces turn into XT-Stop with square icon.
+  await userEvent.click(details54795.getByRole("button", { name: "XT-Start" }));
+  await expect.element(details54795.getByRole("button", { name: "XT-Stop" })).toBeVisible();
+  await expect.element(panel54795.getByRole("button", { name: "XT-Stop" })).toBeVisible();
+  expect(
+    details54795.getByRole("button", { name: "XT-Stop" }).element().querySelector("rect"),
+  ).not.toBeNull();
+  expect(
+    panel54795.getByRole("button", { name: "XT-Stop" }).element().querySelector("rect"),
+  ).not.toBeNull();
+  await expect.element(details54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
+  await expect.element(panel54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
+  expect(startedCases).toEqual([54795]);
+
+  // Switching timer to #54796 flips #54795 back to XT-Start and #54796 to XT-Stop everywhere.
+  await userEvent.click(panel54796.getByRole("button", { name: "XT-Start" }));
+  await expect.element(details54795.getByRole("button", { name: "XT-Start" })).toBeVisible();
+  await expect.element(panel54795.getByRole("button", { name: "XT-Start" })).toBeVisible();
+  await expect.element(details54796.getByRole("button", { name: "XT-Stop" })).toBeVisible();
+  await expect.element(panel54796.getByRole("button", { name: "XT-Stop" })).toBeVisible();
+  expect(startedCases).toEqual([54795, 54796]);
+
+  // Locked stop reason disables XT-Stop and exposes the reason via tooltip.
+  timerState = { ...timerState, stopUnavailableReason: "Desktop sync pending" };
+  appAtomRegistry.refresh(
+    fogbugzEnvironment.activeXtTimer({ environmentId: ENVIRONMENT_ID, input: {} }),
+  );
+  await expect.element(panel54796.getByRole("button", { name: "XT-Stop" })).toBeDisabled();
+  await expect.element(details54796.getByRole("button", { name: "XT-Stop" })).toBeDisabled();
+
+  // Clear lock, verify stop error refreshes activeXtTimer and re-enables button.
+  const { stopUnavailableReason: _removed, ...unlockedTimer } = timerState;
+  timerState = unlockedTimer;
+  appAtomRegistry.refresh(
+    fogbugzEnvironment.activeXtTimer({ environmentId: ENVIRONMENT_ID, input: {} }),
+  );
+  await expect.element(panel54796.getByRole("button", { name: "XT-Stop" })).toBeEnabled();
+  const fetchesBeforeFailedStop = activeFetchCount;
+  failNextStop = true;
+  await userEvent.click(panel54796.getByRole("button", { name: "XT-Stop" }));
+  await vi.waitFor(() => expect(activeFetchCount).toBeGreaterThan(fetchesBeforeFailedStop));
+  await expect.element(panel54796.getByRole("button", { name: "XT-Stop" })).toBeEnabled();
+
+  // Successful stop sends account-bound payload and flips #54796 back to XT-Start everywhere.
+  await userEvent.click(details54796.getByRole("button", { name: "XT-Stop" }));
+  await expect.element(details54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
+  await expect.element(panel54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
+  expect(stopPayloads.at(-1)).toEqual({
+    connectionId,
+    baseUrl,
+    personId: 7,
+    uuidXtTime: "{TIME-54796}",
+  });
+
+  // Even without showXtStart, an active timer on #54797 still renders XT-Stop and clears on stop.
+  timerState = {
+    active: true,
+    serverNow: "2026-12-06T19:33:00Z",
+    uuidXtTime: "{TIME-54797}",
+    secondsActive: 60,
+    caseId: 54797,
+    caseTitle: "Case #54797",
+  };
+  appAtomRegistry.refresh(
+    fogbugzEnvironment.activeXtTimer({ environmentId: ENVIRONMENT_ID, input: {} }),
+  );
+  await expect.element(details54797.getByRole("button", { name: "XT-Stop" })).toBeVisible();
+  await userEvent.click(details54797.getByRole("button", { name: "XT-Stop" }));
+  await expect
+    .element(details54797.getByRole("button", { name: "XT-Stop" }))
+    .not.toBeInTheDocument();
+  expect(details54797.getByRole("button", { name: /XT-/ }).elements()).toHaveLength(0);
 });
