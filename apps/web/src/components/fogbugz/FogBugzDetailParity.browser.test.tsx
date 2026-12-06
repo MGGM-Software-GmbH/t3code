@@ -57,6 +57,7 @@ function parityFixture(
     mostRecentEventFirst?: boolean;
     allowEventReactions?: boolean;
     revisedEvent903?: boolean;
+    showXtStartButton?: boolean;
     threads?: FakeThread[];
   } = {},
 ) {
@@ -414,6 +415,7 @@ function parityFixture(
         canChangeLabels: true,
         allowEventReactions: options.allowEventReactions ?? true,
         caseNotificationsEnabled: true,
+        ...(options.showXtStartButton ? { showXtStartButton: true, canStartXtTimer: true } : {}),
         ...(xtProjectId ? { xtProjectId, xtProjectName } : {}),
         parent: {
           id: 90,
@@ -443,6 +445,40 @@ function parityFixture(
             readable: true,
             open: false,
             title: "Closed child task",
+            status: "Closed",
+            categoryId: 1,
+            categoryName: "Bug",
+            categoryIconType: 1,
+          },
+        ],
+        related: [
+          {
+            id: 103,
+            readable: true,
+            open: true,
+            title: "Related billing case",
+            status: "1 ToDo",
+            categoryId: 2,
+            categoryName: "Feature",
+            categoryIconType: 2,
+          },
+          {
+            id: 104,
+            readable: true,
+            open: false,
+            title: "Closed related task",
+            status: "Closed",
+            categoryId: 1,
+            categoryName: "Bug",
+            categoryIconType: 1,
+          },
+        ],
+        duplicates: [
+          {
+            id: 105,
+            readable: true,
+            open: false,
+            title: "Duplicate report",
             status: "Closed",
             categoryId: 1,
             categoryName: "Bug",
@@ -611,11 +647,17 @@ it("renders styled labels, pinned top + newest-first events, inline editing, rea
   await expect.element(screen.getByRole("button", { name: "XT: Client -> Main XT" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Remove label Billing" })).toBeVisible();
 
-  // 8. Parent & collapsed subcases navigation opens native FogBugz tab
+  // 8. Parent & collapsed subcases/related/duplicates navigation opens native FogBugz tab
   await expect.element(screen.getByText("Open child task")).not.toBeVisible();
+  await expect.element(screen.getByText("Related billing case")).not.toBeVisible();
+  await expect.element(screen.getByText("Duplicate report")).not.toBeVisible();
   await userEvent.click(screen.getByText("Subcases (1 open, 1 closed)"));
   await expect.element(screen.getByText("Open child task")).toBeVisible();
   await expect.element(screen.getByText("Show 1 closed subcases")).toBeVisible();
+  await userEvent.click(screen.getByText("Related cases (2)"));
+  await expect.element(screen.getByText("Related billing case")).toBeVisible();
+  await userEvent.click(screen.getByText("Duplicates (1)"));
+  await expect.element(screen.getByText("Duplicate report")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: /#90.*Parent epic case/ }));
   await expect.element(screen.getByText("Parent epic overview")).toBeVisible();
 });
@@ -1427,4 +1469,64 @@ it("toggles compact readonly header vs comboboxes, renders icon-only composer sw
       ),
     ).toBe(true),
   );
+});
+
+it("keeps Tidy and Reload right-aligned on narrow mobile viewports with compact header line-height", async () => {
+  const { environment } = parityFixture({ allowEventReactions: true, showXtStartButton: true });
+  using _env = environment;
+  await using screen = await mountRoute("/issues");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "#100 External ticket without XT project" }),
+  );
+  await expect.element(screen.getByText("Latest follow-up comment")).toBeVisible();
+
+  const headerTop = screen.container.querySelector<HTMLElement>(
+    '[data-slot="fogbugz-header-top"]',
+  )!;
+  const rightActions = screen.container.querySelector<HTMLElement>(
+    '[data-slot="fogbugz-header-right-actions"]',
+  )!;
+  const projectLink = headerTop.querySelector<HTMLElement>("a")!;
+  const xtStartBtn = screen.getByRole("button", { name: "XT-Start" }).element();
+  const refreshBtn = screen.getByRole("button", { name: "Refresh case" }).element();
+  const tidySwitch = screen.getByRole("switch", { name: "Tidy" }).element();
+
+  // Desktop: project link, XT-Start, Tidy, and Reload share one line with controls right-aligned.
+  expect(
+    Math.abs(rightActions.getBoundingClientRect().right - headerTop.getBoundingClientRect().right),
+  ).toBeLessThan(2);
+  expect(
+    Math.abs(xtStartBtn.getBoundingClientRect().top - projectLink.getBoundingClientRect().top),
+  ).toBeLessThan(12);
+
+  // Mobile (375px): actions wrap below the project link, XT-Start stays left, Tidy & Reload stay right-aligned.
+  await page.viewport(375, 700);
+  await vi.waitFor(() => {
+    expect(headerTop.getBoundingClientRect().width).toBeLessThan(360);
+  });
+
+  const headerTopRect = headerTop.getBoundingClientRect();
+  const projectLinkRect = projectLink.getBoundingClientRect();
+  const rightActionsRect = rightActions.getBoundingClientRect();
+  const xtStartRect = xtStartBtn.getBoundingClientRect();
+  const refreshRect = refreshBtn.getBoundingClientRect();
+  const tidyRect = tidySwitch.getBoundingClientRect();
+
+  expect(xtStartRect.top).toBeGreaterThanOrEqual(projectLinkRect.bottom - 2);
+  expect(Math.abs(xtStartRect.left - headerTopRect.left)).toBeLessThan(2);
+  expect(Math.abs(rightActionsRect.right - headerTopRect.right)).toBeLessThan(2);
+  expect(Math.abs(refreshRect.right - headerTopRect.right)).toBeLessThan(2);
+  expect(tidyRect.left).toBeGreaterThan(xtStartRect.right + 20);
+
+  // Readonly header values use tight 16px (leading-4) line height.
+  const metadataDl = screen.container.querySelector<HTMLElement>(
+    '[data-slot="fogbugz-header-metadata"] dl',
+  )!;
+  expect(Number.parseFloat(getComputedStyle(metadataDl).lineHeight)).toBeLessThanOrEqual(16.5);
+
+  // Subcases, Related cases, and Duplicates stay collapsed by default.
+  await expect.element(screen.getByText("Open child task")).not.toBeVisible();
+  await expect.element(screen.getByText("Related billing case")).not.toBeVisible();
+  await expect.element(screen.getByText("Duplicate report")).not.toBeVisible();
 });

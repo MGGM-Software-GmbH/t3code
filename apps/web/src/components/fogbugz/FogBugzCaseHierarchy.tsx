@@ -119,11 +119,11 @@ export function FogBugzCaseHierarchy({
         </div>
       )}
       {(openSubcases.length > 0 || closedSubcases.length > 0) && (
-        <details className="group">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground">
+        <details className="group/subcases">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
             <ChevronRightIcon
               aria-hidden
-              className="size-3 shrink-0 transition-transform group-open:rotate-90"
+              className="size-3 shrink-0 transition-transform group-open/subcases:rotate-90"
             />
             <CornerDownRightIcon aria-hidden className="size-3.5 shrink-0" />
             <span>
@@ -160,7 +160,7 @@ export function FogBugzCaseHierarchy({
                 </ul>
               ) : (
                 <details className="group/closed pl-4">
-                  <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-muted-foreground hover:text-foreground">
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
                     <ChevronRightIcon
                       aria-hidden
                       className="size-3 transition-transform group-open/closed:rotate-90"
@@ -182,35 +182,45 @@ export function FogBugzCaseHierarchy({
         </details>
       )}
       {related && related.length > 0 && (
-        <div className="space-y-1">
-          <div className="flex items-center gap-1.5 font-medium text-muted-foreground">
-            <Link2Icon aria-hidden className="size-3.5" />
+        <details className="group/related">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3 shrink-0 transition-transform group-open/related:rotate-90"
+            />
+            <Link2Icon aria-hidden className="size-3.5 shrink-0" />
             <span>
-              <T>Related cases</T>
+              <T>Related cases</T> ({related.length})
             </span>
-          </div>
-          <ul className="space-y-1 pl-4">
+          </summary>
+          <ul className="mt-1.5 space-y-1 pl-4">
             {related.map((item) => (
               <li key={item.id} className="min-w-0">
                 <RelationLink item={item} baseUrl={baseUrl} onOpenCase={onOpenCase} />
               </li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
       {duplicates && duplicates.length > 0 && (
-        <div className="space-y-1">
-          <div className="font-medium text-muted-foreground">
-            <T>Duplicates</T>
-          </div>
-          <ul className="space-y-1 pl-4">
+        <details className="group/duplicates">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3 shrink-0 transition-transform group-open/duplicates:rotate-90"
+            />
+            <span>
+              <T>Duplicates</T> ({duplicates.length})
+            </span>
+          </summary>
+          <ul className="mt-1.5 space-y-1 pl-4">
             {duplicates.map((item) => (
               <li key={item.id} className="min-w-0">
                 <RelationLink item={item} baseUrl={baseUrl} onOpenCase={onOpenCase} />
               </li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
     </div>
   );

@@ -1029,10 +1029,13 @@ function ConnectedCase({
         tabIndex={-1}
         className="@container min-h-0 flex-1 overflow-y-auto p-4 outline-none"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          data-slot="fogbugz-header-top"
+          className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5"
+        >
           {context && (
             <a
-              className="min-w-44 flex-1 truncate text-sm text-muted-foreground hover:underline"
+              className="min-w-44 basis-44 grow-[999] truncate text-sm text-muted-foreground hover:underline"
               href={context.url}
               target="_blank"
               rel="noopener noreferrer"
@@ -1040,7 +1043,10 @@ function ConnectedCase({
               {context.case.projectName} #{caseId}
             </a>
           )}
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          <div
+            data-slot="fogbugz-header-actions"
+            className="ml-auto flex min-w-0 max-w-full grow flex-wrap items-center gap-2"
+          >
             {context && mggmView && context.showXtStartButton && (
               <SharedTooltipTrigger
                 label={xtStartTooltip}
@@ -1057,41 +1063,46 @@ function ConnectedCase({
                 </Button>
               </SharedTooltipTrigger>
             )}
-            <SharedTooltipTrigger
-              label={gt("Hide empty edit events without comments, attachments, or pins")}
-              render={
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" />
-              }
+            <div
+              data-slot="fogbugz-header-right-actions"
+              className="ml-auto flex items-center gap-2"
             >
-              <Switch
-                size="sm"
-                checked={tidyEnabled}
-                onCheckedChange={handleToggleTidy}
-                aria-label={gt("Tidy", {
-                  $context: "FogBugz filter toggle to hide empty metadata-only edits",
-                })}
-              />
-              <span>
-                <T context="FogBugz filter toggle to hide empty metadata-only edits">Tidy</T>
-              </span>
-            </SharedTooltipTrigger>
-            {context?.projektVerknuepfungen && threadTarget && (
-              <FogBugzFallThreads
-                environmentId={environmentId}
-                target={threadTarget}
-                verknuepfungen={context.projektVerknuepfungen}
-                refresh={refreshCase}
-              />
-            )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={gt("Refresh case")}
-              onClick={refreshCase}
-              disabled={detail.isPending}
-            >
-              <RefreshIcon size="sm" refreshing={detail.isPending} />
-            </Button>
+              <SharedTooltipTrigger
+                label={gt("Hide empty edit events without comments, attachments, or pins")}
+                render={
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" />
+                }
+              >
+                <Switch
+                  size="sm"
+                  checked={tidyEnabled}
+                  onCheckedChange={handleToggleTidy}
+                  aria-label={gt("Tidy", {
+                    $context: "FogBugz filter toggle to hide empty metadata-only edits",
+                  })}
+                />
+                <span>
+                  <T context="FogBugz filter toggle to hide empty metadata-only edits">Tidy</T>
+                </span>
+              </SharedTooltipTrigger>
+              {context?.projektVerknuepfungen && threadTarget && (
+                <FogBugzFallThreads
+                  environmentId={environmentId}
+                  target={threadTarget}
+                  verknuepfungen={context.projektVerknuepfungen}
+                  refresh={refreshCase}
+                />
+              )}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={gt("Refresh case")}
+                onClick={refreshCase}
+                disabled={detail.isPending}
+              >
+                <RefreshIcon size="sm" refreshing={detail.isPending} />
+              </Button>
+            </div>
           </div>
         </div>
 
@@ -1530,9 +1541,9 @@ function ConnectedCase({
               <div
                 data-slot="fogbugz-header-metadata"
                 data-mode="readonly"
-                className="mt-2 rounded-sm border border-border/60 bg-muted/20 px-2.5 py-2 text-xs"
+                className="mt-2 rounded-sm border border-border/60 bg-muted/20 px-2.5 py-1.5 text-xs"
               >
-                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-5 text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-4 text-muted-foreground">
                   <span className="inline-flex items-center gap-1 text-foreground/90">
                     {activeStaged.category !== undefined && (
                       <span
@@ -1593,7 +1604,7 @@ function ConnectedCase({
                     </span>
                   )}
                   {context.intern && (
-                    <span className="inline-flex h-5 items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 leading-none font-semibold text-foreground/90">
+                    <span className="inline-flex h-4.5 items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 leading-none font-semibold text-foreground/90">
                       <LockIcon aria-hidden className="size-3" />
                       <span className="[text-box:trim-both_cap_alphabetic]">
                         {gt("Internal case")}
@@ -1602,7 +1613,7 @@ function ConnectedCase({
                   )}
                 </div>
 
-                <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 leading-5 @lg:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] @lg:gap-x-4">
+                <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-px leading-4 @lg:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] @lg:gap-x-4">
                   <dt className="whitespace-nowrap text-muted-foreground">
                     <T>Assigned</T>
                   </dt>
