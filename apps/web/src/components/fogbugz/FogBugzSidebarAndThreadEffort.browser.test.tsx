@@ -610,8 +610,10 @@ it("switches XT-Start to XT-Stop in case panel and Thread Details while running 
       categoryId: 2,
       categoryName: "Feature",
       categoryIconType: 2,
-      url: `${baseUrl}default.asp?${caseId}`,
+      notifiedAt: null,
+      updatedAt: "2026-12-06T18:00:00Z",
     },
+    url: `${baseUrl}default.asp?${caseId}`,
     mggmView: true,
     showXtStartButton,
     canStartXtTimer: showXtStartButton,
@@ -753,14 +755,14 @@ it("switches XT-Start to XT-Stop in case panel and Thread Details while running 
   const panel54795 = screen.getByTestId("panel-54795");
   const panel54796 = screen.getByTestId("panel-54796");
 
-  // Idle: #54795 and #54796 show XT-Start; #54797 without XT project shows no button.
+  // Idle: mapped cases show XT-Start; the unmapped case shows no button.
   await expect.element(details54795.getByRole("button", { name: "XT-Start" })).toBeVisible();
   await expect.element(panel54795.getByRole("button", { name: "XT-Start" })).toBeVisible();
   await expect.element(details54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
   await expect.element(panel54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
   expect(details54797.getByRole("button", { name: /XT-/ }).elements()).toHaveLength(0);
 
-  // Start #54795 from Thread Details -> both #54795 surfaces turn into XT-Stop with square icon.
+  // Starting from Thread Details flips both surfaces of the active case to XT-Stop.
   await userEvent.click(details54795.getByRole("button", { name: "XT-Start" }));
   await expect.element(details54795.getByRole("button", { name: "XT-Stop" })).toBeVisible();
   await expect.element(panel54795.getByRole("button", { name: "XT-Stop" })).toBeVisible();
@@ -774,7 +776,7 @@ it("switches XT-Start to XT-Stop in case panel and Thread Details while running 
   await expect.element(panel54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
   expect(startedCases).toEqual([54795]);
 
-  // Switching timer to #54796 flips #54795 back to XT-Start and #54796 to XT-Stop everywhere.
+  // Switching to another case flips the previous case back to XT-Start everywhere.
   await userEvent.click(panel54796.getByRole("button", { name: "XT-Start" }));
   await expect.element(details54795.getByRole("button", { name: "XT-Start" })).toBeVisible();
   await expect.element(panel54795.getByRole("button", { name: "XT-Start" })).toBeVisible();
@@ -782,7 +784,7 @@ it("switches XT-Start to XT-Stop in case panel and Thread Details while running 
   await expect.element(panel54796.getByRole("button", { name: "XT-Stop" })).toBeVisible();
   expect(startedCases).toEqual([54795, 54796]);
 
-  // Locked stop reason disables XT-Stop and exposes the reason via tooltip.
+  // Locked stop reason disables XT-Stop across both surfaces.
   timerState = { ...timerState, stopUnavailableReason: "Desktop sync pending" };
   appAtomRegistry.refresh(
     fogbugzEnvironment.activeXtTimer({ environmentId: ENVIRONMENT_ID, input: {} }),
@@ -790,7 +792,7 @@ it("switches XT-Start to XT-Stop in case panel and Thread Details while running 
   await expect.element(panel54796.getByRole("button", { name: "XT-Stop" })).toBeDisabled();
   await expect.element(details54796.getByRole("button", { name: "XT-Stop" })).toBeDisabled();
 
-  // Clear lock, verify stop error refreshes activeXtTimer and re-enables button.
+  // Clear lock and verify a failed stop refreshes the active timer without locking the button.
   const { stopUnavailableReason: _removed, ...unlockedTimer } = timerState;
   timerState = unlockedTimer;
   appAtomRegistry.refresh(
@@ -803,7 +805,7 @@ it("switches XT-Start to XT-Stop in case panel and Thread Details while running 
   await vi.waitFor(() => expect(activeFetchCount).toBeGreaterThan(fetchesBeforeFailedStop));
   await expect.element(panel54796.getByRole("button", { name: "XT-Stop" })).toBeEnabled();
 
-  // Successful stop sends account-bound payload and flips #54796 back to XT-Start everywhere.
+  // Successful stop sends account-bound payload and flips the case back to XT-Start everywhere.
   await userEvent.click(details54796.getByRole("button", { name: "XT-Stop" }));
   await expect.element(details54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
   await expect.element(panel54796.getByRole("button", { name: "XT-Start" })).toBeVisible();
@@ -814,7 +816,7 @@ it("switches XT-Start to XT-Stop in case panel and Thread Details while running 
     uuidXtTime: "{TIME-54796}",
   });
 
-  // Even without showXtStart, an active timer on #54797 still renders XT-Stop and clears on stop.
+  // Even without showXtStart, an active timer still renders XT-Stop and clears on stop.
   timerState = {
     active: true,
     serverNow: "2026-12-06T19:33:00Z",

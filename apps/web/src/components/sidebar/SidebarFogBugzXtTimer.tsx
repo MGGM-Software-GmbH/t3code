@@ -192,8 +192,8 @@ function ActiveXtTimerBadge({
       className={cn(
         "ml-auto flex min-w-0 shrink items-center gap-0.5 overflow-hidden rounded-md border px-1.5 py-0.5 text-2xs tabular-nums [-webkit-app-region:no-drag]",
         onBackdrop
-          ? "border-white/25 bg-black/35 text-white"
-          : "border-border/75 bg-card/60 text-foreground/85",
+          ? "border-white/30 bg-black/40 text-white"
+          : "border-foreground/18 bg-card/80 text-foreground/90 dark:border-foreground/22 dark:bg-foreground/[0.06]",
       )}
     >
       <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
@@ -240,8 +240,8 @@ function ActiveXtTimerBadge({
           {timer.caseId && (
             <span
               className={cn(
-                "hidden min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap font-mono leading-none [text-box:trim-both_cap_alphabetic] @[17rem]/sidebar-header:inline",
-                onBackdrop ? "text-white/75" : "text-muted-foreground",
+                "ml-0.5 min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap font-mono leading-none [text-box:trim-both_cap_alphabetic]",
+                onBackdrop ? "text-white/80" : "text-foreground/70",
               )}
             >
               #{timer.caseId}

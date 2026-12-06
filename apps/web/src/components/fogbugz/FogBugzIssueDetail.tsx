@@ -11,7 +11,6 @@ import {
   MailIcon,
   PencilIcon,
   PinIcon,
-  PlayIcon,
   SlidersHorizontalIcon,
   TagIcon,
   XIcon,
@@ -48,6 +47,7 @@ import { FogBugzAufwand } from "./FogBugzAufwand";
 import { FogBugzFallThreads } from "./FogBugzFallThreads";
 import { FogBugzCaseLabelsBar } from "./FogBugzCaseLabelsBar";
 import { FogBugzCaseHierarchy } from "./FogBugzCaseHierarchy";
+import { FogBugzXtTimerButton, isXtTimerRunningForCase } from "./FogBugzXtTimerButton";
 import { FogBugzCaseAlerts } from "./FogBugzCaseAlerts";
 import { FogBugzCaseEventCard } from "./FogBugzCaseEventCard";
 import { FogBugzCommentComposer, type StagedCaseChangeChip } from "./FogBugzCommentComposer";
@@ -388,11 +388,8 @@ function ConnectedCase({
   const gt = useGT();
   const instanceId = useId();
   const canWrite = useAtomValue(fogbugzEnvironment.updateCase.permissionAtom(environmentId));
-  const canStartXt = useAtomValue(fogbugzEnvironment.startXtTimer.permissionAtom(environmentId));
   const update = useAtomCommand(fogbugzEnvironment.updateCase, { reportFailure: false });
-  const startXt = useAtomCommand(fogbugzEnvironment.startXtTimer, { reportFailure: false });
   const [busy, setBusy] = useState(false);
-  const [startingXt, setStartingXt] = useState(false);
   const [tidyStored, setTidyStored] = useLocalStorage(TIDY_STORAGE_KEY, true, TidyPreferenceSchema);
   const tidyEnabled = tidyStored === true || tidyStored === 1;
   const [revealedEventIds, setRevealedEventIds] = useState<ReadonlySet<number>>(() =>
@@ -419,11 +416,6 @@ function ConnectedCase({
   const detail = useEnvironmentQuery(
     fogbugzEnvironment.issueDetail({ environmentId, input: target }),
   );
-  const refreshCase = () => {
-    setError(null);
-    refreshStatus();
-    detail.refresh();
-  };
   const context = detail.data;
   const editing = context?.case.editing;
   const operations = canWrite ? (editing?.operations ?? []) : [];
@@ -437,6 +429,15 @@ function ConnectedCase({
       (context?.case.open === true && operations.includes("assign")));
   const locked = busy || detail.isPending || !!detail.error;
   const mggmView = context?.mggmView === true;
+  const activeXtTimer = useEnvironmentQuery(
+    mggmView ? fogbugzEnvironment.activeXtTimer({ environmentId, input: {} }) : null,
+  );
+  const refreshCase = () => {
+    setError(null);
+    refreshStatus();
+    detail.refresh();
+    if (mggmView) activeXtTimer.refresh();
+  };
   const allowEventReactions = context?.allowEventReactions === true;
   const canChangeLabels = canWrite && context?.canChangeLabels === true;
   const canEditHeaderFields =
@@ -754,24 +755,6 @@ function ConnectedCase({
     setTidyStored(checked);
   };
 
-  const handleStartXtTimer = async () => {
-    if (!context || startingXt) return;
-    setStartingXt(true);
-    setError(null);
-    const result = await startXt({
-      environmentId,
-      input: { ...target },
-    });
-    setStartingXt(false);
-    if (result._tag === "Failure") {
-      toastManager.add({
-        type: "error",
-        title: gt`Could not start XpertTimer`,
-        description: formatEnvironmentQueryError(result.cause),
-      });
-    }
-  };
-
   const allEvents = context?.events ?? [];
   const pinnedEvents = allEvents.filter((ev) => ev.angepinnt).toSorted(comparePinnedEvents);
   const pinnedIds = new Set(pinnedEvents.map((ev) => ev.id));
@@ -1003,19 +986,9 @@ function ConnectedCase({
     }
   };
 
-  const xtStartDisabled =
-    !canStartXt ||
-    !context?.canStartXtTimer ||
-    Boolean(context?.xtStartUnavailableReason) ||
-    locked ||
-    startingXt;
-  const xtStartTooltip =
-    context?.xtStartUnavailableReason ??
-    (!canStartXt
-      ? gt`Insufficient permissions to start XpertTimer`
-      : !context?.canStartXtTimer
-        ? gt`XpertTimer cannot be started for this case right now`
-        : gt`Start XpertTimer for this case`);
+  const showXtTimerButton =
+    Boolean(context && mggmView) &&
+    (context?.showXtStartButton === true || isXtTimerRunningForCase(activeXtTimer.data, caseId));
 
   const readOnlyXtProjectName =
     context?.xtFallId !== undefined
@@ -1047,21 +1020,19 @@ function ConnectedCase({
             data-slot="fogbugz-header-actions"
             className="ml-auto flex min-w-0 max-w-full grow flex-wrap items-center gap-2"
           >
-            {context && mggmView && context.showXtStartButton && (
-              <SharedTooltipTrigger
-                label={xtStartTooltip}
-                render={<span className="inline-flex" tabIndex={xtStartDisabled ? 0 : undefined} />}
-              >
-                <Button
-                  variant="outline"
-                  size="xs"
-                  disabled={xtStartDisabled}
-                  onClick={() => void handleStartXtTimer()}
-                >
-                  <PlayIcon aria-hidden className="size-3" />
-                  <T>XT-Start</T>
-                </Button>
-              </SharedTooltipTrigger>
+            {showXtTimerButton && context && (
+              <FogBugzXtTimerButton
+                environmentId={environmentId}
+                target={target}
+                activeTimer={activeXtTimer.data}
+                onRefreshActiveTimer={activeXtTimer.refresh}
+                size="xs"
+                showStart={context.showXtStartButton === true}
+                canStart={context.canStartXtTimer === true}
+                startUnavailableReason={context.xtStartUnavailableReason}
+                locked={locked}
+                onBeforeAction={() => setError(null)}
+              />
             )}
             <div
               data-slot="fogbugz-header-right-actions"
