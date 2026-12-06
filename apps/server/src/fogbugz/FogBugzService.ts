@@ -1235,6 +1235,9 @@ export const layer = Layer.effect(
           ...linked,
           ...(summary.aufwand ? { aufwand: summary.aufwand } : {}),
           ...(summary.xtStart ? { xtStart: summary.xtStart } : {}),
+          ...(summary.caseGitEnabled !== undefined
+            ? { caseGitEnabled: summary.caseGitEnabled }
+            : {}),
         };
       }),
       prepareThread,

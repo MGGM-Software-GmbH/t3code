@@ -1086,6 +1086,7 @@ export class FogBugzApi {
   ): Promise<{
     aufwand?: typeof FogBugzAufwand.Type;
     xtStart?: typeof FogBugzThreadXtStart.Type;
+    caseGitEnabled?: boolean;
   }> {
     const cases = child(
       await this.request({
@@ -1124,9 +1125,12 @@ export class FogBugzApi {
             : {}),
         }
       : undefined;
+    const caseGitEnabled =
+      fallDetail !== null ? asBoolean(fallDetail.fCaseFilesEnabled) : undefined;
     return {
       ...(aufwand ? { aufwand } : {}),
       ...(xtStart ? { xtStart } : {}),
+      ...(caseGitEnabled !== undefined ? { caseGitEnabled } : {}),
     };
   }
 

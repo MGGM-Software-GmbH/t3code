@@ -818,6 +818,7 @@ it.each([
           caseId: 42,
           title: "Case files",
           url: "https://fogbugz.example/default.asp?42",
+          caseGitEnabled: true,
         }),
       [WS_METHODS.fogbugzEnsureCaseGit]: () =>
         unavailable

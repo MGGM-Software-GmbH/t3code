@@ -264,6 +264,7 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
     canStart: true,
     projectName: "Client -> Main XT",
   };
+  let caseGitEnabledState: boolean | undefined = true;
   const linkedBase: typeof FogBugzThreadLink.Type = {
     threadId: thread.id,
     projectId: ProjectId.make("project-render"),
@@ -299,7 +300,11 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
       receivedIncludeAufwand.push(input.includeAufwand);
       return Effect.succeed(
         input.includeAufwand
-          ? { ...linkedBase, ...(xtStartState ? { xtStart: xtStartState } : {}) }
+          ? {
+              ...linkedBase,
+              ...(xtStartState ? { xtStart: xtStartState } : {}),
+              ...(caseGitEnabledState !== undefined ? { caseGitEnabled: caseGitEnabledState } : {}),
+            }
           : { ...linkedBase, aufwand: undefined },
       );
     },
@@ -372,8 +377,12 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
   await userEvent.hover(screen.getByText("Total estimate"));
   await expect.element(page.getByText("Over target")).toBeVisible();
 
-  // Disabled state preserves unavailable reason; missing XT project hides XT-Start completely.
+  // FogBugz-Case-Git link appears when the project has Case-Git enabled.
+  await expect.element(screen.getByRole("button", { name: "FogBugz-Case-Git" })).toBeVisible();
+
+  // Disabled state preserves unavailable reason; missing XT project / disabled Case-Git hide their controls.
   xtStartState = { show: true, canStart: false, unavailableReason: "XT project paused" };
+  caseGitEnabledState = false;
   await using pausedScreen = await render(
     <div style={{ width: "280px" }} className="p-2">
       <FogBugzThreadContext
@@ -386,8 +395,10 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
     </div>,
   );
   await expect.element(pausedScreen.getByRole("button", { name: "XT-Start" })).toBeDisabled();
+  expect(pausedScreen.getByRole("button", { name: "FogBugz-Case-Git" }).elements()).toHaveLength(0);
 
   xtStartState = undefined;
+  caseGitEnabledState = undefined;
   await using hiddenScreen = await render(
     <div style={{ width: "280px" }} className="p-2">
       <FogBugzThreadContext
@@ -401,4 +412,5 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
   );
   await expect.element(hiddenScreen.getByTestId("thread-details-fogbugz-effort")).toBeVisible();
   expect(hiddenScreen.getByRole("button", { name: "XT-Start" }).elements()).toHaveLength(0);
+  expect(hiddenScreen.getByRole("button", { name: "FogBugz-Case-Git" }).elements()).toHaveLength(0);
 });

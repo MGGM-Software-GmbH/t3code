@@ -451,6 +451,7 @@ export const FogBugzThreadLink = Schema.Struct({
   url: Schema.String,
   aufwand: Schema.optionalKey(FogBugzAufwand),
   xtStart: Schema.optionalKey(FogBugzThreadXtStart),
+  caseGitEnabled: Schema.optionalKey(Schema.Boolean),
 });
 const FogBugzNonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const FogBugzActiveXtTimer = Schema.Struct({

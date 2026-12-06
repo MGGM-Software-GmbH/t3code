@@ -211,6 +211,7 @@ export function FogBugzThreadContext({
   const startXt = useAtomCommand(fogbugzEnvironment.startXtTimer, { reportFailure: false });
   const canStartXt = useAtomValue(fogbugzEnvironment.startXtTimer.permissionAtom(environmentId));
   const caseGitAvailable = status.data?.connection?.capabilities?.caseGit !== false;
+  const showCaseGit = caseGitAvailable && linked.data?.caseGitEnabled === true;
   const [caseId, setCaseId] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -332,19 +333,21 @@ export function FogBugzThreadContext({
               <T>Open FogBugz case</T>
             </span>
           </ThreadDetailsControl>
-          <ThreadDetailsControl
-            disabled={!caseGitPermission || !caseGitAvailable}
-            onClick={() => {
-              const panels = useRightPanelStore.getState();
-              panels.open(threadRef, "fogbugz-case-git");
-              panels.setThreadPanelOpen(threadRef, "popover", false);
-            }}
-          >
-            <FolderGit2Icon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-            <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
-              <T>FogBugz-Case-Git</T>
-            </span>
-          </ThreadDetailsControl>
+          {showCaseGit ? (
+            <ThreadDetailsControl
+              disabled={!caseGitPermission}
+              onClick={() => {
+                const panels = useRightPanelStore.getState();
+                panels.open(threadRef, "fogbugz-case-git");
+                panels.setThreadPanelOpen(threadRef, "popover", false);
+              }}
+            >
+              <FolderGit2Icon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+              <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
+                <T>FogBugz-Case-Git</T>
+              </span>
+            </ThreadDetailsControl>
+          ) : null}
           <ThreadDetailsControl
             disabled={!permission || busy}
             onClick={async () => {

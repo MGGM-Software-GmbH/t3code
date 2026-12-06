@@ -1387,6 +1387,7 @@ describe("FogBugz integration persistence and access", () => {
             `<response><cases><case><ixBug>42</ixBug><fallaufwand><hrsBillableEst>8</hrsBillableEst><hrsCurrEst>10</hrsCurrEst><hrsXtTotal>4</hrsXtTotal><hrsXtBillable>3</hrsXtBillable><hrsXtCurrentMonthTotal>1</hrsXtCurrentMonthTotal><hrsXtCurrentMonthBillable>1</hrsXtCurrentMonthBillable></fallaufwand><falldetail><![CDATA[${JSON.stringify(
               {
                 fMggmView: true,
+                fCaseFilesEnabled: true,
                 uuidEffectiveXtProject: "{XT-42}",
                 sEffectiveXtProject: "Client -> Main",
                 fShowXtStartButton: true,
@@ -1441,7 +1442,7 @@ describe("FogBugz integration persistence and access", () => {
         expect(localLinked?.aufwand).toBeUndefined();
         expect(recorded.length).toBe(countBeforeLocalThread);
 
-        // thread(..., { includeAufwand: true }) fetches fallaufwand and xtStart.
+        // thread(..., { includeAufwand: true }) fetches fallaufwand, xtStart, and caseGitEnabled.
         const linked = yield* service.thread(threadId, { includeAufwand: true });
         expect(linked?.aufwand).toMatchObject({ hrsBillableEst: 8, hrsXtBillable: 3 });
         expect(linked?.xtStart).toEqual({
@@ -1449,6 +1450,7 @@ describe("FogBugz integration persistence and access", () => {
           canStart: true,
           projectName: "Client -> Main",
         });
+        expect(linked?.caseGitEnabled).toBe(true);
 
         const target = {
           caseId: 42,

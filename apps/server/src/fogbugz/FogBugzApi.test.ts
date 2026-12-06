@@ -679,6 +679,7 @@ describe("FogBugz API", () => {
         const detailByCase: Record<string, Record<string, unknown>> = {
           "42": {
             fMggmView: true,
+            fCaseFilesEnabled: true,
             uuidEffectiveXtProject: "{XT-1}",
             sEffectiveXtProject: "Client > Main",
             fShowXtStartButton: true,
@@ -686,6 +687,7 @@ describe("FogBugz API", () => {
           },
           "43": {
             fMggmView: true,
+            fCaseFilesEnabled: false,
             ixXtFall: 77,
             fShowXtStartButton: true,
             fCanStartXtTimer: false,
@@ -693,6 +695,7 @@ describe("FogBugz API", () => {
           },
           "44": {
             fMggmView: false,
+            fCaseFilesEnabled: false,
             uuidEffectiveXtProject: "{XT-1}",
             fShowXtStartButton: false,
             fCanStartXtTimer: false,
@@ -835,9 +838,12 @@ describe("FogBugz API", () => {
     expect(await api.caseThreadSummary("tok", 42)).toMatchObject({
       aufwand: { hrsBillableEst: 10, hrsXtBillable: 5 },
       xtStart: { show: true, canStart: true, projectName: "Client > Main" },
+      caseGitEnabled: true,
     });
-    // Case without an XT project (43) and non-MGGM view (44) omit xtStart.
+    // Case without an XT project (43) and non-MGGM view (44) omit xtStart and report caseGitEnabled: false.
+    expect(await api.caseThreadSummary("tok", 43)).toMatchObject({ caseGitEnabled: false });
     expect((await api.caseThreadSummary("tok", 43)).xtStart).toBeUndefined();
+    expect(await api.caseThreadSummary("tok", 44)).toMatchObject({ caseGitEnabled: false });
     expect((await api.caseThreadSummary("tok", 44)).xtStart).toBeUndefined();
 
     const timer = await api.activeXtTimer("tok");
