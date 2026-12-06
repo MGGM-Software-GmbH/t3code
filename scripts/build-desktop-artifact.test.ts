@@ -30,6 +30,7 @@ import {
   resolveMergedStageDependencies,
   resolveFffNativeDependencies,
   resolveBuildOptions,
+  UnsupportedDesktopBuildArchitectureError,
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
