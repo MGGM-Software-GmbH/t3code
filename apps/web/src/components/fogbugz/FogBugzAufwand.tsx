@@ -7,7 +7,7 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
   const gt = useGT();
   const locale = useLocale();
   const zahl = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-  const stunden = (wert: number) => gt("{hours} h", { hours: zahl.format(wert) });
+  const stunden = (wert: number) => gt`${{ hours: zahl.format(wert) }} h`;
   const skala = Math.max(
     aufwand.hrsBillableEst,
     aufwand.hrsCurrEst,
@@ -18,20 +18,20 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
     skala > 0 ? Math.min(100, Math.max(0, (100 * wert) / skala)) : 0;
   const zeilen = [
     {
-      titel: gt("Customer approval"),
-      buchung: gt("Billable XT hours"),
+      titel: gt`Customer approval`,
+      buchung: gt`Billable XT hours`,
       soll: aufwand.hrsBillableEst,
       ist: aufwand.hrsXtBillable,
       monat: aufwand.hrsXtCurrentMonthBillable,
-      rest: gt("Remaining budget"),
+      rest: gt`Remaining budget`,
     },
     {
-      titel: gt("Total estimate"),
-      buchung: gt("Total XT hours"),
+      titel: gt`Total estimate`,
+      buchung: gt`Total XT hours`,
       soll: aufwand.hrsCurrEst,
       ist: aufwand.hrsXtTotal,
       monat: aufwand.hrsXtCurrentMonthTotal,
-      rest: gt("Remaining effort"),
+      rest: gt`Remaining effort`,
     },
   ];
   return (
@@ -48,7 +48,7 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
             <dd>{stunden(ist)}</dd>
             <dt className="flex items-center gap-1.5">
               <span aria-hidden="true" className="size-2 rounded-sm bg-info" />
-              {gt("Of which this month")}
+              {gt`Of which this month`}
             </dt>
             <dd>{stunden(monat)}</dd>
             <dt>{rest}</dt>
@@ -57,7 +57,7 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
             </dd>
             {ist > soll && (
               <>
-                <dt>{gt("Over target")}</dt>
+                <dt>{gt`Over target`}</dt>
                 <dd className={ist > soll * 1.15 ? "text-destructive" : undefined}>
                   {stunden(ist - soll)} {soll > 0 && "(" + prozent(ist - soll, soll) + ")"}
                 </dd>
@@ -65,13 +65,13 @@ export function FogBugzAufwand({ aufwand }: { aufwand: typeof Aufwand.Type }) {
             )}
             {index === 0 && (
               <>
-                <dt>{gt("Billable share")}</dt>
+                <dt>{gt`Billable share`}</dt>
                 <dd>{prozent(ist, aufwand.hrsXtTotal)}</dd>
               </>
             )}
             {index === 0 && aufwand.sAbrechnungsregeln && (
               <>
-                <dt className="col-span-2 font-medium">{gt("Billing rules")}</dt>
+                <dt className="col-span-2 font-medium">{gt`Billing rules`}</dt>
                 <dd className="col-span-2 whitespace-pre-wrap wrap-anywhere">
                   {aufwand.sAbrechnungsregeln}
                 </dd>

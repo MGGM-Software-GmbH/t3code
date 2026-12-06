@@ -1,3 +1,4 @@
+import * as Deferred from "effect/Deferred";
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off
 import * as NodeStream from "node:stream";
 
@@ -30,6 +31,13 @@ function makeHarness(
     },
   });
   return { input, written, requests, bridge };
+}
+
+function pendingFetch(started: Deferred.Deferred<AbortSignal | undefined>) {
+  return (_url: string, init?: RequestInit): Promise<Response> => {
+    Deferred.doneUnsafe(started, Effect.succeed(init?.signal ?? undefined));
+    return new Promise(() => {});
+  };
 }
 
 describe("AcpMcpStdioBridge", () => {

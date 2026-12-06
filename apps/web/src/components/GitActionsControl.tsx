@@ -1450,7 +1450,7 @@ function CheckoutGitActionsControl({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Unable to open file"),
+          title: gt`Unable to open file`,
           description: editorFailure(error),
           ...(threadToastData !== undefined ? { data: threadToastData } : {}),
         }),

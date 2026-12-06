@@ -13,7 +13,7 @@ import type * as AcpSchema from "effect-acp/compat";
 import { AcpRequestError } from "effect-acp/errors";
 
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
-import { formatFailureDetail, makeAcpRegistryAuth } from "./auth.ts";
+import { makeAcpRegistryAuth } from "./auth.ts";
 import { normalizeAcpRegistryAuthMethods } from "./probe.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";

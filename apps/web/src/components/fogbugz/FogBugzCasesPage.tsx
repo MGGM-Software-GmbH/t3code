@@ -71,10 +71,10 @@ export function FogBugzCasesPage() {
               if (value) setSelected(EnvironmentId.make(value));
             }}
           >
-            <SelectTrigger size="xs" aria-label={uebersetzen("Environment")}>
+            <SelectTrigger size="xs" aria-label={uebersetzen`Environment`}>
               <SelectValue>
                 {environments.find((item) => item.environmentId === environmentId)?.label ??
-                  uebersetzen("Select environment")}
+                  uebersetzen`Select environment`}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -204,7 +204,7 @@ export function FogBugzCases({
     if (preview._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: uebersetzen("Unable to open FogBugz case"),
+        title: uebersetzen`Unable to open FogBugz case`,
         description: formatEnvironmentQueryError(preview.cause),
       });
     }
@@ -239,7 +239,7 @@ export function FogBugzCases({
       if (!scopedProjectId)
         toastManager.add({
           type: "error",
-          title: uebersetzen("Unable to process the case"),
+          title: uebersetzen`Unable to process the case`,
           description,
         });
     }
@@ -262,9 +262,9 @@ export function FogBugzCases({
           >
             <Input
               size="sm"
-              aria-label={uebersetzen("Search cases")}
+              aria-label={uebersetzen`Search cases`}
               value={query}
-              placeholder={uebersetzen("Search cases")}
+              placeholder={uebersetzen`Search cases`}
               onChange={(event) => setQuery(event.target.value)}
             />
             <Button size="sm" variant="outline" type="submit">
@@ -278,13 +278,13 @@ export function FogBugzCases({
                 if (value === "open" || value === "closed" || value === "all") setState(value);
               }}
             >
-              <SelectTrigger size="sm" aria-label={uebersetzen("Case status")}>
+              <SelectTrigger size="sm" aria-label={uebersetzen`Case status`}>
                 <SelectValue>
                   {state === "open"
-                    ? uebersetzen("Open")
+                    ? uebersetzen`Open`
                     : state === "closed"
-                      ? uebersetzen("Closed")
-                      : uebersetzen("All statuses")}
+                      ? uebersetzen`Closed`
+                      : uebersetzen`All statuses`}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -307,9 +307,9 @@ export function FogBugzCases({
                 if (value) setAssigned(value);
               }}
             >
-              <SelectTrigger size="sm" aria-label={uebersetzen("Assignee")}>
+              <SelectTrigger size="sm" aria-label={uebersetzen`Assignee`}>
                 <SelectValue>
-                  {assigned === "me" ? uebersetzen("Assigned to me") : uebersetzen("All assignees")}
+                  {assigned === "me" ? uebersetzen`Assigned to me` : uebersetzen`All assignees`}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -331,10 +331,10 @@ export function FogBugzCases({
                     if (value) setProjectId(value);
                   }}
                 >
-                  <SelectTrigger size="sm" aria-label={uebersetzen("T3 project")}>
+                  <SelectTrigger size="sm" aria-label={uebersetzen`T3 project`}>
                     <SelectValue>
                       {projects.find((item) => item.id === projectId)?.title ??
-                        uebersetzen("All linked projects")}
+                        uebersetzen`All linked projects`}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
@@ -374,7 +374,7 @@ export function FogBugzCases({
       {(!status.data && status.isPending) ||
       (status.data?.connection?.authenticated && linked.length > 0 && cases.isPending) ? (
         <p role="status" className="px-5 py-1 text-xs text-muted-foreground sm:px-6">
-          {cases.data ? uebersetzen("Refreshing cases…") : uebersetzen("Loading cases…")}
+          {cases.data ? uebersetzen`Refreshing cases…` : uebersetzen`Loading cases…`}
         </p>
       ) : null}
       {status.isSuccess && !status.data?.connection?.authenticated ? (
@@ -567,7 +567,7 @@ export function FogBugzCases({
                         variant="outline"
                         className="relative"
                         size="icon"
-                        aria-label={uebersetzen("Case actions for #{wert1}", { wert1: item.id })}
+                        aria-label={uebersetzen`Case actions for #${{ wert1: item.id }}`}
                         disabled={
                           busy ||
                           (scopedProjectId

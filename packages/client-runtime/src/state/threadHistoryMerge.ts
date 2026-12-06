@@ -314,7 +314,6 @@ export function applyHistoryPageMeta(
     readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
     readonly nextCursor: string | null;
     readonly hasMoreHistory: boolean;
-    readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   },
   threadId: OrchestrationV2ThreadProjection["thread"]["id"],
 ): ThreadHistoryMeta {
@@ -432,6 +431,7 @@ export function applyHistoryRangeMeta(
     expanded: true,
     latestLocalTurnOrdinal: current.latestLocalTurnOrdinal,
     ...(gaps.length === 0 ? {} : { gaps }),
+    oldestLoadedTurnOrdinal: current.oldestLoadedTurnOrdinal,
   };
 }
 

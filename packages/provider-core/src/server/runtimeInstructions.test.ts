@@ -68,7 +68,9 @@ describe("buildRuntimeInstructions", () => {
       for (const pullRequestLinking of [true, false]) {
         assert.include(
           buildRuntimeInstructions({ harness: "Codex", agentFeedback, pullRequestLinking }),
-          AGENT_FEEDBACK_INSTRUCTIONS[agentFeedback],
+          agentFeedback === "on-request"
+            ? "Use `t3_feedback` only when the user asks"
+            : "`t3_feedback` reports are wanted and cheap.",
         );
       }
     }

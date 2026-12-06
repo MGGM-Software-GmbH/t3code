@@ -2445,6 +2445,8 @@ export default function ChatView(props: ChatViewProps) {
     return result;
   };
 
+  const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
+  const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
   const {
     showScrollToBottom,
     timelineLiveFollowEnabled,
@@ -2464,6 +2466,7 @@ export default function ChatView(props: ChatViewProps) {
     composerTimelineInset,
     routeThreadKey,
     activeThreadKey,
+    findOpen: isThreadFindActive,
     isServerThread,
     serverProjection,
     threadStatus,
@@ -3120,8 +3123,6 @@ export default function ChatView(props: ChatViewProps) {
   const timelineSkills = activeProviderStatus
     ? resolveProviderSkillsForCwd(activeProviderStatus, gitCwd)
     : EMPTY_PROVIDER_SKILLS;
-  const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
-  const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
       openThreadFind(activeThreadKey);

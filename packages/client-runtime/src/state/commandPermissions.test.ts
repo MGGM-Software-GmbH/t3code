@@ -14,6 +14,7 @@ import {
   AuthTerminalOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
+  AuthPreviewOperateScope,
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthFilesystemWriteScope,

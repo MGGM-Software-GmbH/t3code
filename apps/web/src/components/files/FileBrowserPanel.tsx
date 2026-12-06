@@ -293,9 +293,9 @@ export default function FileBrowserPanel({
             { id: "copy-path", label: gt`Copy path` },
             ...(fileActions && !fileActions.disabled
               ? [
-                  { id: "case-new-file", label: uebersetzen("New file") },
-                  { id: "case-new-folder", label: uebersetzen("New folder") },
-                  { id: "case-upload", label: uebersetzen("Upload files") },
+                  { id: "case-new-file", label: uebersetzen`New file` },
+                  { id: "case-new-folder", label: uebersetzen`New folder` },
+                  { id: "case-upload", label: uebersetzen`Upload files` },
                   { id: "case-delete", label: "Delete" },
                 ]
               : []),
@@ -766,7 +766,7 @@ export default function FileBrowserPanel({
               type="file"
               multiple
               className="hidden"
-              aria-label={uebersetzen("Upload case files")}
+              aria-label={uebersetzen`Upload case files`}
               onChange={(event) => {
                 fileActions.upload(
                   Array.from(event.currentTarget.files ?? []),
@@ -777,22 +777,22 @@ export default function FileBrowserPanel({
             />
             {[
               {
-                label: uebersetzen("New file"),
+                label: uebersetzen`New file`,
                 icon: FilePlus,
                 action: () => fileActions.create("", false),
               },
               {
-                label: uebersetzen("New folder"),
+                label: uebersetzen`New folder`,
                 icon: FolderPlus,
                 action: () => fileActions.create("", true),
               },
               {
-                label: uebersetzen("Upload files"),
+                label: uebersetzen`Upload files`,
                 icon: Upload,
                 action: openRootUpload,
               },
               {
-                label: uebersetzen("Delete selected"),
+                label: uebersetzen`Delete selected`,
                 icon: Trash2,
                 action: () => {
                   const selected = model.getSelectedPaths().at(-1)?.replace(/\/$/, "");
@@ -858,7 +858,7 @@ export default function FileBrowserPanel({
       {dropFolder !== null && (
         <div role="status" className="border-b bg-accent px-3 py-2 text-xs">
           <T>
-            Drop files into <Var>{dropFolder || uebersetzen("case root")}</Var>
+            Drop files into <Var>{dropFolder || uebersetzen`case root`}</Var>
           </T>
         </div>
       )}

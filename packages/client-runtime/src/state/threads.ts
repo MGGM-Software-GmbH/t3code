@@ -927,13 +927,19 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           workAnchorId !== undefined || jumping || closesGap
             ? null
             : nextEarlierHistoryContinuationBudget(page, continuationBudget);
-        const keepPaging = !pendingQuestionOnly && (
-          workAnchorId !== undefined
+        const keepPaging =
+          !pendingQuestionOnly &&
+          (workAnchorId !== undefined
             ? page.nextCursor !== null
             : page.detached !== true &&
               page.hasMoreHistory &&
-              (jumping ? !page.items.some(({ item }) => reachesTarget(item)) : nextBudget !== null));
-        if (keepPaging && (page.nextCursor === null || page.nextCursor === fetchCursor))
+              (jumping
+                ? !page.items.some(({ item }) => reachesTarget(item))
+                : nextBudget !== null));
+        if (
+          (keepPaging || (pendingQuestionOnly && page.hasMoreHistory)) &&
+          (page.nextCursor === null || page.nextCursor === fetchCursor)
+        )
           return yield* failLoad(
             workAnchorId === undefined
               ? "History did not advance."
@@ -976,7 +982,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                           ),
                           loading: keepPaging,
                         }
-                      : { ...applyHistoryPageMeta(history, entry), loading: keepPaging };
+                      : { ...applyHistoryPageMeta(history, entry, threadId), loading: keepPaging };
                 projection = mergeOlderSubagentsIntoProjection(
                   mergeOlderHistoryIntoProjection(
                     projection,

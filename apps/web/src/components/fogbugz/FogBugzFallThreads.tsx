@@ -8,7 +8,7 @@ import type {
   FogBugzThreadTarget,
   ThreadId,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, plural, part } from "gt-react";
 import { Link2Icon, MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 import { useAnyEnvironmentHiding, useEnvironmentThreadRefs } from "~/state/entities";
@@ -60,7 +60,7 @@ export function FogBugzFallThreads({
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: gt("Could not link the issue"),
+        title: gt`Could not link the issue`,
         description: formatEnvironmentQueryError(result.cause),
       });
       refresh();
@@ -74,10 +74,13 @@ export function FogBugzFallThreads({
         <Menu>
           <MenuTrigger
             render={<Button size="xs" variant="ghost" />}
-            aria-label={gt(
-              "{count, plural, one {Linked from {count} thread} other {Linked from {count} threads}}",
+            aria-label={gt`${plural(
               { count: linked.length },
-            )}
+              {
+                one: part`Linked from ${{ count: linked.length }} thread`,
+                other: part`Linked from ${{ count: linked.length }} threads`,
+              },
+            )}`}
           >
             <MessageSquareIcon aria-hidden className="size-3.5" />
             {linked.length}
@@ -93,7 +96,7 @@ export function FogBugzFallThreads({
                   />
                 }
               >
-                <span className="truncate">{titel || gt("Untitled thread")}</span>
+                <span className="truncate">{titel || gt`Untitled thread`}</span>
               </MenuItem>
             ))}
           </MenuPopup>
@@ -101,12 +104,12 @@ export function FogBugzFallThreads({
       )}
       {canLink && (
         <SharedTooltipTrigger
-          label={gt("Link to thread")}
+          label={gt`Link to thread`}
           render={
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={gt("Link to thread")}
+              aria-label={gt`Link to thread`}
               onClick={() => setOpen(true)}
             />
           }

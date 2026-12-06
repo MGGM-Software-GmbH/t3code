@@ -52,7 +52,7 @@ export function FogBugzProjectSettings({
   return (
     <>
       <SettingsRow
-        title={uebersetzen("FogBugz project or group")}
+        title={uebersetzen`FogBugz project or group`}
         description={label}
         status={
           failure ? (
@@ -94,21 +94,21 @@ export function FogBugzProjectSettings({
               <SelectTrigger
                 aria-label={
                   label
-                    ? uebersetzen("FogBugz project for {wert1}", { wert1: label })
-                    : uebersetzen("FogBugz project")
+                    ? uebersetzen`FogBugz project for ${{ wert1: label }}`
+                    : uebersetzen`FogBugz project`
                 }
               >
                 <SelectValue>
                   {projects.isPending
-                    ? uebersetzen("Loading projects…")
+                    ? uebersetzen`Loading projects…`
                     : selected?.fogbugzProjectGroupId
-                      ? uebersetzen("Group: {wert1}", {
+                      ? uebersetzen`Group: ${{
                           wert1:
                             groups.find((group) => group.id === selected.fogbugzProjectGroupId)
                               ?.name ?? selected.fogbugzProjectGroupId,
-                        })
+                        }}`
                       : (projects.data?.find((item) => item.id === selected?.fogbugzProjectId)
-                          ?.name ?? uebersetzen("Not linked"))}
+                          ?.name ?? uebersetzen`Not linked`)}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -141,7 +141,7 @@ export function FogBugzProjectSettings({
       />
       {connected && directProjectId != null && (
         <SettingsRow
-          title={uebersetzen("FogBugz area")}
+          title={uebersetzen`FogBugz area`}
           description={label}
           status={
             areas.error ? (
@@ -180,17 +180,17 @@ export function FogBugzProjectSettings({
               <SelectTrigger
                 aria-label={
                   label
-                    ? uebersetzen("FogBugz area for {wert1}", { wert1: label })
-                    : uebersetzen("FogBugz area")
+                    ? uebersetzen`FogBugz area for ${{ wert1: label }}`
+                    : uebersetzen`FogBugz area`
                 }
               >
                 <SelectValue>
                   {areas.isPending
-                    ? uebersetzen("Loading areas…")
+                    ? uebersetzen`Loading areas…`
                     : selected?.fogbugzAreaId == null
-                      ? uebersetzen("All areas")
+                      ? uebersetzen`All areas`
                       : (areas.data?.find((area) => area.id === selected.fogbugzAreaId)?.name ??
-                        uebersetzen("Area {wert1}", { wert1: selected.fogbugzAreaId }))}
+                        uebersetzen`Area ${{ wert1: selected.fogbugzAreaId }}`)}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>

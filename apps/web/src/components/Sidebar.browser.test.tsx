@@ -389,7 +389,11 @@ describe("sidebar render isolation", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarWorkingShelfEnabled: false,
+      mggmThreadSidebarEnabled: false,
+    });
 
     const activeProject = project("active");
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
@@ -487,7 +491,7 @@ describe("sidebar render isolation", () => {
       environmentId: settledThread.environmentId,
       input: { threadId: settledThread.id },
     });
-    await expect.element(row(2)).toHaveAttribute("aria-current", "page");
+    await expect.element(row(1)).toHaveAttribute("aria-current", "page");
   });
 });
 
@@ -871,7 +875,11 @@ describe("sidebar thread card layout", () => {
     stack.defer(() => style.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarRowLayout: layout });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: false,
+      sidebarRowLayout: layout,
+    });
     const shortProject = project("web");
     const longName = "a-project-name-long-enough-to-crowd-any-line-it-is-placed-on";
     const remoteId = EnvironmentId.make("remote");

@@ -27,6 +27,7 @@ import {
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
+const decodeClientServerSettingsPatch = Schema.decodeUnknownSync(ClientServerSettingsPatch);
 const decodeStoredClientSettings = Schema.decodeUnknownSync(StoredClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 

@@ -355,8 +355,7 @@ export const make = Effect.gen(function* () {
 
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
-    // Publishing opt-in and relay links change at runtime; read the capability per request.
-    getDescriptor: Effect.all([readAgentActivityPublishingActive(secrets), hasCheckout]).pipe(
+    getDescriptor: Effect.all([agentActivityPublishing, hasCheckout]).pipe(
       Effect.map(([agentActivityPublishing, mggmClaudeSvnCheckout]) => ({
         ...descriptor,
         capabilities: {

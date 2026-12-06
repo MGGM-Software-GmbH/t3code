@@ -25,15 +25,13 @@ export function PdSecretsSettings() {
     <SettingsSection id="pd-secrets" title="pd-secrets">
       <SettingsRow
         {...searchableSetting("pd-secrets-post-login-script")}
-        description={uebersetzen(
-          "Bash script on this environment, run after successful sign-in. Use an absolute path or ~/; leave empty to skip.",
-        )}
+        description={uebersetzen`Bash script on this environment, run after successful sign-in. Use an absolute path or ~/; leave empty to skip.`}
         serverScoped
         settingKeys={["pdSecretsPostLoginScript"]}
         resetAction={
           mixed || settings.pdSecretsPostLoginScript !== "" ? (
             <SettingResetButton
-              ariaLabel={uebersetzen("Reset pd-secrets post-login script to default")}
+              ariaLabel={uebersetzen`Reset pd-secrets post-login script to default`}
               onClick={() => updateSettings({ pdSecretsPostLoginScript: "" })}
             />
           ) : null
@@ -41,10 +39,10 @@ export function PdSecretsSettings() {
         control={
           <Input
             key={`${scopeKey}:${mixed}:${settings.pdSecretsPostLoginScript}`}
-            aria-label={uebersetzen("Post-login script")}
+            aria-label={uebersetzen`Post-login script`}
             autoCapitalize="none"
             spellCheck={false}
-            placeholder={mixed ? uebersetzen("Mixed") : uebersetzen("No script")}
+            placeholder={mixed ? uebersetzen`Mixed` : uebersetzen`No script`}
             defaultValue={mixed ? "" : settings.pdSecretsPostLoginScript}
             onChange={() => {
               edited.current = true;

@@ -172,7 +172,7 @@ const normalizeServerSettings = (
 ): Effect.Effect<ServerSettings, ServerSettingsError> =>
   encodeServerSettings(settings).pipe(
     Effect.flatMap(decodeServerSettings),
-    Effect.map(normalizeProviderInstances),
+    Effect.map(foldProviderInstanceEnabledFlags),
     Effect.map((next) => withIdleCompaction(next, globalIdleCompaction(next))),
     Effect.map((next) => ({ ...next, ...deriveLegacyProjectOverrides(next) })),
     Effect.mapError(
@@ -1227,9 +1227,12 @@ const make = Effect.gen(function* () {
       legacyProviders === undefined
         ? settings
         : migrateLegacyProviderSettings(settings, legacyProviders, providerHistory);
-    const loaded = migrateProviderDisplayNames(foldProviderInstanceEnabledFlags(
-      needsDefaultsMigration ? preserveLegacyProviderDefaults(migratedProviders) : migratedProviders,
-    )
+    const loaded = migrateProviderDisplayNames(
+      foldProviderInstanceEnabledFlags(
+        needsDefaultsMigration
+          ? preserveLegacyProviderDefaults(migratedProviders)
+          : migratedProviders,
+      ),
     );
     const folded = settingsFileTrusted
       ? foldLegacyProjectSettings(loaded, legacyProjectRows)

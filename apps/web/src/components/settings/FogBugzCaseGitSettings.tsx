@@ -14,18 +14,15 @@ export function FogBugzCaseGitSettings() {
   const mixed = useScopedSettingsMixed(["fogbugzCaseGitDirectory"]);
   return (
     <SettingsRow
-      title={uebersetzen("Case-Git checkout folder")}
-      description={uebersetzen(
-        "Absolute or project-relative path. Threads share {folder}/FB12345; empty keeps per-thread checkouts. For SVN projects, adding this folder to svn:ignore is recommended.",
-        { folder: "<folder>" },
-      )}
+      title={uebersetzen`Case-Git checkout folder`}
+      description={uebersetzen`Absolute or project-relative path. Threads share ${{ folder: "<folder>" }}/FB12345; empty keeps per-thread checkouts. For SVN projects, adding this folder to svn:ignore is recommended.`}
       serverScoped
       settingKeys={["fogbugzCaseGitDirectory"]}
       mixed={mixed}
       control={
         <DraftInput
-          aria-label={uebersetzen("Case-Git checkout folder")}
-          placeholder={mixed ? uebersetzen("Mixed") : uebersetzen("Separate per-thread checkouts")}
+          aria-label={uebersetzen`Case-Git checkout folder`}
+          placeholder={mixed ? uebersetzen`Mixed` : uebersetzen`Separate per-thread checkouts`}
           value={mixed ? "" : settings.fogbugzCaseGitDirectory}
           onCommit={(value) => update({ fogbugzCaseGitDirectory: value.trim() })}
         />

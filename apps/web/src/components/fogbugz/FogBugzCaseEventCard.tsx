@@ -169,7 +169,7 @@ export function FogBugzCaseEventCard({
                 <PopoverTrigger
                   disabled={disabled}
                   render={<Button variant="ghost" size="icon-xs" />}
-                  aria-label={gt("Add reaction")}
+                  aria-label={gt`Add reaction`}
                 >
                   <SmilePlusIcon aria-hidden className="size-3.5" />
                 </PopoverTrigger>
@@ -234,10 +234,7 @@ export function FogBugzCaseEventCard({
                         type="button"
                         disabled={disabled || !canWrite}
                         aria-pressed={reaction.mine}
-                        aria-label={gt("Toggle reaction {key} ({count})", {
-                          key: reaction.key,
-                          count: reaction.count,
-                        })}
+                        aria-label={gt`Toggle reaction ${{ key: reaction.key }} (${{ count: reaction.count }})`}
                         onClick={() => {
                           retainCardFocus();
                           onToggleReaction(reaction.key);
@@ -261,12 +258,12 @@ export function FogBugzCaseEventCard({
                 );
               })}
             <SharedTooltipTrigger
-              label={copied ? gt("Link copied") : gt("Copy link to event")}
+              label={copied ? gt`Link copied` : gt`Copy link to event`}
               render={
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={gt("Copy link to event")}
+                  aria-label={gt`Copy link to event`}
                   onClick={copyEventLink}
                 />
               }
@@ -279,13 +276,13 @@ export function FogBugzCaseEventCard({
             </SharedTooltipTrigger>
             {event.canToggleInternal && canWrite && (
               <SharedTooltipTrigger
-                label={event.intern ? gt("Make entry public") : gt("Mark entry internal")}
+                label={event.intern ? gt`Make entry public` : gt`Mark entry internal`}
                 render={
                   <Button
                     variant="ghost"
                     size="icon-xs"
                     disabled={disabled}
-                    aria-label={event.intern ? gt("Make entry public") : gt("Mark entry internal")}
+                    aria-label={event.intern ? gt`Make entry public` : gt`Mark entry internal`}
                     onClick={() => setInternalConfirmOpen(true)}
                   />
                 }
@@ -299,13 +296,13 @@ export function FogBugzCaseEventCard({
             )}
             {event.canTogglePin && canWrite && (
               <SharedTooltipTrigger
-                label={event.angepinnt ? gt("Unpin entry") : gt("Pin entry")}
+                label={event.angepinnt ? gt`Unpin entry` : gt`Pin entry`}
                 render={
                   <Button
                     variant="ghost"
                     size="icon-xs"
                     disabled={disabled}
-                    aria-label={event.angepinnt ? gt("Unpin entry") : gt("Pin entry")}
+                    aria-label={event.angepinnt ? gt`Unpin entry` : gt`Pin entry`}
                     onClick={() => {
                       retainCardFocus();
                       onTogglePin(!event.angepinnt);
@@ -322,13 +319,13 @@ export function FogBugzCaseEventCard({
             )}
             {event.editable && canWrite && !editing && (
               <SharedTooltipTrigger
-                label={gt("Edit entry")}
+                label={gt`Edit entry`}
                 render={
                   <Button
                     variant="ghost"
                     size="icon-xs"
                     disabled={disabled}
-                    aria-label={gt("Edit entry")}
+                    aria-label={gt`Edit entry`}
                     onClick={startEdit}
                   />
                 }
@@ -369,16 +366,13 @@ export function FogBugzCaseEventCard({
           )}
           {event.ohneMail && (
             <span className="mr-1.5 inline-block text-xs text-muted-foreground">
-              ({gt("No email")})
+              ({gt`No email`})
             </span>
           )}
           {event.revisedAt && (
             <span className="mr-1.5 inline text-xs text-muted-foreground">
               ·{" "}
-              {gt("Edited by {name} · {date}", {
-                name: event.revisedBy ?? gt("Unknown"),
-                date: formatGermanTimestamp(event.revisedAt, { includeWeekday: false }),
-              })}
+              {gt`Edited by ${{ name: event.revisedBy ?? gt`Unknown` }} · ${{ date: formatGermanTimestamp(event.revisedAt, { includeWeekday: false }) }}`}
             </span>
           )}
           {!isPinnedCard && event.angepinnt && onJumpToPinned && (
@@ -404,9 +398,7 @@ export function FogBugzCaseEventCard({
             <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
               <BellIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
               <span className="font-medium">
-                {gt("Notified {date}", {
-                  date: formatGermanTimestamp(notification.notifiedAt, { includeWeekday: false }),
-                })}
+                {gt`Notified ${{ date: formatGermanTimestamp(notification.notifiedAt, { includeWeekday: false }) }}`}
               </span>
               {notification.actor && (
                 <span className="text-muted-foreground">· {notification.actor}</span>
@@ -504,7 +496,7 @@ export function FogBugzCaseEventCard({
                 rows={5}
                 maxLength={65_536}
                 disabled={disabled}
-                aria-label={gt("Edit entry text")}
+                aria-label={gt`Edit entry text`}
                 className="min-h-28 w-full resize-y bg-transparent px-3 py-2 text-sm text-foreground outline-none wrap-anywhere disabled:opacity-64"
               />
             )}
@@ -518,7 +510,7 @@ export function FogBugzCaseEventCard({
                     checked={ohneMail}
                     onCheckedChange={setOhneMail}
                     disabled={disabled}
-                    aria-label={gt("No email")}
+                    aria-label={gt`No email`}
                   />
                   <span>
                     <T>No email</T>

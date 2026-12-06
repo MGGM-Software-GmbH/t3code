@@ -57,10 +57,7 @@ export function FogBugzXtCasePicker({
   );
   const choices = options.isPending || options.error ? null : options.data;
   const triggerLabel =
-    currentId !== null
-      ? gt("XT case: #{id}", { id: currentId })
-      : gt("XT case: {value}", { value: gt("None") });
-
+    currentId !== null ? gt`XT case: #${{ id: currentId }}` : gt`XT case: ${{ value: gt`None` }}`;
   return (
     <Popover
       open={open}
@@ -84,8 +81,8 @@ export function FogBugzXtCasePicker({
                 maxLength={128}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder={gt("Search case # or title…")}
-                aria-label={gt("Search XT case")}
+                placeholder={gt`Search case # or title…`}
+                aria-label={gt`Search XT case`}
               />
             </div>
           </div>
@@ -104,8 +101,8 @@ export function FogBugzXtCasePicker({
               <XIcon aria-hidden className="size-3.5 shrink-0" />
               <span className="truncate">
                 {currentTitle
-                  ? gt("Remove XT case (#{id} {title})", { id: currentId, title: currentTitle })
-                  : gt("Remove XT case (#{id})", { id: currentId })}
+                  ? gt`Remove XT case (#${{ id: currentId }} ${{ title: currentTitle }})`
+                  : gt`Remove XT case (#${{ id: currentId }})`}
               </span>
             </button>
           )}
@@ -163,7 +160,7 @@ export function FogBugzXtCasePicker({
                           : "truncate text-2xs text-warning"
                       }
                     >
-                      {option.xtProjectName ?? gt("No XT project assigned")}
+                      {option.xtProjectName ?? gt`No XT project assigned`}
                     </span>
                   </button>
                 );

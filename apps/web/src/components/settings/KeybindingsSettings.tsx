@@ -1575,7 +1575,7 @@ export function KeybindingsSettingsPanel() {
       }
       const error = squashAtomCommandFailure(result);
       toastManager.add({
-        title: gt("Unable to open keybindings file"),
+        title: gt`Unable to open keybindings file`,
         description: editorFailure(error),
         type: "error",
       });

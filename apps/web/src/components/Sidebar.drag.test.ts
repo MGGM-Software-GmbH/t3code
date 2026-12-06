@@ -1,3 +1,4 @@
+import { closestCenter } from "@dnd-kit/core";
 import { describe, expect, it } from "vite-plus/test";
 import { type CollisionDetection } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
@@ -220,6 +221,91 @@ describe("sidebar collision detection", () => {
       expect(at(316)).toBe("pinned");
     },
   );
+  it.each([
+    { sourceSection: "active", pins: 0 },
+    { sourceSection: "active", pins: 1 },
+    { sourceSection: "pinned", pins: 1 },
+    { sourceSection: "settled", pins: 1 },
+  ] as const)(
+    "switches on crossing the divider row from $sourceSection with $pins pins",
+    ({ sourceSection, pins }) => {
+      const items = [
+        pinnedHeader,
+        ...(pins ? [thread("p", "pinned")] : []),
+        ...(sourceSection === "pinned" ? [thread("source", "pinned")] : []),
+        divider,
+        thread("a", "active"),
+        ...(sourceSection === "active" ? [thread("source", "active")] : []),
+        settledHeader,
+        ...(sourceSection === "settled" ? [thread("source", "settled")] : []),
+      ];
+      const { rects, activeIndex } = layout(items, "source", "a");
+      const sourceRect = rects[activeIndex]!;
+      let boundaryTop = 300;
+      const boundaryNode = {
+        querySelector: () => ({
+          getBoundingClientRect: () => ({
+            top: boundaryTop,
+            bottom: boundaryTop + 16,
+            left: 0,
+            right: 260,
+          }),
+        }),
+      } as unknown as HTMLElement;
+      const detector = createSidebarCollisionDetection(() => true, {
+        items,
+        activationY: sourceSection === "pinned" ? 200 : 600,
+      });
+      const at = (center: number) => {
+        const collisionRect = {
+          ...sourceRect,
+          top: center - sourceRect.height / 2,
+          bottom: center + sourceRect.height / 2,
+        };
+        const args = {
+          ...collisionArgs(),
+          active: {
+            id: "source",
+            data: { current: {} },
+            rect: { current: { initial: sourceRect, translated: collisionRect } },
+          },
+          collisionRect,
+          pointerCoordinates: { x: 130, y: center },
+          droppableRects: new Map(
+            items.map((item, index) => [sidebarListItemId(item), rects[index]!]),
+          ),
+          droppableContainers: items.map((item, index) => ({
+            id: sidebarListItemId(item),
+            key: sidebarListItemId(item),
+            disabled: false,
+            data: { current: {} },
+            node: {
+              current:
+                item === divider
+                  ? boundaryNode
+                  : item === settledHeader
+                    ? ({ getBoundingClientRect: () => ({ top: 600 }) } as unknown as HTMLElement)
+                    : null,
+            },
+            rect: { current: rects[index]! },
+          })),
+        };
+        const over = detector(args)[0];
+        return over ? resolveSidebarDropTarget(items, "source", String(over.id))?.section : null;
+      };
+      expect(at(330)).toBe("active");
+      expect(at(317)).toBe("active");
+      expect(at(316)).toBe("pinned");
+      boundaryTop = 400;
+      expect(at(316)).toBe("pinned");
+      expect(at(399)).toBe("pinned");
+      expect(at(400)).toBe("active");
+      boundaryTop = 300;
+      expect(at(400)).toBe("active");
+      expect(at(317)).toBe("active");
+      expect(at(316)).toBe("pinned");
+    },
+  );
 });
 
 describe("sidebar drag projection", () => {
@@ -298,12 +384,11 @@ describe("sidebar drag projection", () => {
     const reordered = preview(input, active, over);
     expect([...reordered.values()].some((transform) => transform?.y !== 0)).toBe(true);
 
-      const restored = preview({ ...input, enabled: false }, active, over);
-      for (const transform of restored.values()) expect(transform).toEqual(stationary);
+    const restored = preview({ ...input, enabled: false }, active, over);
+    for (const transform of restored.values()) expect(transform).toEqual(stationary);
 
-      expect(preview({ ...input, enabled: true }, active, over)).toEqual(reordered);
-    },
-  );
+    expect(preview({ ...input, enabled: true }, active, over)).toEqual(reordered);
+  });
 
   const pinned = [
     pinnedHeader,
@@ -776,6 +861,17 @@ describe("sidebar drag projection", () => {
     expect(byTime.get("a2")?.y).toBe(-83);
     expect(byTime.get(sidebarMarkerId("working-header"))).toEqual({ ...stationary, y: -83 });
     expect(byTime.get("w")).toEqual({ ...stationary, y: -83 });
+  });
+  it("keeps the pinned header above the gap when a lower pin moves to the top", () => {
+    const result = preview(
+      { items: pinned, settledOrder: [], settledExpanded: true },
+      "p2",
+      sidebarMarkerId("pinned-header"),
+    );
+    expect(result.get(sidebarMarkerId("pinned-header"))).toEqual(stationary);
+    expect(result.get("p1")).toEqual({ ...stationary, y: 83 });
+    expect(result.get(sidebarMarkerId("pinned-divider"))).toEqual(stationary);
+    expect(result.get("a1")).toEqual(stationary);
   });
 });
 

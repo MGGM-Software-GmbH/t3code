@@ -8,7 +8,6 @@ import {
   isProviderInstancePickerVisible,
   resolveDefaultProviderModelSelection,
   resolveSelectableProviderInstance,
-  shouldShowInstanceBadge,
   providerInstanceEntriesFor,
 } from "./providerInstances";
 

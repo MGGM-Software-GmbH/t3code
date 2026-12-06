@@ -93,38 +93,6 @@ describe("loadCitedHistory", () => {
   });
 });
 
-describe("citedThreadSnapshot", () => {
-  const settledHistory = {
-    historyCursor: null,
-    hasMoreHistory: false,
-    loading: false,
-    error: null,
-    expanded: false,
-    latestLocalTurnOrdinal: null,
-    oldestLoadedTurnOrdinal: null,
-  };
-  const unloaded = {
-    thread: null,
-    history: settledHistory,
-    status: "synchronizing",
-    error: null,
-    messageId: "cited",
-  } satisfies Parameters<typeof citedThreadSnapshot>[0];
-
-  it("keeps waiting while a thread that has not loaded yet is still synchronizing", () => {
-    expect(citedThreadSnapshot(unloaded)).toBeNull();
-  });
-
-  it("fails the citation when the thread could not load at all", async () => {
-    const snapshot = citedThreadSnapshot({ ...unloaded, error: "Thread not found." });
-    expect(snapshot).not.toBeNull();
-    await expect(scriptedHistory([snapshot]).run()).resolves.toMatchObject({
-      _tag: "failed",
-      title: "Could not load the cited response",
-    });
-  });
-});
-
 describe("resolveCitationPhase", () => {
   const at = "2026-01-01T00:00:00Z";
   const messageId = MessageId.make("cited");

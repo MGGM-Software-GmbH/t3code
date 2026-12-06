@@ -11,8 +11,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type LimitAccount,
   antigravityGeminiWeeklyWindows,
-  displayLimitWindows,
-  cursorUsageWindowDetails,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
@@ -25,7 +23,6 @@ import {
   shouldShowWeeklyLimit,
   weeklyLimitWindow,
   summarizeWeeklyLimits,
-  usesChatGptSharing,
   resolveNewThreadModelSelection,
 } from "./usageLimits.ts";
 

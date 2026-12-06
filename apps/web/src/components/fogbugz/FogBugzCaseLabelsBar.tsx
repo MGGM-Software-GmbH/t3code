@@ -62,7 +62,7 @@ export function FogBugzCaseLabelsBar({
             canChangeLabels && label.id !== undefined ? () => onRemoveLabel(label.id!) : undefined
           }
           removeDisabled={disabled}
-          removeAriaLabel={gt("Remove label {name}", { name: label.name })}
+          removeAriaLabel={gt`Remove label ${{ name: label.name }}`}
         />
       ))}
       {canChangeLabels && (
@@ -76,7 +76,7 @@ export function FogBugzCaseLabelsBar({
           <PopoverTrigger
             disabled={disabled}
             render={<Button size="xs" variant="outline" />}
-            aria-label={gt("Edit labels")}
+            aria-label={gt`Edit labels`}
           >
             <PlusIcon aria-hidden className="size-3" />
             <T>Labels</T>
@@ -87,8 +87,8 @@ export function FogBugzCaseLabelsBar({
                 size="sm"
                 value={filter}
                 onChange={(event) => setFilter(event.target.value)}
-                placeholder={gt("Filter labels…")}
-                aria-label={gt("Filter labels")}
+                placeholder={gt`Filter labels…`}
+                aria-label={gt`Filter labels`}
               />
               {options.error && (
                 <p role="alert" className="px-1 text-xs text-destructive">

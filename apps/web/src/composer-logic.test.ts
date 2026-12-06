@@ -1,3 +1,6 @@
+import { extendReplacementRangeForTrailingSpace } from "./composer-logic";
+import { replaceTextRange } from "./composer-logic";
+import { slashCommandItemsForPromptPosition } from "./components/chat/composerSlashCommandSearch";
 import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {

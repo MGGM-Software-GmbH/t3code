@@ -20,8 +20,10 @@ import {
   resolveThreadWakeNotification,
   QUEUED_TURN_START_GRACE_MS,
 } from "@t3tools/client-runtime/state/thread-settled";
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
-import { resolveSettledThreadTimestamp, resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  resolveSettledThreadTimestamp,
+  resolveThreadActivityTimestamp,
+} from "@t3tools/client-runtime/state/thread-sort";
 import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import {
   formatWorkingDurationLabel,
@@ -103,14 +105,12 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import {
-  hasUnseenCompletion,
-  resolveThreadListRowStatus,
-  shouldRecedeThreadListRow,
-} from "@t3tools/client-runtime/state/thread-status";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import {
   animateSidebarLayoutChanges,
   resolveSidebarRowAccessibility,
+  resolveSidebarRowStatus,
+  shouldRecedeSidebarThread,
   resolveSidebarThreadActivityTimestamp,
   type SidebarDropVerb,
   resolveThreadLastVisitedAt,
@@ -229,39 +229,6 @@ function useThreadTimeTimestamp(thread: SidebarThreadSummary): string {
     ? resolveSidebarThreadActivityTimestamp(thread)
     : (thread.latestUserMessageAt ?? thread.updatedAt);
 }
-function ThreadWorktreeIndicator({
-  thread,
-}: {
-  thread: Pick<SidebarThreadSummary, "id" | "branch" | "worktreePath">;
-}) {
-  const gt = useGT();
-  const worktreePath = thread.worktreePath?.trim();
-  if (!worktreePath) {
-    return null;
-  }
-
-  const displayPath = formatWorktreePathForDisplay(worktreePath);
-  const tooltip = thread.branch
-    ? gt("Worktree: {path} ({branch})", { path: displayPath, branch: thread.branch })
-    : gt("Worktree: {path}", { path: displayPath });
-
-  return (
-    <SharedTooltipTrigger
-      label={tooltip}
-      render={
-        <span
-          role="img"
-          aria-label={tooltip}
-          data-testid={`thread-worktree-${thread.id}`}
-          className="inline-flex items-center justify-center"
-        />
-      }
-    >
-      <FolderGit2Icon className="size-3.5 shrink-0 text-icon-muted" />
-    </SharedTooltipTrigger>
-  );
-}
-
 export function JumpHintBadge(props: { label: string }) {
   return (
     <Kbd aria-hidden data-jump-hint>
@@ -1281,7 +1248,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const accessibility = resolveSidebarRowAccessibility({
     title: displayTitle,
-    statusLabel: pendingSync ? gt("Pending") : (topStatus?.label ?? null),
+    statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
@@ -1588,7 +1555,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         render={
           <button
             type="button"
-            aria-label={gt`Dismiss Woke notification`}
+            aria-label={gt`Dismiss ${{ status: wakeLabel }} notification`}
             onClick={handleAcknowledgeWokeClick}
             className={cn(
               "inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
@@ -1601,7 +1568,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         }
         label={
           <>
-            <T>Dismiss Woke notification</T>
+            <T>
+              Dismiss <Var>{wakeLabel}</Var> notification
+            </T>
           </>
         }
       />
@@ -1633,7 +1602,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
       case "projectIcon":
-        return projectFavicon;
+        return fogbugzCase ? <FogBugzCaseLabel item={fogbugzCase} /> : projectFavicon;
       case "projectName":
         return props.projectDisplayName ? (
           <span
@@ -1801,12 +1770,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // A growing title is hinted at one line: a card that has not painted yet can be one line short.
   // Summed in px at the 16px default, then set in rem so the card grows with the interface font
   // size like its contents do.
-  const cardHeight = `${sidebarCardHeightRem({
-    middleFolds,
-    bottomFolds,
-    titleLine,
-    reservesWrappedTitle: titleWraps && !titleGrows,
-  })}rem`;
+  const cardHeight = `${
+    sidebarCardHeightRem({
+      middleFolds,
+      bottomFolds,
+      titleLine,
+      reservesWrappedTitle: titleWraps && !titleGrows,
+    }) + (fogbugzCase ? 42 / 16 : 0)
+  }rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
 
   const inProjectGroup = variant === "project-card";
@@ -1926,9 +1897,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       render={
                         <button
                           type="button"
-                          aria-label={uebersetzen("Dismiss {wert1} notification", {
-                            wert1: wakeLabel,
-                          })}
+                          aria-label={uebersetzen`Dismiss ${{ wert1: wakeLabel }} notification`}
                           onClick={handleAcknowledgeWokeClick}
                           className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         >
@@ -2247,6 +2216,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {titleLineItems}
             </div>
           )}
+          {fogbugzCase ? (
+            <span className="mt-0.5 block truncate text-xs leading-4 text-secondary-label">
+              {fogbugzCase.projectName}
+            </span>
+          ) : null}
+          {fogbugzMeta}
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>

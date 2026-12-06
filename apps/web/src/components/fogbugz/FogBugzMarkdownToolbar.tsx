@@ -117,77 +117,77 @@ export function FogBugzMarkdownToolbar({
   const actions = [
     {
       key: "bold",
-      label: gt("Bold"),
+      label: gt`Bold`,
       icon: BoldIcon,
-      spec: { kind: "wrap", prefix: "**", suffix: "**", placeholder: gt("bold text") },
+      spec: { kind: "wrap", prefix: "**", suffix: "**", placeholder: gt`bold text` },
     },
     {
       key: "italic",
-      label: gt("Italic"),
+      label: gt`Italic`,
       icon: ItalicIcon,
-      spec: { kind: "wrap", prefix: "*", suffix: "*", placeholder: gt("italic text") },
+      spec: { kind: "wrap", prefix: "*", suffix: "*", placeholder: gt`italic text` },
     },
     {
       key: "strike",
-      label: gt("Strikethrough"),
+      label: gt`Strikethrough`,
       icon: StrikethroughIcon,
-      spec: { kind: "wrap", prefix: "~~", suffix: "~~", placeholder: gt("strikethrough") },
+      spec: { kind: "wrap", prefix: "~~", suffix: "~~", placeholder: gt`strikethrough` },
     },
     {
       key: "highlight",
-      label: gt("Highlight", { $context: "Markdown toolbar button to mark text with ==...==" }),
+      label: gt`Highlight`,
       icon: HighlighterIcon,
-      spec: { kind: "wrap", prefix: "==", suffix: "==", placeholder: gt("highlighted text") },
+      spec: { kind: "wrap", prefix: "==", suffix: "==", placeholder: gt`highlighted text` },
     },
     {
       key: "heading",
-      label: gt("Heading"),
+      label: gt`Heading`,
       icon: Heading2Icon,
-      spec: { kind: "line", prefix: "## ", placeholder: gt("Heading") },
+      spec: { kind: "line", prefix: "## ", placeholder: gt`Heading` },
     },
     {
       key: "ul",
-      label: gt("Bullet list"),
+      label: gt`Bullet list`,
       icon: ListIcon,
-      spec: { kind: "line", prefix: "- ", placeholder: gt("List item") },
+      spec: { kind: "line", prefix: "- ", placeholder: gt`List item` },
     },
     {
       key: "ol",
-      label: gt("Numbered list"),
+      label: gt`Numbered list`,
       icon: ListOrderedIcon,
-      spec: { kind: "line", prefix: "1. ", placeholder: gt("List item") },
+      spec: { kind: "line", prefix: "1. ", placeholder: gt`List item` },
     },
     {
       key: "checklist",
-      label: gt("Checklist"),
+      label: gt`Checklist`,
       icon: ListChecksIcon,
-      spec: { kind: "line", prefix: "- [ ] ", placeholder: gt("Task") },
+      spec: { kind: "line", prefix: "- [ ] ", placeholder: gt`Task` },
     },
     {
       key: "code",
-      label: gt("Inline code"),
+      label: gt`Inline code`,
       icon: CodeIcon,
       spec: {
         kind: "wrap",
         prefix: "`",
         suffix: "`",
-        placeholder: gt("code", { $context: "Markdown toolbar placeholder for inline code" }),
+        placeholder: gt`code`,
       },
     },
     {
       key: "codeblock",
-      label: gt("Code block"),
+      label: gt`Code block`,
       icon: Code2Icon,
       spec: {
         kind: "block",
         prefix: "```\n",
         suffix: "\n```",
-        placeholder: gt("code", { $context: "Markdown toolbar placeholder for code block" }),
+        placeholder: gt`code`,
       },
     },
     {
       key: "mermaid",
-      label: gt("Mermaid diagram"),
+      label: gt`Mermaid diagram`,
       icon: WorkflowIcon,
       spec: {
         kind: "block",
@@ -199,19 +199,19 @@ export function FogBugzMarkdownToolbar({
     },
     {
       key: "link",
-      label: gt("Link"),
+      label: gt`Link`,
       icon: Link2Icon,
-      spec: { kind: "wrap", prefix: "[", suffix: "](https://)", placeholder: gt("link text") },
+      spec: { kind: "wrap", prefix: "[", suffix: "](https://)", placeholder: gt`link text` },
     },
     {
       key: "quote",
-      label: gt("Quote"),
+      label: gt`Quote`,
       icon: QuoteIcon,
-      spec: { kind: "line", prefix: "> ", placeholder: gt("Quote") },
+      spec: { kind: "line", prefix: "> ", placeholder: gt`Quote` },
     },
     {
       key: "hr",
-      label: gt("Horizontal rule"),
+      label: gt`Horizontal rule`,
       icon: MinusIcon,
       spec: { kind: "block", prefix: "---\n", suffix: "", placeholder: "" },
     },
@@ -220,7 +220,7 @@ export function FogBugzMarkdownToolbar({
   return (
     <div
       role="toolbar"
-      aria-label={gt("Markdown formatting")}
+      aria-label={gt`Markdown formatting`}
       className="flex flex-wrap items-center gap-0.5 border-b border-border/60 px-2 py-1"
     >
       {actions.map(({ key, label, icon: Icon, spec }) => (
@@ -243,7 +243,7 @@ export function FogBugzMarkdownToolbar({
       ))}
       <div className="ml-auto">
         <SharedTooltipTrigger
-          label={preview ? gt("Edit Markdown") : gt("Preview Markdown")}
+          label={preview ? gt`Edit Markdown` : gt`Preview Markdown`}
           render={
             <Button
               type="button"
@@ -258,16 +258,12 @@ export function FogBugzMarkdownToolbar({
           {preview ? (
             <>
               <PenLineIcon aria-hidden className="size-3" />
-              <span>
-                {gt("Write", { $context: "Markdown editor tab to switch back from preview" })}
-              </span>
+              <span>{gt`Write`}</span>
             </>
           ) : (
             <>
               <EyeIcon aria-hidden className="size-3" />
-              <span>
-                {gt("Preview", { $context: "Markdown editor tab to preview rendered text" })}
-              </span>
+              <span>{gt`Preview`}</span>
             </>
           )}
         </SharedTooltipTrigger>

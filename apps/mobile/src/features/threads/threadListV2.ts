@@ -2,6 +2,7 @@ import { msg, plural, part as gtPart } from "gt-react-native";
 import {
   canSnooze,
   effectiveSnoozed,
+  hasUnseenRunFailure,
   hasQueuedTurnStart,
   pickSnoozePreset,
   QUEUED_TURN_START_GRACE_MS,
@@ -17,7 +18,10 @@ import {
   threadSearchMatchKey,
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
-import { createInboxReturnTracker } from "@t3tools/client-runtime/state/thread-inbox";
+import {
+  createInboxReturnTracker,
+  isThreadWorking,
+} from "@t3tools/client-runtime/state/thread-inbox";
 import {
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
@@ -30,7 +34,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
-  resolveThreadListRowStatus,
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
@@ -344,23 +347,6 @@ export function resolveThreadListV2RowStatus(
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
   return hasUnseenRunFailure(thread) ? status : "ready";
-}
-
-function parseTimestampMs(isoDate: string): number {
-  const parsed = Date.parse(isoDate);
-  return Number.isNaN(parsed) ? 0 : parsed;
-}
-
-function sortThreadsForListV2<
-  T extends {
-    readonly id: string;
-    readonly createdAt: string;
-    readonly unsettledAt?: string | null | undefined;
-    readonly activeOrderKey?: string | null | undefined;
-    readonly environmentId?: string | undefined;
-  },
->(threads: readonly T[]): T[] {
-  return sortActiveThreadsByOrderKey(threads);
 }
 
 export function getThreadListV2OrderedSection(input: {

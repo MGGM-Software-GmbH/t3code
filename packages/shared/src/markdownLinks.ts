@@ -508,7 +508,9 @@ export function parseMarkdownFileLink(href: string): FilePathPosition | null {
   const isFileUrl = normalized.toLowerCase().startsWith("file:");
   const fileUrl = isFileUrl ? parseFileUrlHref(normalized) : null;
   const source = fileUrl ?? splitMarkdownLinkSearchAndHash(normalized);
-  const path = stripSlashPrefixedWindowsDrive(decodeMarkdownPath(trimAscii(source.path), isFileUrl));
+  const path = stripSlashPrefixedWindowsDrive(
+    decodeMarkdownPath(trimAscii(source.path), isFileUrl),
+  );
   const hash = safeDecodeURIComponent(trimAscii(source.hash));
   if (path.length === 0 || hasExternalScheme(path)) return null;
 

@@ -1,6 +1,6 @@
-import { injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
+import { createWorkspaceFocusController } from "../../lib/workspaceFocus";
+import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { flushSync } from "react-dom";
-import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { AudioPreview } from "../files/AudioPreview";
 import { page, userEvent } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
@@ -49,14 +49,7 @@ import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
-import type { CitedHistory } from "./citationProcedure";
-import type { TimelineNavigation } from "./timelineViewport";
 import { readTimelinePosition, rememberTimelinePosition } from "./timelineScrollAnchoring";
-import {
-  COMPOSER_CONTEXT_CLIPBOARD_MIME,
-  decodeComposerContextFragment,
-} from "@t3tools/shared/composerContextClipboard";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 
 const environmentQuery = vi.hoisted(() => ({
@@ -1360,10 +1353,12 @@ describe("MessagesTimeline citations", () => {
     entries,
     routeThreadKey,
     citationRequest,
+    findOpen = false,
   }: {
     entries: Entry[];
     routeThreadKey: string;
     citationRequest: NonNullable<TimelineProps["citationRequest"]> | null;
+    findOpen?: boolean;
   }) {
     const [staticProps] = useState(baseProps);
     const listRef = useRef<LegendListRef | null>(null);
@@ -1375,6 +1370,7 @@ describe("MessagesTimeline citations", () => {
       legendListRef: listRef,
       composerTimelineInset: 0,
       routeThreadKey,
+      findOpen,
       activeThreadKey: routeThreadKey,
       isServerThread: false,
       serverProjection: null,
@@ -1394,6 +1390,7 @@ describe("MessagesTimeline citations", () => {
           displayThreadKey={routeThreadKey}
           timelineEntries={entries}
           citationRequest={citationRequest}
+          findOpen={findOpen}
           citationHistory={{ _tag: "found" }}
           liveFollowEnabled={follow.timelineLiveFollowEnabled}
           onIsAtEndChange={follow.onIsAtEndChangeStable}
@@ -1410,7 +1407,7 @@ describe("MessagesTimeline citations", () => {
     );
   }
 
-  it("shows Scroll to end when opening a remembered scrolled-up thread", async () => {
+  it("shows Scroll to end when find preserves a remembered scrolled-up thread", async () => {
     setup();
     const routeThreadKey = `environment-local:thread-remount-${Math.random().toString(36).slice(2)}`;
     const entries = Array.from({ length: 16 }, (_, index) => [
@@ -1427,6 +1424,7 @@ describe("MessagesTimeline citations", () => {
         entries={entries}
         routeThreadKey={routeThreadKey}
         citationRequest={null}
+        findOpen
       />,
     );
     const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;

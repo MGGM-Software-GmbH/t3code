@@ -393,7 +393,10 @@ export function createEnvironmentThreadShellAtoms(input: {
     if (value === undefined) {
       const shell = presentThreadShell(environmentId, thread, request, hasWorkingChild);
       // Its own run, background wait or failure outranks work it delegated elsewhere.
-      const ownState = threadRuntimeIsActive(shell.runtime) || shell.runtime?.status === "idle" || shell.runtime?.status === "failed";
+      const ownState =
+        threadRuntimeIsActive(shell.runtime) ||
+        shell.runtime?.status === "idle" ||
+        shell.runtime?.status === "failed";
       value = { ...shell, connectionPhase, remoteWorking: remote && !ownState };
       byEnvironment.set(key, value);
     }
@@ -785,7 +788,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     let previous: ReadonlyArray<EnvironmentThreadShell> = [];
     return Atom.make((get) => {
       const next: EnvironmentThreadShell[] = [];
-      const remote = get(remoteWorkAtom);
       const seen = new Set<string>();
       for (const projectRef of projectRefs) {
         const refs =
@@ -831,7 +833,6 @@ export function createEnvironmentThreadShellAtoms(input: {
   let previousThreadShells: ReadonlyArray<EnvironmentThreadShell> = [];
   const threadShellsAtom = Atom.make((get) => {
     const next: EnvironmentThreadShell[] = [];
-    const remote = get(remoteWorkAtom);
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const present = get(presentThreadAtom(environmentId));
       for (const thread of get(environmentThreadsAtom(environmentId))) {
@@ -950,7 +951,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     const next: EnvironmentThreadShell[] = [];
     const underParent = get(delegatedUnderParentAtom);
     const hidden = get(hiddenThreadKeysAtom);
-    const remote = get(remoteWorkAtom);
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const present = get(presentThreadAtom(environmentId));
       for (const thread of get(environmentThreadsAtom(environmentId))) {

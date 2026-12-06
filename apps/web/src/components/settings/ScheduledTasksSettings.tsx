@@ -1705,8 +1705,8 @@ function ScheduledTaskEditorForm({
       environment?.serverConfig?.environment.capabilities.monthlyWeekdaySchedules !== true
     ) {
       reportFailure(
-        uebersetzen("Monthly weekdays are not available here"),
-        uebersetzen("Update this environment to schedule a weekday of each month."),
+        uebersetzen`Monthly weekdays are not available here`,
+        uebersetzen`Update this environment to schedule a weekday of each month.`,
       );
       return;
     }
@@ -2304,7 +2304,7 @@ function ScheduledTaskEditorForm({
               </div>
             ) : draft.scheduleMode === "fixed" ? (
               <div className="flex flex-wrap items-center gap-3">
-                <Field label={uebersetzen("Repeat")} htmlFor="scheduled-task-month-week">
+                <Field label={uebersetzen`Repeat`} htmlFor="scheduled-task-month-week">
                   <Select
                     value={String(draft.weekOfMonth ?? 0)}
                     onValueChange={(value) =>
@@ -2316,14 +2316,12 @@ function ScheduledTaskEditorForm({
                   >
                     <SelectTrigger
                       id="scheduled-task-month-week"
-                      aria-label={uebersetzen("Week of month")}
+                      aria-label={uebersetzen`Week of month`}
                     >
                       <SelectValue>
                         {draft.weekOfMonth == null
-                          ? uebersetzen("Every week")
-                          : uebersetzen("{wert1} of every month", {
-                              wert1: MONTHLY_WEEKDAY_LABELS[draft.weekOfMonth],
-                            })}
+                          ? uebersetzen`Every week`
+                          : uebersetzen`${{ wert1: MONTHLY_WEEKDAY_LABELS[draft.weekOfMonth] }} of every month`}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectPopup>

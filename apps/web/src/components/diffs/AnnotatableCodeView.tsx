@@ -192,8 +192,12 @@ export function AnnotatableCodeView({
       const imagePath = imagePreviewPath?.(fileDiff) ?? null;
       const annotations = [
         ...persisted,
-        ...(draft?.fileKey === fileKey && restoreDiffReviewCommentRange(fileDiff, draft.comment) ? [draft.annotation] : []),
-        ...(imagePath === null ? [] : [{ side: "additions" as const, lineNumber: 0, metadata: { entries: [], imagePath } }]),
+        ...(draft?.fileKey === fileKey && restoreDiffReviewCommentRange(fileDiff, draft.comment)
+          ? [draft.annotation]
+          : []),
+        ...(imagePath === null
+          ? []
+          : [{ side: "additions" as const, lineNumber: 0, metadata: { entries: [], imagePath } }]),
       ];
       return {
         id: fileKey,
@@ -334,9 +338,9 @@ export function AnnotatableCodeView({
         }
         renderAnnotation={(...[annotation]) => {
           if (annotation.metadata.imagePath !== undefined) {
-          return renderImagePreview?.(annotation.metadata.imagePath) ?? null;
-        }
-        const hasDraft = annotation.metadata.entries.some((entry) => entry.kind === "draft");
+            return renderImagePreview?.(annotation.metadata.imagePath) ?? null;
+          }
+          const hasDraft = annotation.metadata.entries.some((entry) => entry.kind === "draft");
           return (
             <div
               className={hasDraft ? "py-1" : "divide-y divide-border/30 border-y border-border/30"}

@@ -64,7 +64,7 @@ function BankedResetExpiry({
             </T>
           </>
         ) : (
-          uebersetzen("not reported")
+          uebersetzen`not reported`
         )}
       </span>
     </div>
@@ -173,8 +173,8 @@ function WeeklyLimitIndicator({
       render={render}
       label={label}
       onOpen={() => setOpenedAt(Date.now())}
-      actionLabel={uebersetzen("Usage details")}
-      desktopHint={uebersetzen("Click for usage details.")}
+      actionLabel={uebersetzen`Usage details`}
+      desktopHint={uebersetzen`Click for usage details.`}
       onActivate={() => {
         saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
         onNavigate?.();
@@ -268,16 +268,12 @@ function WeeklyLimitIndicator({
         <div className="font-medium">{title}</div>
         <div>
           {summary.capacityUnavailable
-            ? uebersetzen(
-                "Combined percentage unavailable: plan capacities are unknown or not comparable.",
-              )
+            ? uebersetzen`Combined percentage unavailable: plan capacities are unknown or not comparable.`
             : percent === null
-              ? uebersetzen("No account-wide seven-day limit reported.")
-              : uebersetzen("{wert1}% remaining", { wert1: percent })}
+              ? uebersetzen`No account-wide seven-day limit reported.`
+              : uebersetzen`${{ wert1: percent }}% remaining`}
           {summary.members.length > 1 && !summary.capacityUnavailable && !isAntigravityOnly
-            ? uebersetzen(" · {wert1} accounts, weighted by plan allowance", {
-                wert1: summary.members.length,
-              })
+            ? uebersetzen` · ${{ wert1: summary.members.length }} accounts, weighted by plan allowance`
             : null}
         </div>
         {singleMember?.account.driver === "antigravity" ? (
@@ -285,32 +281,24 @@ function WeeklyLimitIndicator({
         ) : null}
         <div>
           {summary.elapsedDays === null
-            ? uebersetzen("Weekly period elapsed: not reported")
-            : uebersetzen("Weekly period elapsed: {wert1} of 7 days{wert2}", {
-                wert1: summary.elapsedDays.toFixed(1),
+            ? uebersetzen`Weekly period elapsed: not reported`
+            : uebersetzen`Weekly period elapsed: ${{ wert1: summary.elapsedDays.toFixed(1) }} of 7 days${{
                 wert2:
                   summary.members.length > 1
                     ? ` (average of ${summary.reportedPeriods} accounts)`
                     : "",
-              })}
+              }}`}
           {summary.reportedPeriods < summary.members.length
-            ? uebersetzen("; {wert1} periods not reported.", {
-                wert1: summary.members.length - summary.reportedPeriods,
-              })
+            ? uebersetzen`; ${{ wert1: summary.members.length - summary.reportedPeriods }} periods not reported.`
             : null}
         </div>
         {!isAntigravityOnly || banked !== null ? (
           <div>
             {banked === null
-              ? uebersetzen("Banked resets: not reported")
-              : uebersetzen("Banked resets{wert1}: {wert2}", {
-                  wert1: accounts.length > 1 ? " (total)" : "",
-                  wert2: banked,
-                })}
+              ? uebersetzen`Banked resets: not reported`
+              : uebersetzen`Banked resets${{ wert1: accounts.length > 1 ? " (total)" : "" }}: ${{ wert2: banked }}`}
             {banked !== null && summary.unreportedResetCredits > 0
-              ? uebersetzen("; {wert1} accounts not reported.", {
-                  wert1: summary.unreportedResetCredits,
-                })
+              ? uebersetzen`; ${{ wert1: summary.unreportedResetCredits }} accounts not reported.`
               : null}
             {summary.members.length === 1 ? (
               <BankedResetExpiry
@@ -322,12 +310,8 @@ function WeeklyLimitIndicator({
         ) : null}
         <div>
           {summary.nextResetAt && Date.parse(summary.nextResetAt) <= now
-            ? uebersetzen("Reported reset {wert1}; awaiting updated limits.", {
-                wert1: time(summary.nextResetAt),
-              })
-            : uebersetzen("Next regular reset: {wert1} (local time)", {
-                wert1: summary.nextResetAt ? time(summary.nextResetAt) : "not reported",
-              })}
+            ? uebersetzen`Reported reset ${{ wert1: time(summary.nextResetAt) }}; awaiting updated limits.`
+            : uebersetzen`Next regular reset: ${{ wert1: summary.nextResetAt ? time(summary.nextResetAt) : "not reported" }} (local time)`}
         </div>
         {extraGeminiWindows.length > 0 ? (
           <div className="flex flex-col gap-1">
@@ -336,13 +320,13 @@ function WeeklyLimitIndicator({
                 <span>
                   {window.label}:{" "}
                   <span className="whitespace-nowrap tabular-nums">
-                    {uebersetzen("{wert1}% remaining", { wert1: remainingPercent(window) })}
+                    {uebersetzen`${{ wert1: remainingPercent(window) }}% remaining`}
                   </span>
                 </span>
                 <span className="text-muted-foreground">
                   {window.resetsAt
-                    ? uebersetzen("Reset {wert1}", { wert1: time(window.resetsAt) })
-                    : uebersetzen("Reset not reported")}
+                    ? uebersetzen`Reset ${{ wert1: time(window.resetsAt) }}`
+                    : uebersetzen`Reset not reported`}
                 </span>
               </div>
             ))}
@@ -371,24 +355,22 @@ function WeeklyLimitIndicator({
                   <>
                     {account.plan ? `${account.plan} · ` : ""}
                     {capacity === null
-                      ? uebersetzen("Plan capacity unknown")
-                      : uebersetzen("{wert1}× Plus allowance", { wert1: capacity })}
+                      ? uebersetzen`Plan capacity unknown`
+                      : uebersetzen`${{ wert1: capacity }}× Plus allowance`}
                   </>
                 )}
               </span>
               <span className="text-muted-foreground">
                 {window.resetsAt
-                  ? uebersetzen("Reset {wert1}", { wert1: time(window.resetsAt) })
-                  : uebersetzen("Reset not reported")}
+                  ? uebersetzen`Reset ${{ wert1: time(window.resetsAt) }}`
+                  : uebersetzen`Reset not reported`}
               </span>
               <span className="text-muted-foreground">
                 {elapsedDays === null
-                  ? uebersetzen("Period not reported")
-                  : uebersetzen("{wert1} of 7 days elapsed", { wert1: elapsedDays.toFixed(1) })}
+                  ? uebersetzen`Period not reported`
+                  : uebersetzen`${{ wert1: elapsedDays.toFixed(1) }} of 7 days elapsed`}
                 {account.limits.resetCredits
-                  ? uebersetzen(" · {wert1} banked resets", {
-                      wert1: account.limits.resetCredits.availableCount,
-                    })
+                  ? uebersetzen` · ${{ wert1: account.limits.resetCredits.availableCount }} banked resets`
                   : ""}
               </span>
               {!isAntigravityOnly || account.limits.resetCredits ? (
@@ -424,10 +406,7 @@ function WeeklyLimitIndicator({
         </div>
         <div className="text-muted-foreground">
           {summary.oldestCheckedAt
-            ? uebersetzen("Updated {wert1}{wert2}. ", {
-                wert1: time(summary.oldestCheckedAt),
-                wert2: summary.members.length > 1 ? " (oldest report)" : "",
-              })
+            ? uebersetzen`Updated ${{ wert1: time(summary.oldestCheckedAt) }}${{ wert2: summary.members.length > 1 ? " (oldest report)" : "" }}. `
             : null}
         </div>
       </div>
@@ -467,7 +446,7 @@ export function SidebarWeeklyLimit() {
           <WeeklyLimitIndicator
             accounts={primaryAccounts}
             notices={primaryNotices}
-            title={uebersetzen("Weekly limit, all accounts")}
+            title={uebersetzen`Weekly limit, all accounts`}
             render={<SidebarMenuButton size="icon" />}
             onNavigate={closeMobileSidebar}
           />
@@ -479,7 +458,7 @@ export function SidebarWeeklyLimit() {
             accounts={antigravityAccounts}
             notices={antigravityNotices}
             providerBadge="antigravity"
-            title={uebersetzen("Weekly limit, {wert1}", { wert1: "Gemini (Antigravity)" })}
+            title={uebersetzen`Weekly limit, ${{ wert1: "Gemini (Antigravity)" }}`}
             render={<SidebarMenuButton size="icon" data-sidebar-antigravity-weekly-limit />}
             onNavigate={closeMobileSidebar}
           />
@@ -533,9 +512,7 @@ export function ComposerWeeklyLimit({
       model={model}
       autoRedeemAtWeeklyLimit={provider.driver === "codex" && autoRedeemAtWeeklyLimit}
       notices={notice ? [notice] : []}
-      title={uebersetzen("Weekly limit, {wert1}", {
-        wert1: provider.displayName ?? providerClients.get(provider.driver)?.label ?? instanceId,
-      })}
+      title={uebersetzen`Weekly limit, ${{ wert1: provider.displayName ?? providerClients.get(provider.driver)?.label ?? instanceId }}`}
       render={<ComposerControl size={size} className="px-1" data-composer-weekly-limit />}
     />
   );

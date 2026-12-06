@@ -2,7 +2,7 @@ import { converter } from "culori/fn";
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";
-import { getStandardPaintedThemeColors } from "./themePalette";
+import { getStandardThemeColors } from "./themePalette";
 
 const toRgb = converter("rgb");
 
@@ -27,13 +27,12 @@ describe("standard painted theme colors", () => {
     try {
       for (const appearance of ["light", "dark"] as const) {
         root.classList.toggle("dark", appearance === "dark");
-        const colors = getStandardPaintedThemeColors(appearance);
+        const colors = getStandardThemeColors(appearance);
         const canvas = paintedChannels("--background");
         for (const [variable, role] of [
           ["--background", "canvas"],
           ["--card", "surface"],
           ["--surface-raised", "surfaceRaised"],
-          ["--message-surface", "messageSurface"],
           ["--sidebar-row-active", "sidebarRowActive"],
         ] as const) {
           const expected = toRgb(colors[role])!;

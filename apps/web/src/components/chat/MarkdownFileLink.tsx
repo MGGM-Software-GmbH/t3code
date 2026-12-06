@@ -103,7 +103,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Unable to open file"),
+            title: gt`Unable to open file`,
             description: editorFailure(error),
           }),
         );
@@ -191,7 +191,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Unable to reveal file"),
+            title: gt`Unable to reveal file`,
             description: editorFailure(error),
           }),
         );

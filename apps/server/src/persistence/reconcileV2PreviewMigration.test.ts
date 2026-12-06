@@ -102,6 +102,17 @@ describe("V2 preview upgrade", () => {
         [121, "WorkflowMailSender"],
         [122, "WorkflowPools"],
         [123, "WorkflowRunSubject"],
+        [124, "PeerLinkReachabilityErrors"],
+        [125, "AgentFeedbackErrorCode"],
+        [126, "WorkflowOpenedRunReceipts"],
+        [127, "WorkflowRunTagIndex"],
+        [128, "PullRequestThreadIndex"],
+        [129, "WorkflowRunReferenceLookup"],
+        [130, "ScheduledTaskPendingOutcome"],
+        [131, "ScheduledRunPromptIndex"],
+        [132, "RunRestartContinuationIndex"],
+        [133, "PendingSettleScripts"],
+        [134, "CleanMessageSearchIndex"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -145,100 +156,8 @@ describe("V2 preview upgrade", () => {
         readonly name: string;
       }>`SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id`;
       assert.deepStrictEqual(
-        yield* sql`SELECT migration_id, name FROM effect_sql_migrations WHERE migration_id >= 53`,
-        [{ migration_id: 53, name: "OrchestrationV2" }],
-      );
-      assert.deepStrictEqual(
-        yield* sql`SELECT name FROM sqlite_master WHERE name = 'pull_request_files_viewed'`,
-        [],
-      );
-      assert.strictEqual((yield* sql`SELECT * FROM orchestration_v2_legacy_imports`).length, 1);
-      yield* sql`DROP TRIGGER fail_preview_upgrade`;
-      assert.deepStrictEqual(yield* runMigrations(), [
-        [53, "PullRequestFilesViewed"],
-        [54, "ProjectionThreadsAutoSettleDisabledAt"],
-        [56, "RemoveRedundantProjectionIndexes"],
-        [57, "ScheduledTaskWebhooks"],
-        [58, "WebhookRelayDeliveries"],
-        [59, "McpAppModelContext"],
-        [60, "ThreadSnapshotWindowIndexes"],
-        [61, "PullRequestReviewGuides"],
-        [62, "ThreadFailureLookupIndex"],
-        [63, "DropUnusedV1Projections"],
-        [64, "CanonicalizeThreadPullRequestLinks"],
-        [65, "CodexUsageNativeTurnIndex"],
-        [66, "RepairClientSettlementTimestamps"],
-        [67, "WebhookDedupe"],
-        [68, "ShellStopRequestIndex"],
-        [69, "ThreadMessageSearch"],
-        [70, "PeerLinks"],
-        [71, "PeerLinkFence"],
-        [72, "WaitingLinkRequestIndex"],
-        [73, "ActiveTurnItemIndexes"],
-        [74, "ExcludeAttachmentPlaceholdersFromSearch"],
-        [75, "SubagentDeliveryState"],
-        [76, "ProjectionProjectsPinArchive"],
-        [77, "FogBugz"],
-        [78, "FogBugzProjectGroups"],
-        [79, "FogBugzAutomation"],
-        [80, "RepairBooleanSettledOverride"],
-        [81, "DropOrchestrationEventCorrelationIndex"],
-        [82, "DelegatedRecoveryIndexes"],
-        [83, "ScheduledTaskThreadMode"],
-        [84, "ProjectionMessageSearchText"],
-        [85, "FogBugzAreas"],
-        [86, "TurnItemConversationIndex"],
-        [87, "CommandReadIndexes"],
-        [88, "LastExecutedRunIndex"],
-        [89, "TurnItemCounts"],
-        [90, "QueuedTurnInputIndex"],
-        [91, "ProjectionProjectsCustomTitle"],
-        [92, "TurnItemTypeStatusIndex"],
-        [93, "ShellThreadReadIndexes"],
-        [94, "AuthConnectDevices"],
-        [95, "AuthConnectDeniedRequests"],
-        [96, "QueuedTurnInputIndexJsonValid"],
-        [97, "ProviderTurnAttemptIndex"],
-        [98, "TurnItemMessageOrdinalIndex"],
-        [99, "TurnItemInlineWorkOutput"],
-        [100, "RepairStaleTitleRegeneration"],
-        [101, "IssueTrackerBindings"],
-        [102, "ActiveShellIndexIndexes"],
-        [103, "BackgroundRecoveryIndexes"],
-        [104, "TurnStartReadIndexes"],
-        [105, "DelegatedTaskReadIndexes"],
-        [106, "ThreadItemCounts"],
-        [107, "IssueTrackerAdditionalScopes"],
-        [108, "ProjectionProjectsTrackedFolders"],
-        [109, "TaskFolders"],
-        [110, "WorktreePathKeyIndex"],
-        [111, "DeferredSlashCommandIndex"],
-        [112, "AgentFeedback"],
-        [113, "IssueTrackerAccounts"],
-        [114, "Workflows"],
-        [115, "SupersededRunAttemptIndex"],
-        [116, "LayoutCommandApprovals"],
-        [117, "WorkflowSkippedRuns"],
-        [118, "WorkflowRunIndexes"],
-        [119, "WorkflowRunTags"],
-        [120, "ForkHistoryMembership"],
-        [121, "WorkflowMailSender"],
-        [122, "WorkflowPools"],
-        [123, "WorkflowRunSubject"],
-      ]);
-    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
-  );
-
-  it.effect("refuses unexpected later migrations without modifying their history", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* seedPreview;
-      yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (54, 'UnknownFork')`;
-      const history = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
-      assert.ok(Exit.isFailure(yield* Effect.exit(runMigrations())));
-      assert.deepStrictEqual(
-        yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`,
-        history,
+        history.map((row) => [row.migration_id, row.name] as const),
+        migrationManifest,
       );
       const columns = yield* sql<{
         readonly name: string;

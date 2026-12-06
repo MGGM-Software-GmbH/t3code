@@ -13,7 +13,7 @@ function RelationLink({
   onOpenCase?: ((caseId: number) => void) | undefined;
 }) {
   const gt = useGT();
-  const label = item.readable && item.title ? item.title : gt("Restricted case");
+  const label = item.readable && item.title ? item.title : gt`Restricted case`;
   const content = (
     <>
       {item.readable && item.categoryId !== undefined && item.categoryIconType !== undefined ? (

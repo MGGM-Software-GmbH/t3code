@@ -353,7 +353,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           {falllistenSymbolAnzeigen ? (
             <SidebarUtilityItem
               icon={<span aria-hidden>#</span>}
-              label={uebersetzen("Fogbugz Cases")}
+              label={uebersetzen`Fogbugz Cases`}
               onClick={() => {
                 closeMobileSidebar();
                 void navigate({ to: "/cases" });

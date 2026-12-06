@@ -9,7 +9,11 @@ import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
-import { FILE_LINK_REVEAL_UNSAFE_CSS, isScopedSelectAllEvent, FileSurfaceLoading } from "./fileSurfaceChrome";
+import {
+  FILE_LINK_REVEAL_UNSAFE_CSS,
+  isScopedSelectAllEvent,
+  FileSurfaceLoading,
+} from "./fileSurfaceChrome";
 import { SourceSelection } from "./sourceSelection";
 
 function isEditableElement(node: EventTarget) {

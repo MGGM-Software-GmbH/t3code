@@ -74,7 +74,9 @@ export function issueListPreferences(search: IssueListPreferences): IssueListPre
       : {}),
     ...(search.hosts !== undefined
       ? { hosts: [...new Set(search.hosts)].sort().map(bounded) }
-      : search.host ? { hosts: [bounded(search.host)] } : {}),
+      : search.host
+        ? { hosts: [bounded(search.host)] }
+        : {}),
     ...(search.q ? { q: bounded(search.q) } : {}),
     ...(search.label?.length ? { label: search.label.slice(0, LABELS_MAX).map(bounded) } : {}),
     ...(search.assignee ? { assignee: bounded(search.assignee) } : {}),

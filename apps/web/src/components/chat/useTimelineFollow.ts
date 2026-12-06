@@ -1,3 +1,4 @@
+import { readTimelinePosition } from "./timelineScrollAnchoring";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type MessageId, type RunId } from "@t3tools/contracts";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@t3tools/shared/chatList";
@@ -144,6 +145,7 @@ interface TimelineFollowInput {
   readonly legendListRef: RefObject<LegendListRef | null>;
   readonly composerTimelineInset: number;
   readonly routeThreadKey: string;
+  readonly findOpen?: boolean;
   readonly activeThreadKey: string | null;
   readonly isServerThread: boolean;
   readonly serverProjection: ThreadStructure | null;
@@ -165,6 +167,8 @@ export function useTimelineFollow(input: TimelineFollowInput) {
   const {
     legendListRef,
     composerTimelineInset,
+    routeThreadKey,
+    findOpen = false,
     activeThreadKey,
     isServerThread,
     serverProjection,
@@ -177,13 +181,13 @@ export function useTimelineFollow(input: TimelineFollowInput) {
   } = input;
   const [visitState, setVisit] = useState<TimelineFollowVisit>(() => ({
     threadKey: activeThreadKey,
-    followEnd: readTimelinePosition(routeThreadKey)?.atEnd !== false,
+    followEnd: !findOpen || readTimelinePosition(routeThreadKey)?.atEnd !== false,
   }));
   let visit = visitState;
   if (visit.threadKey !== activeThreadKey) {
     visit = {
       threadKey: activeThreadKey,
-      followEnd: true,
+      followEnd: !findOpen || readTimelinePosition(routeThreadKey)?.atEnd !== false,
     };
     setVisit(visit);
   }

@@ -71,7 +71,7 @@ const uebertrageFallDatei = Effect.fn("FogBugzCaseGitPanel.upload")(function* (
   );
   if (response.status < 200 || response.status >= 300) {
     return yield* new FallDateiUploadFehler({
-      message: resolve(msg("Upload rejected ({status})", { status: response.status })),
+      message: resolve(msg`Upload rejected (${{ status: response.status }})`),
     });
   }
 }, Effect.provide(FetchHttpClient.layer));
@@ -186,7 +186,7 @@ function CaseGitFiles(props: Props) {
       },
       (failure) => {
         setMutationError(
-          failure instanceof Error ? failure.message : uebersetzen("Could not update case Git."),
+          failure instanceof Error ? failure.message : uebersetzen`Could not update case Git.`,
         );
         return false;
       },
@@ -219,7 +219,7 @@ function CaseGitFiles(props: Props) {
       },
       (failure) => {
         setMutationError(
-          failure instanceof Error ? failure.message : uebersetzen("Could not change case files."),
+          failure instanceof Error ? failure.message : uebersetzen`Could not change case files.`,
         );
       },
       () => setMutating(false),
@@ -228,7 +228,7 @@ function CaseGitFiles(props: Props) {
   async function upload(files: File[], folder: string, containsDirectories = false) {
     if (containsDirectories) {
       setMutationError(
-        uebersetzen("Drop individual files. Create folders in the case file tree first."),
+        uebersetzen`Drop individual files. Create folders in the case file tree first.`,
       );
       return;
     }
@@ -275,7 +275,7 @@ function CaseGitFiles(props: Props) {
       },
       (failure) => {
         setMutationError(
-          failure instanceof Error ? failure.message : uebersetzen("Could not upload case files."),
+          failure instanceof Error ? failure.message : uebersetzen`Could not upload case files.`,
         );
       },
       () => {
@@ -383,7 +383,7 @@ function CaseGitFiles(props: Props) {
                           <Button
                             size="icon-xs"
                             variant="ghost"
-                            aria-label={uebersetzen("Case Git actions")}
+                            aria-label={uebersetzen`Case Git actions`}
                             disabled={!gitPermission || mutating || pending}
                           />
                         }
@@ -394,8 +394,8 @@ function CaseGitFiles(props: Props) {
                   </TooltipTrigger>
                   <TooltipPopup>
                     {pending
-                      ? uebersetzen("Save or discard the open file before using Git actions")
-                      : uebersetzen("Case Git actions")}
+                      ? uebersetzen`Save or discard the open file before using Git actions`
+                      : uebersetzen`Case Git actions`}
                   </TooltipPopup>
                 </Tooltip>
                 <MenuPopup>
@@ -470,8 +470,8 @@ function CaseGitFiles(props: Props) {
           <DialogHeader>
             <DialogTitle>
               {gitDialog === "commit"
-                ? uebersetzen("Commit case files")
-                : uebersetzen("Revert case files")}
+                ? uebersetzen`Commit case files`
+                : uebersetzen`Revert case files`}
             </DialogTitle>
           </DialogHeader>
           <DialogPanel>
@@ -482,10 +482,8 @@ function CaseGitFiles(props: Props) {
             )}
             <p className="text-sm">
               {gitDialog === "commit"
-                ? uebersetzen("Commit all local file changes and publish case commits to FogBugz.")
-                : uebersetzen(
-                    "Discard all uncommitted changes in this case checkout, including new files. Existing commits and ignored files are kept.",
-                  )}
+                ? uebersetzen`Commit all local file changes and publish case commits to FogBugz.`
+                : uebersetzen`Discard all uncommitted changes in this case checkout, including new files. Existing commits and ignored files are kept.`}
             </p>
             <p className="mt-2 break-all text-xs text-muted-foreground">{checkout.cwd}</p>
             <ul className="my-3 max-h-48 overflow-auto text-sm">
@@ -539,8 +537,8 @@ function CaseGitFiles(props: Props) {
               }}
             >
               {gitDialog === "commit"
-                ? uebersetzen("Commit and publish")
-                : uebersetzen("Discard changes")}
+                ? uebersetzen`Commit and publish`
+                : uebersetzen`Discard changes`}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -555,10 +553,10 @@ function CaseGitFiles(props: Props) {
           <DialogHeader>
             <DialogTitle>
               {dialog?.type === "delete"
-                ? uebersetzen("Delete case files")
+                ? uebersetzen`Delete case files`
                 : dialog?.type === "create-directory"
-                  ? uebersetzen("New folder")
-                  : uebersetzen("New file")}
+                  ? uebersetzen`New folder`
+                  : uebersetzen`New file`}
             </DialogTitle>
           </DialogHeader>
           <DialogPanel>
@@ -581,7 +579,7 @@ function CaseGitFiles(props: Props) {
               <>
                 <label htmlFor="case-file-name" className="text-sm">
                   <T>
-                    Name in <Var>{dialog?.path || uebersetzen("case root")}</Var>
+                    Name in <Var>{dialog?.path || uebersetzen`case root`}</Var>
                   </T>
                 </label>
                 <Input
@@ -620,7 +618,7 @@ function CaseGitFiles(props: Props) {
                   });
               }}
             >
-              {dialog?.type === "delete" ? "Delete" : uebersetzen("Create")}
+              {dialog?.type === "delete" ? "Delete" : uebersetzen`Create`}
             </Button>
           </DialogFooter>
         </DialogPopup>

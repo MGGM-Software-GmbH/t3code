@@ -449,13 +449,11 @@ export function RightPanelEmptyState(props: {
     ...(props.onAddFogBugzCaseGit
       ? [
           {
-            label: uebersetzen("FogBugz-Case-Git"),
+            label: uebersetzen`FogBugz-Case-Git`,
             icon: FolderGit2,
             shortcut: "G",
             available: props.fogbugzCaseGitAvailable === true,
-            disabledReason: uebersetzen(
-              "Link this thread to a FogBugz case and allow source control access to open its Git files.",
-            ),
+            disabledReason: uebersetzen`Link this thread to a FogBugz case and allow source control access to open its Git files.`,
             onClick: props.onAddFogBugzCaseGit,
           },
         ]
@@ -463,13 +461,11 @@ export function RightPanelEmptyState(props: {
     ...(props.onAddFogBugzCases
       ? [
           {
-            label: uebersetzen("Fogbugz-Cases"),
+            label: uebersetzen`Fogbugz-Cases`,
             icon: Hash,
             shortcut: "C",
             available: props.fogbugzCasesAvailable === true,
-            disabledReason: uebersetzen(
-              "Browsing cases requires a saved thread in a project with a FogBugz mapping.",
-            ),
+            disabledReason: uebersetzen`Browsing cases requires a saved thread in a project with a FogBugz mapping.`,
             onClick: props.onAddFogBugzCases,
           },
         ]
@@ -1392,13 +1388,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     ...(props.onAddFogBugzCaseGit
       ? [
           {
-            label: uebersetzen("FogBugz-Case-Git"),
+            label: uebersetzen`FogBugz-Case-Git`,
             icon: FolderGit2,
             shortcut: "G",
             available: props.fogbugzCaseGitAvailable === true,
-            disabledReason: uebersetzen(
-              "Link this thread to a FogBugz case and allow source control access to open its Git files.",
-            ),
+            disabledReason: uebersetzen`Link this thread to a FogBugz case and allow source control access to open its Git files.`,
             onClick: props.onAddFogBugzCaseGit,
           },
         ]
@@ -1406,13 +1400,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     ...(props.onAddFogBugzCases
       ? [
           {
-            label: uebersetzen("Fogbugz-Cases"),
+            label: uebersetzen`Fogbugz-Cases`,
             icon: Hash,
             shortcut: "C",
             available: props.fogbugzCasesAvailable === true,
-            disabledReason: uebersetzen(
-              "Browsing cases requires a saved thread in a project with a FogBugz mapping.",
-            ),
+            disabledReason: uebersetzen`Browsing cases requires a saved thread in a project with a FogBugz mapping.`,
             onClick: props.onAddFogBugzCases,
           },
         ]

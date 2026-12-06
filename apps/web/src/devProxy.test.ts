@@ -18,7 +18,7 @@ it("preserves the browser origin and session on API and RPC WebSocket upgrades",
     const { default: configure } = await import("../vite.config.ts");
     const config =
       typeof configure === "function"
-        ? await configure({ command: "serve", mode: "test" })
+        ? await configure({ command: "serve", mode: "development" })
         : await configure;
     proxy = await createServer({
       configFile: false,

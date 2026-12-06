@@ -597,7 +597,12 @@ export function IssuesPage() {
     const wasNamed = urlNamedIssueRef.current;
     urlNamedIssueRef.current = false;
     if (rightPanelRef === null) return;
-    if (!search.tracker || !search.scope || !search.key || (!search.selectedProjectId && search.tracker !== "fogbugz")) {
+    if (
+      !search.tracker ||
+      !search.scope ||
+      !search.key ||
+      (!search.selectedProjectId && search.tracker !== "fogbugz")
+    ) {
       // Back past the first selection: hide the issue, keeping its tab and any open pull request.
       const store = useRightPanelStore.getState();
       const active = selectActiveRightPanelSurface(store.byThreadKey, rightPanelRef);
@@ -957,7 +962,7 @@ export function IssuesPage() {
                 />
                 {hostOptions.length > 1 ? (
                   <FilterMenu
-                    label={gt("Filter by tracker")}
+                    label={gt`Filter by tracker`}
                     value={selectedHosts}
                     options={hostOptions}
                     onChange={(hosts) => updateSearch({ hosts })}
@@ -966,7 +971,7 @@ export function IssuesPage() {
                 <Button
                   size="icon"
                   variant="outline"
-                  aria-label={gt("Refresh issues")}
+                  aria-label={gt`Refresh issues`}
                   onClick={() => {
                     list.refresh();
                     refreshFogBugz();
@@ -1037,7 +1042,7 @@ export function IssuesPage() {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={gt("Back to issue list")}
+                  aria-label={gt`Back to issue list`}
                   onClick={toggleRightPanel}
                 >
                   <ArrowLeftIcon aria-hidden="true" />
@@ -1200,9 +1205,13 @@ function FilterMenu({
   const summary =
     value === undefined || value.length === 1
       ? current?.label
-      : gt("{count, plural, one {{count} tracker} other {{count} trackers}}", {
-          count: value.length,
-        });
+      : gt`${plural(
+          { count: value.length },
+          {
+            one: part`${{ count: value.length }} tracker`,
+            other: part`${{ count: value.length }} trackers`,
+          },
+        )}`;
   return (
     <Menu>
       <MenuTrigger aria-label={`${label}: ${summary}`} render={<Button variant="outline" />}>

@@ -116,7 +116,7 @@ export function FogBugzLabelPill({
         <button
           type="button"
           disabled={removeDisabled}
-          aria-label={removeAriaLabel ?? gt("Remove {name}", { name: label.name })}
+          aria-label={removeAriaLabel ?? gt`Remove ${{ name: label.name }}`}
           onClick={(event) => {
             event.stopPropagation();
             onRemove();

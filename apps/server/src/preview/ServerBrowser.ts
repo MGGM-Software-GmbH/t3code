@@ -3846,7 +3846,6 @@ const make = Effect.gen(function* () {
       screencastStarted = true;
       if (framesInFlight > 0) mayHaveDropped = true;
       framesInFlight += 1;
-      const arrivedAt = Date.now();
       if (settleTimer !== null) clearTimeout(settleTimer);
       settleTimer = setTimeout(() => {
         settleTimer = null;

@@ -40,7 +40,7 @@ function Spinner({
   const gt = useGT();
   return (
     <LoaderCircleIcon
-      aria-label={gt("Loading")}
+      aria-label={gt`Loading`}
       ref={motion === "progress" ? observeProgressAnimation : observeVisibleAnimation}
       className={cn(spinnerVariants({ size, tone, motion }), className)}
       role="status"

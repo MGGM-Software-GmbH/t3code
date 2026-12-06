@@ -1,3 +1,6 @@
+import { ThreadDetailsIssueRows } from "./ThreadDetailsIssueRows";
+import { IssueTrackerKind } from "@t3tools/contracts";
+import { type ThreadIssueLink } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   EnvironmentId,

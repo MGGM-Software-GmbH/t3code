@@ -1,3 +1,11 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { MessageId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { toComposerContextId } from "@t3tools/shared/composerContextReferences";
+import * as DateTime from "effect/DateTime";
+import { useState } from "react";
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import { RunId } from "@t3tools/contracts";
@@ -26,7 +34,14 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
   useQuietThreadShell: ((target: { readonly environmentId: string } | null) =>
     target === null || target.environmentId === "environment:linked"
       ? null
-      : { title: "Release lead" }) as never,
+      : {
+          title: "Release lead",
+          lineage: {
+            rootThreadId: "thread:test",
+            parentThreadId: null,
+            relationshipToParent: null,
+          },
+        }) as never,
 }));
 
 vi.mock(import("../../state/environments"), async (importOriginal) => ({
@@ -63,7 +78,13 @@ vi.mock(import("../../state/threads"), async (importOriginal) => {
 
 vi.mock(import("../../state/use-atom-command"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useAtomCommand: ((command: unknown) => command === threadEnvironment.reorderQueuedRun ? state.reorder : async () => { state.commandCalls += 1; return state.commandResult; }) as never,
+  useAtomCommand: ((command: unknown) =>
+    command === threadEnvironment.reorderQueuedRun
+      ? state.reorder
+      : async () => {
+          state.commandCalls += 1;
+          return state.commandResult;
+        }) as never,
 }));
 
 vi.mock(import("../../assets/assetUrls"), async (importOriginal) => ({
@@ -77,7 +98,6 @@ import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/th
 
 import { act, render as renderUi } from "../../../test/render";
 import { makeStreamingTimelineFixture, makeThreadProjectionFixture } from "../../test-fixtures";
-import { ToastProvider } from "../ui/toast";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./QueuedRunsControl";
 import { ExpandedImageDialog } from "./ExpandedImageDialog";
 import { threadEnvironment } from "../../state/threads";
@@ -264,10 +284,11 @@ it("previews assistant quotes as readable text and preserves the citation when e
   const onEditQueuedRun = vi.fn();
   await using _screen = await renderQueue({ onEditQueuedRun });
 
-  await expect.element(page.getByText(quotedText, { exact: true })).toBeVisible();
-  await expect
-    .element(page.getByText(`${quotedText} Why per worktree?`, { exact: true }))
-    .toBeVisible();
+  await expect.element(page.getByText(quotedText, { exact: true }).nth(0)).toBeVisible();
+  await expect.element(page.getByText(quotedText, { exact: true }).nth(1)).toBeVisible();
+  expect(page.getByLabelText(/^Queued message 2 of 3/).element().textContent).toContain(
+    "Why per worktree?",
+  );
   await expect
     .element(
       page.getByText("Make the header look like header.png and keep the logo.", { exact: true }),

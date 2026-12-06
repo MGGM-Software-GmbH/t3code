@@ -105,10 +105,10 @@ function ActiveXtTimerBadge({
   const statusToneDot = isConflict ? "bg-destructive" : paused ? "bg-warning" : "bg-success";
 
   const statusText = isConflict
-    ? gt("XT conflict: {count} running", { count: activeTimers })
+    ? gt`XT conflict: ${{ count: activeTimers }} running`
     : paused
-      ? gt("XT paused")
-      : gt("XT active");
+      ? gt`XT paused`
+      : gt`XT active`;
 
   const isStopping = stoppingUuid !== null && stoppingUuid === timer.uuidXtTime;
   const stopDisabled =
@@ -116,8 +116,8 @@ function ActiveXtTimerBadge({
   const stopDisabledReason = timer.stopUnavailableReason
     ? timer.stopUnavailableReason
     : !canStop
-      ? gt("Insufficient permissions to stop XpertTimer")
-      : gt("Stop XpertTimer");
+      ? gt`Insufficient permissions to stop XpertTimer`
+      : gt`Stop XpertTimer`;
 
   const openTimerCase = () => {
     if (!timer.caseId) return;
@@ -178,7 +178,7 @@ function ActiveXtTimerBadge({
       onRefresh();
       toastManager.add({
         type: "error",
-        title: gt("Could not stop XpertTimer"),
+        title: gt`Could not stop XpertTimer`,
         description: formatEnvironmentQueryError(result.cause),
       });
     } else {
@@ -221,7 +221,7 @@ function ActiveXtTimerBadge({
               render={
                 <button
                   type="button"
-                  aria-label={gt("XpertTimer details ({duration})", { duration: durationLabel })}
+                  aria-label={gt`XpertTimer details (${{ duration: durationLabel }})`}
                   className={cn(
                     "inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-xs text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                     onBackdrop
@@ -368,7 +368,7 @@ function ActiveXtTimerBadge({
             size="icon-tiny"
             variant="ghost-destructive"
             disabled={stopDisabled}
-            aria-label={gt("Stop XpertTimer")}
+            aria-label={gt`Stop XpertTimer`}
             onClick={() => void handleStop()}
           >
             <SquareIcon aria-hidden className="size-2.5 fill-current" />

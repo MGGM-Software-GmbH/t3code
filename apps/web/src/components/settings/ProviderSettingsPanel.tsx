@@ -1476,9 +1476,7 @@ function ProviderInstanceRow({
       headerAction={
         mode === "editor" && isDefault && isDirty ? (
           <SettingResetButton
-            ariaLabel={gt("Reset {provider} provider settings to default", {
-              provider: resetLabel,
-            })}
+            ariaLabel={gt`Reset ${{ provider: resetLabel }} provider settings to default`}
             onClick={() => actions.resetDefaultInstance(instanceId)}
           />
         ) : null

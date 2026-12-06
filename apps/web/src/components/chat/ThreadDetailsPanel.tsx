@@ -328,7 +328,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
               {props.isServerThread && !props.draftId ? (
-                <FogBugzThreadContext key={props.threadId} threadRef={activeThreadRef} display="details" />
+                <FogBugzThreadContext
+                  key={props.threadId}
+                  threadRef={activeThreadRef}
+                  display="details"
+                />
               ) : null}
 
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}

@@ -61,8 +61,8 @@ export function FogBugzNotifyPicker({
   const tooltipLabel = disabledReason
     ? disabledReason
     : selected.length > 0
-      ? gt("Notify additional users ({count} selected)", { count: selected.length })
-      : gt("Notify additional users");
+      ? gt`Notify additional users (${{ count: selected.length }} selected)`
+      : gt`Notify additional users`;
 
   const triggerButton = (
     <Button
@@ -70,7 +70,7 @@ export function FogBugzNotifyPicker({
       variant={open || selected.length > 0 ? "secondary" : "ghost"}
       size="icon-sm"
       disabled={disabled}
-      aria-label={gt("Notify additional users")}
+      aria-label={gt`Notify additional users`}
       aria-pressed={open || selected.length > 0}
     >
       <BellPlusIcon aria-hidden className="size-4" />
@@ -106,8 +106,8 @@ export function FogBugzNotifyPicker({
             size="sm"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            placeholder={gt("Filter users…")}
-            aria-label={gt("Filter users to notify")}
+            placeholder={gt`Filter users…`}
+            aria-label={gt`Filter users to notify`}
           />
           {options.error && (
             <p role="alert" className="px-1 text-xs text-destructive">

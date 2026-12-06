@@ -1039,7 +1039,7 @@ export default function DiffPanel({
           if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
             toastManager.add({
               type: "error",
-              title: gt("Unable to open file"),
+              title: gt`Unable to open file`,
               description: editorFailure(squashAtomCommandFailure(result)),
             });
             console.warn("Failed to open diff file in editor.", {

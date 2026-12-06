@@ -43,7 +43,7 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
-  it.effect.each([73, 74, 75, 77, 78, 79, 106])(
+  it.effect.each([73, 74, 75, 77, 78, 79, 106, 123])(
     "preserves FogBugz data when upgrading migration %s",
     (lastId) =>
       Effect.gen(function* () {

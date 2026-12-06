@@ -5,14 +5,16 @@ import {
   finishIssueCommentPost,
   issueCommentDraftAtom,
 } from "@t3tools/client-runtime/state/issues";
-import { type AtomCommandResult, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  type AtomCommandResult,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, IssueCommentAudience, IssueRef, ProjectId } from "@t3tools/contracts";
-import { msg, useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { ArrowUpIcon, ChevronDownIcon } from "lucide-react";
 import { useContext, useRef } from "react";
 import { flushSync } from "react-dom";
 
-import { m } from "~/i18n/messages";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 import { cn } from "~/lib/utils";
 import { issueEnvironment } from "~/state/issues";
@@ -51,7 +53,9 @@ export function IssueCommentComposer({
       floating
       issueUrl={issueUrl}
       audiences={audiences}
-      post={(body, audience) => post({ environmentId, input: { ...reference, body, ...(audiences ? { audience } : {}) } })}
+      post={(body, audience) =>
+        post({ environmentId, input: { ...reference, body, ...(audiences ? { audience } : {}) } })
+      }
     />
   );
 }
@@ -73,7 +77,10 @@ function IssueCommentForm({
   floating?: boolean;
   issueUrl?: string;
   audiences?: boolean;
-  post: (body: string, audience: IssueCommentAudience) => Promise<AtomCommandResult<unknown, unknown>>;
+  post: (
+    body: string,
+    audience: IssueCommentAudience,
+  ) => Promise<AtomCommandResult<unknown, unknown>>;
 }) {
   const gt = useGT();
   const m = useMessages();

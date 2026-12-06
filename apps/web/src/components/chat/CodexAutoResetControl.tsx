@@ -37,7 +37,7 @@ export function CodexAutoResetControl({ environmentId }: { environmentId: Enviro
                 onCheckedChange={(checked) =>
                   updateSettings({ mggmCodexAutoRedeemAtWeeklyLimit: checked })
                 }
-                aria-label={uebersetzen("Auto-redeem banked reset at 0% weekly limit")}
+                aria-label={uebersetzen`Auto-redeem banked reset at 0% weekly limit`}
               />
             </label>
           }

@@ -59,30 +59,32 @@ const makeHarness = Effect.fn("makeHarness")(function* (installed = true) {
         Queue.offerUnsafe(scriptReady, undefined);
         if (realScript) return realSpawner.spawn(command);
       }
+      const exitCode = isScript
+        ? hangingScript
+          ? Effect.never.pipe(
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  interruptedScript = true;
+                }),
+              ),
+            )
+          : Effect.succeed(
+              ChildProcessSpawner.ExitCode(
+                ChildProcess.isStandardCommand(command) &&
+                  typeof command.args[1] === "string" &&
+                  command.args[1].endsWith("/url")
+                  ? loginUrlExitCode
+                  : 0,
+              ),
+            )
+        : hanging
+          ? Queue.offer(statusReady, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.succeed(ChildProcessSpawner.ExitCode(code));
       return Effect.succeed(
         ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(42),
-          exitCode: isScript
-            ? hangingScript
-              ? Effect.never.pipe(
-                  Effect.onInterrupt(() =>
-                    Effect.sync(() => {
-                      interruptedScript = true;
-                    }),
-                  ),
-                )
-              : Effect.succeed(
-                  ChildProcessSpawner.ExitCode(
-                    ChildProcess.isStandardCommand(command) &&
-                      typeof command.args[1] === "string" &&
-                      command.args[1].endsWith("/url")
-                      ? loginUrlExitCode
-                      : 0,
-                  ),
-                )
-            : hanging
-              ? Queue.offer(statusReady, undefined).pipe(Effect.andThen(Effect.never))
-              : Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+          exitCode,
+          exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           unref: Effect.succeed(Effect.void),

@@ -76,7 +76,7 @@ export function FogBugzCaseAlerts({
       const differs = werte.falltitel !== context.case.title;
       rows.push({
         key: "title",
-        fieldLabel: gt("Title"),
+        fieldLabel: gt`Title`,
         currentText: context.case.title,
         suggestedText: werte.falltitel,
         differs,
@@ -88,7 +88,7 @@ export function FogBugzCaseAlerts({
       const differs = werte.kategorie !== context.case.categoryId;
       rows.push({
         key: "category",
-        fieldLabel: gt("Category"),
+        fieldLabel: gt`Category`,
         currentText: context.case.categoryName,
         suggestedText: suggestedName,
         differs,
@@ -100,8 +100,8 @@ export function FogBugzCaseAlerts({
       const differs = werte.bereich !== context.case.areaId;
       rows.push({
         key: "area",
-        fieldLabel: gt("Area"),
-        currentText: context.bereich ?? gt("None"),
+        fieldLabel: gt`Area`,
+        currentText: context.bereich ?? gt`None`,
         suggestedText: suggestedName,
         differs,
         applyChange: { kind: "applyMetadata", areaId: werte.bereich },
@@ -109,12 +109,11 @@ export function FogBugzCaseAlerts({
     }
     if (werte.prioritaet && werte.prioritaet > 0) {
       const suggestedName =
-        katalog?.prioritaeten?.[String(werte.prioritaet)] ??
-        gt("Prio {id}", { id: werte.prioritaet });
+        katalog?.prioritaeten?.[String(werte.prioritaet)] ?? gt`Prio ${{ id: werte.prioritaet }}`;
       const differs = werte.prioritaet !== context.case.priorityId;
       rows.push({
         key: "priority",
-        fieldLabel: gt("Priority"),
+        fieldLabel: gt`Priority`,
         currentText:
           context.case.priorityId !== undefined
             ? `${context.case.priorityId} · ${context.case.priority}`
@@ -131,8 +130,8 @@ export function FogBugzCaseAlerts({
       const differs = werte.xtProjekt.toLowerCase() !== (effectiveXtProjectId ?? "").toLowerCase();
       rows.push({
         key: "xtProject",
-        fieldLabel: gt("XT project"),
-        currentText: effectiveXtProjectName ?? gt("None"),
+        fieldLabel: gt`XT project`,
+        currentText: effectiveXtProjectName ?? gt`None`,
         suggestedText: suggestedName,
         differs,
         applyChange: { kind: "applyMetadata", xtProjectUuid: werte.xtProjekt },
@@ -150,8 +149,8 @@ export function FogBugzCaseAlerts({
       );
       rows.push({
         key: "labels",
-        fieldLabel: gt("Labels"),
-        currentText: currentLabels.map((label) => label.name).join(", ") || gt("None"),
+        fieldLabel: gt`Labels`,
+        currentText: currentLabels.map((label) => label.name).join(", ") || gt`None`,
         suggestedLabels,
         differs: missingIds.length > 0,
         applyChange: { kind: "applyMetadata", addLabelIds: missingIds },
@@ -189,14 +188,14 @@ export function FogBugzCaseAlerts({
 
   const stateDescription =
     hinweise?.metadatenZustand === "vorgemerkt"
-      ? gt("Metadata review is queued.")
+      ? gt`Metadata review is queued.`
       : hinweise?.metadatenZustand === "in Bearbeitung"
-        ? gt("Metadata suggestions are currently being generated.")
+        ? gt`Metadata suggestions are currently being generated.`
         : hinweise?.metadatenZustand === "gescheitert"
-          ? gt("Automatic metadata review failed.")
+          ? gt`Automatic metadata review failed.`
           : hinweise?.metadatenZustand === "ohne Empfehlung"
-            ? gt("Automatic review produced no changes.")
-            : gt("Initial review pending for externally opened case.");
+            ? gt`Automatic review produced no changes.`
+            : gt`Initial review pending for externally opened case.`;
 
   return (
     <div className="mt-3 space-y-2 text-xs">

@@ -1,3 +1,5 @@
+import { resolveProviderInstanceEnabled } from "@t3tools/contracts";
+import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -113,6 +115,27 @@ function strictSecretReferencePaths(
   if (SchemaAST.isSuspend(ast)) return strictSecretReferencePaths(ast.thunk(), path, seen);
   return [];
 }
+
+const recordProviderUsage = (provider: string, instanceId: string | null = provider) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO projection_thread_sessions (
+        thread_id,
+        status,
+        provider_name,
+        provider_instance_id,
+        updated_at
+      )
+      VALUES (
+        ${`thread-${instanceId ?? provider}`},
+        ${"ready"},
+        ${provider},
+        ${instanceId},
+        ${"2026-08-25T00:00:00.000Z"}
+      )
+    `;
+  });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
   it.effect("preserves an unreadable defaults profile without automatically resuming threads", () =>
@@ -1122,7 +1145,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         config: { serverUrl: "http://127.0.0.1:4096" },
       });
 
-      assert.isTrue(settings.providerInstances[ProviderInstanceId.make("grok")]?.enabled);
+      assert.isTrue(
+        resolveProviderInstanceEnabled({
+          ...DEFAULT_PROVIDER_INSTANCE_CONFIGS[ProviderInstanceId.make("grok")]!,
+          ...settings.providerInstances[ProviderInstanceId.make("grok")],
+        }),
+      );
       assert.isTrue(settings.providerInstances[ProviderInstanceId.make("cursor_work")]?.enabled);
 
       assert.isTrue(settings.providerInstances[ProviderInstanceId.make("cursor")]?.enabled);
@@ -1434,6 +1462,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
       assert.deepEqual(JSON.parse(raw), {
         defaultsProfile: "mggm",
+        providerDisplayNamesMigrated: true,
         addProjectBaseDirectory: "~/Development",
         idleCompaction: "onReturn",
         observability: {
@@ -1468,6 +1497,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         addProjectBaseDirectory: "~/Development",
         sourceControlWritingStyle: { mode: "conventional_commits" },
         defaultsProfile: "mggm",
+        providerDisplayNamesMigrated: true,
         idleCompaction: "onReturn",
       });
       assert.deepEqual((yield* serverSettings.getSettings).sourceControlWritingStyle, {
@@ -2462,6 +2492,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
         // The shape servers' docs and other agents' configs use.
         const file = JSON.stringify({
+          defaultsProfile: "mggm",
+          providerDisplayNamesMigrated: true,
           defaultRuntimeMode: "full-access",
           mcpServers: {
             linear: {

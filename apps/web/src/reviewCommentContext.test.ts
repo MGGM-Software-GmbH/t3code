@@ -11,7 +11,6 @@ import {
   formatReviewCommentFence,
   resolveDiffReviewAnchor,
   resolveDiffReviewPosition,
-  restoreDiffReviewCommentRange,
   restoreFileReviewCommentRange,
   remapFileReviewComments,
   refreshFileReviewComments,

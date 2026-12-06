@@ -23,7 +23,7 @@ export function FogBugzAutomationSettings() {
     <>
       <SettingsRow
         {...searchableSetting("fogbugz-auto-settle")}
-        title={uebersetzen("Auto-Settle on")}
+        title={uebersetzen`Auto-Settle on`}
         serverScoped
         settingKeys={["fogbugzAutoSettle"]}
         mixed={mixedSettle}
@@ -35,9 +35,9 @@ export function FogBugzAutomationSettings() {
                 update({ fogbugzAutoSettle: value });
             }}
           >
-            <SelectTrigger aria-label={uebersetzen("Auto-Settle on")}>
+            <SelectTrigger aria-label={uebersetzen`Auto-Settle on`}>
               <SelectValue>
-                {mixedSettle ? uebersetzen("Mixed") : settle[settings.fogbugzAutoSettle]}
+                {mixedSettle ? uebersetzen`Mixed` : settle[settings.fogbugzAutoSettle]}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -52,13 +52,13 @@ export function FogBugzAutomationSettings() {
       />
       <SettingsRow
         {...searchableSetting("fogbugz-auto-unsettle")}
-        title={uebersetzen("Auto-Unsettle On reactivate")}
+        title={uebersetzen`Auto-Unsettle On reactivate`}
         serverScoped
         settingKeys={["fogbugzAutoUnsettle"]}
         mixed={mixedUnsettle}
         control={
           <Switch
-            aria-label={uebersetzen("Auto-Unsettle On reactivate")}
+            aria-label={uebersetzen`Auto-Unsettle On reactivate`}
             checked={settings.fogbugzAutoUnsettle}
             onCheckedChange={(value) => update({ fogbugzAutoUnsettle: value })}
           />
@@ -66,13 +66,11 @@ export function FogBugzAutomationSettings() {
       />
       <SettingsRow
         {...searchableSetting("fogbugz-auto-analyze")}
-        title={uebersetzen("Auto-Analyze New Cases")}
+        title={uebersetzen`Auto-Analyze New Cases`}
         serverScoped
         settingKeys={["fogbugzAutoAnalyze"]}
         mixed={mixedAnalyze}
-        description={uebersetzen(
-          "Starts an analysis-only agent run for newly created cases assigned to you, or also after a later assignment. Uses the project's default model and may incur costs.",
-        )}
+        description={uebersetzen`Starts an analysis-only agent run for newly created cases assigned to you, or also after a later assignment. Uses the project's default model and may incur costs.`}
         control={
           <Select
             value={mixedAnalyze ? null : settings.fogbugzAutoAnalyze}
@@ -81,9 +79,9 @@ export function FogBugzAutomationSettings() {
                 update({ fogbugzAutoAnalyze: value });
             }}
           >
-            <SelectTrigger aria-label={uebersetzen("Auto-Analyze New Cases")}>
+            <SelectTrigger aria-label={uebersetzen`Auto-Analyze New Cases`}>
               <SelectValue>
-                {mixedAnalyze ? uebersetzen("Mixed") : analyze[settings.fogbugzAutoAnalyze]}
+                {mixedAnalyze ? uebersetzen`Mixed` : analyze[settings.fogbugzAutoAnalyze]}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup>

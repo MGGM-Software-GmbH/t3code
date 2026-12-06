@@ -161,7 +161,6 @@ import { issueTrackerEnvironment } from "../state/issueTrackers";
 import { useEnvironmentQuery } from "../state/query";
 import { readThreadShell, useProjects } from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
-import { shellEnvironment } from "../state/shell";
 import { useOpenEditorWithFeedback } from "../useOpenEditorWithFeedback";
 import { assetEnvironment } from "../state/assets";
 import {

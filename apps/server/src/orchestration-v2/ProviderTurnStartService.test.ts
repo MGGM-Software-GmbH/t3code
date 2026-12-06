@@ -1,3 +1,5 @@
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";

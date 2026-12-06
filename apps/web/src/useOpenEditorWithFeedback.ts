@@ -41,7 +41,7 @@ export function useOpenEditorWithFeedback(errorFeedback: "toast" | "caller" = "t
       pending = toastManager.add(
         stackedThreadToast({
           type: "loading",
-          title: m(msg("Waiting for {editor}…", { editor })),
+          title: m(msg`Waiting for ${{ editor: editor }}…`),
           timeout: 0,
         }),
       );

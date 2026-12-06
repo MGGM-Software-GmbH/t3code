@@ -596,7 +596,7 @@ function ConnectedCase({
       if (change.kind === "editEvent") {
         toastManager.add({
           type: "error",
-          title: gt("Could not save entry"),
+          title: gt`Could not save entry`,
           description,
         });
       }
@@ -766,7 +766,7 @@ function ConnectedCase({
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: gt("Could not start XpertTimer"),
+        title: gt`Could not start XpertTimer`,
         description: formatEnvironmentQueryError(result.cause),
       });
     }
@@ -809,8 +809,8 @@ function ConnectedCase({
     ? activeStaged.priority.name
     : context?.case.priorityId !== undefined
       ? context.case.priority
-        ? gt("Prio {id} · {name}", { id: context.case.priorityId, name: context.case.priority })
-        : gt("Prio {id}", { id: context.case.priorityId })
+        ? gt`Prio ${{ id: context.case.priorityId }} · ${{ name: context.case.priority }}`
+        : gt`Prio ${{ id: context.case.priorityId }}`
       : "";
   const effectiveStatusId = activeStaged.status?.id ?? editing?.statusId;
   const effectiveStatusName = activeStaged.status?.name ?? context?.case.status ?? "";
@@ -820,7 +820,7 @@ function ConnectedCase({
   const effectiveAreaName = activeStaged.area?.name ?? context?.bereich ?? "";
   const effectiveMilestoneId = activeStaged.milestone?.id ?? context?.milestoneId ?? 1;
   const effectiveMilestoneName =
-    activeStaged.milestone?.name ?? context?.teilprojekt ?? gt("Undecided");
+    activeStaged.milestone?.name ?? context?.teilprojekt ?? gt`Undecided`;
   const effectiveXtFallId =
     activeStaged.xtCase !== undefined ? activeStaged.xtCase.id : (context?.xtFallId ?? null);
   const effectiveXtFallTitle =
@@ -832,43 +832,43 @@ function ConnectedCase({
   const effectiveXtProjectDisplayName =
     effectiveXtFallId !== null
       ? activeStaged.xtCase !== undefined
-        ? (activeStaged.xtCase.xtProjectName ?? gt("None"))
-        : (context?.effectiveXtProjectName ?? gt("None"))
+        ? (activeStaged.xtCase.xtProjectName ?? gt`None`)
+        : (context?.effectiveXtProjectName ?? gt`None`)
       : activeStaged.xtProject !== undefined
         ? activeStaged.xtProject.uuid === null
-          ? gt("None")
+          ? gt`None`
           : activeStaged.xtProject.name
-        : (context?.xtProjectName ?? gt("None"));
+        : (context?.xtProjectName ?? gt`None`);
 
   const stagedXtWarning =
     activeStaged.xtCase?.id !== undefined &&
     activeStaged.xtCase.id !== null &&
     !activeStaged.xtCase.xtProjectUuid
-      ? gt("Linked XT case #{id} has no XT project assigned.", { id: activeStaged.xtCase.id })
+      ? gt`Linked XT case #${{ id: activeStaged.xtCase.id }} has no XT project assigned.`
       : null;
 
   const wasResolved = operations.includes("reactivate");
   const internalDisabledReason =
     activeStaged.operation === "close"
-      ? gt("Internal comments cannot be combined with closing a case.")
+      ? gt`Internal comments cannot be combined with closing a case.`
       : activeStaged.status !== undefined &&
           activeStaged.status.resolved !== undefined &&
           activeStaged.status.resolved !== wasResolved
-        ? gt("Internal comments cannot be combined with resolving or reactivating a case.")
+        ? gt`Internal comments cannot be combined with resolving or reactivating a case.`
         : null;
 
   const stagedChips: StagedCaseChangeChip[] = [];
   if (activeStaged.title !== undefined) {
     stagedChips.push({
       key: "title",
-      label: gt("Title: {value}", { value: activeStaged.title }),
+      label: gt`Title: ${{ value: activeStaged.title }}`,
       onRemove: () => setStaged((current) => ({ ...current, title: undefined })),
     });
   }
   if (activeStaged.category !== undefined) {
     stagedChips.push({
       key: "category",
-      label: gt("Category: {value}", { value: activeStaged.category.name }),
+      label: gt`Category: ${{ value: activeStaged.category.name }}`,
       onRemove: () =>
         setStaged((current) => ({ ...current, category: undefined, status: undefined })),
     });
@@ -876,35 +876,35 @@ function ConnectedCase({
   if (activeStaged.priority !== undefined) {
     stagedChips.push({
       key: "priority",
-      label: gt("Priority: {value}", { value: activeStaged.priority.name }),
+      label: gt`Priority: ${{ value: activeStaged.priority.name }}`,
       onRemove: () => setStaged((current) => ({ ...current, priority: undefined })),
     });
   }
   if (activeStaged.status !== undefined) {
     stagedChips.push({
       key: "status",
-      label: gt("Status: {value}", { value: activeStaged.status.name }),
+      label: gt`Status: ${{ value: activeStaged.status.name }}`,
       onRemove: () => setStaged((current) => ({ ...current, status: undefined })),
     });
   }
   if (activeStaged.assignee !== undefined) {
     stagedChips.push({
       key: "assignee",
-      label: gt("Assigned: {value}", { value: activeStaged.assignee.name }),
+      label: gt`Assigned: ${{ value: activeStaged.assignee.name }}`,
       onRemove: () => setStaged((current) => ({ ...current, assignee: undefined })),
     });
   }
   if (activeStaged.area !== undefined) {
     stagedChips.push({
       key: "area",
-      label: gt("Area: {value}", { value: activeStaged.area.name }),
+      label: gt`Area: ${{ value: activeStaged.area.name }}`,
       onRemove: () => setStaged((current) => ({ ...current, area: undefined })),
     });
   }
   if (activeStaged.milestone !== undefined) {
     stagedChips.push({
       key: "milestone",
-      label: gt("Milestone: {value}", { value: activeStaged.milestone.name }),
+      label: gt`Milestone: ${{ value: activeStaged.milestone.name }}`,
       onRemove: () => setStaged((current) => ({ ...current, milestone: undefined })),
     });
   }
@@ -913,8 +913,8 @@ function ConnectedCase({
       key: "xtProject",
       label:
         activeStaged.xtProject.uuid === null
-          ? gt("XT project: {value}", { value: gt("None") })
-          : gt("XT project: {value}", { value: activeStaged.xtProject.name }),
+          ? gt`XT project: ${{ value: gt`None` }}`
+          : gt`XT project: ${{ value: activeStaged.xtProject.name }}`,
       onRemove: () => setStaged((current) => ({ ...current, xtProject: undefined })),
     });
   }
@@ -923,8 +923,8 @@ function ConnectedCase({
       key: "xtCase",
       label:
         activeStaged.xtCase.id === null
-          ? gt("XT case: {value}", { value: gt("None") })
-          : gt("XT case: #{id}", { id: activeStaged.xtCase.id }),
+          ? gt`XT case: ${{ value: gt`None` }}`
+          : gt`XT case: #${{ id: activeStaged.xtCase.id }}`,
       onRemove: () =>
         setStaged((current) => ({
           ...current,
@@ -937,13 +937,13 @@ function ConnectedCase({
   if (activeStaged.operation === "close") {
     stagedChips.push({
       key: "operation",
-      label: gt("Action: Close case"),
+      label: gt`Action: Close case`,
       onRemove: () => setStaged((current) => ({ ...current, operation: undefined })),
     });
   } else if (activeStaged.operation === "reopen") {
     stagedChips.push({
       key: "operation",
-      label: gt("Action: Reopen case"),
+      label: gt`Action: Reopen case`,
       onRemove: () => setStaged((current) => ({ ...current, operation: undefined })),
     });
   }
@@ -953,7 +953,7 @@ function ConnectedCase({
     stagedChips.push({
       key: `notify-${person.id}`,
       kind: "notify",
-      label: gt("Notify: {name}", { name: person.name }),
+      label: gt`Notify: ${{ name: person.name }}`,
       onRemove: () =>
         setStaged((current) => {
           const next = (current.notify ?? []).filter((item) => item.id !== person.id);
@@ -978,8 +978,8 @@ function ConnectedCase({
       setStaged((current) => ({ ...current, notify: undefined }));
       toastManager.add({
         type: "info",
-        title: gt("Additional notifications cleared"),
-        description: gt("Email notifications are suppressed for this update."),
+        title: gt`Additional notifications cleared`,
+        description: gt`Email notifications are suppressed for this update.`,
       });
     }
   };
@@ -996,8 +996,8 @@ function ConnectedCase({
         }));
         toastManager.add({
           type: "info",
-          title: gt("External recipients removed"),
-          description: gt("Internal entries can only notify internal MGGM users."),
+          title: gt`External recipients removed`,
+          description: gt`Internal entries can only notify internal MGGM users.`,
         });
       }
     }
@@ -1012,10 +1012,10 @@ function ConnectedCase({
   const xtStartTooltip =
     context?.xtStartUnavailableReason ??
     (!canStartXt
-      ? gt("Insufficient permissions to start XpertTimer")
+      ? gt`Insufficient permissions to start XpertTimer`
       : !context?.canStartXtTimer
-        ? gt("XpertTimer cannot be started for this case right now")
-        : gt("Start XpertTimer for this case"));
+        ? gt`XpertTimer cannot be started for this case right now`
+        : gt`Start XpertTimer for this case`);
 
   const readOnlyXtProjectName =
     context?.xtFallId !== undefined
@@ -1068,7 +1068,7 @@ function ConnectedCase({
               className="ml-auto flex items-center gap-2"
             >
               <SharedTooltipTrigger
-                label={gt("Hide empty edit events without comments, attachments, or pins")}
+                label={gt`Hide empty edit events without comments, attachments, or pins`}
                 render={
                   <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" />
                 }
@@ -1077,9 +1077,7 @@ function ConnectedCase({
                   size="sm"
                   checked={tidyEnabled}
                   onCheckedChange={handleToggleTidy}
-                  aria-label={gt("Tidy", {
-                    $context: "FogBugz filter toggle to hide empty metadata-only edits",
-                  })}
+                  aria-label={gt`Tidy`}
                 />
                 <span>
                   <T context="FogBugz filter toggle to hide empty metadata-only edits">Tidy</T>
@@ -1096,7 +1094,7 @@ function ConnectedCase({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={gt("Refresh case")}
+                aria-label={gt`Refresh case`}
                 onClick={refreshCase}
                 disabled={detail.isPending}
               >
@@ -1132,12 +1130,12 @@ function ConnectedCase({
                       if (event.key === "Escape") setEditingTitle(false);
                     }}
                     disabled={locked}
-                    aria-label={gt("Case title")}
+                    aria-label={gt`Case title`}
                   />
                 </div>
                 <Button
                   size="icon-xs"
-                  aria-label={gt("Save title")}
+                  aria-label={gt`Save title`}
                   disabled={locked}
                   onClick={stageTitle}
                 >
@@ -1146,7 +1144,7 @@ function ConnectedCase({
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={gt("Cancel title edit")}
+                  aria-label={gt`Cancel title edit`}
                   disabled={locked}
                   onClick={() => setEditingTitle(false)}
                 >
@@ -1171,13 +1169,13 @@ function ConnectedCase({
                   <div className="flex shrink-0 items-center gap-0.5">
                     {canEdit && (
                       <SharedTooltipTrigger
-                        label={gt("Edit title")}
+                        label={gt`Edit title`}
                         render={
                           <Button
                             variant="ghost"
                             size="icon-xs"
                             disabled={locked}
-                            aria-label={gt("Edit title")}
+                            aria-label={gt`Edit title`}
                             onClick={startTitleEdit}
                           />
                         }
@@ -1188,15 +1186,13 @@ function ConnectedCase({
                     {canEditHeaderFields && (
                       <SharedTooltipTrigger
                         label={
-                          showHeaderControls
-                            ? gt("Show compact case details")
-                            : gt("Edit case fields")
+                          showHeaderControls ? gt`Show compact case details` : gt`Edit case fields`
                         }
                         render={
                           <Button
                             variant={showHeaderControls ? "secondary" : "ghost"}
                             size="icon-xs"
-                            aria-label={gt("Edit case fields")}
+                            aria-label={gt`Edit case fields`}
                             aria-pressed={showHeaderControls}
                             onClick={() => setEditingHeaderFields((current) => !current)}
                           />
@@ -1301,7 +1297,7 @@ function ConnectedCase({
                     field="assignee"
                     latestEventId={editing.latestEventId}
                     refreshCase={refreshCase}
-                    label={gt("Assigned to {name}", { name: effectiveAssigneeName })}
+                    label={gt`Assigned to ${{ name: effectiveAssigneeName }}`}
                     current={effectiveAssigneeId}
                     staged={activeStaged.assignee !== undefined}
                     disabled={locked}
@@ -1321,14 +1317,14 @@ function ConnectedCase({
                       field="area"
                       latestEventId={editing.latestEventId}
                       refreshCase={refreshCase}
-                      label={gt("Area: {area}", { area: effectiveAreaName })}
+                      label={gt`Area: ${{ area: effectiveAreaName }}`}
                       current={effectiveAreaId}
                       staged={activeStaged.area !== undefined}
                       disabled={locked}
                       select={stageArea}
                     />
                   ) : (
-                    <span>{gt("Area: {area}", { area: context.bereich })}</span>
+                    <span>{gt`Area: ${{ area: context.bereich }}`}</span>
                   ))}
 
                 {(context.teilprojekt || canEdit) &&
@@ -1339,32 +1335,26 @@ function ConnectedCase({
                       field="milestone"
                       latestEventId={editing.latestEventId}
                       refreshCase={refreshCase}
-                      label={gt("Milestone: {milestone}", {
-                        milestone: effectiveMilestoneName,
-                      })}
+                      label={gt`Milestone: ${{ milestone: effectiveMilestoneName }}`}
                       current={effectiveMilestoneId}
                       staged={activeStaged.milestone !== undefined}
                       disabled={locked}
                       select={stageMilestone}
                     />
                   ) : context.teilprojekt ? (
-                    <span>{gt("Milestone: {milestone}", { milestone: context.teilprojekt })}</span>
+                    <span>{gt`Milestone: ${{ milestone: context.teilprojekt }}`}</span>
                   ) : null)}
 
                 {mggmView &&
                   (canEdit || (editing !== undefined && operations.includes("edit")) ? (
                     effectiveXtFallId !== null ? (
                       <SharedTooltipTrigger
-                        label={gt("Controlled by linked XT case #{id}", {
-                          id: effectiveXtFallId,
-                        })}
+                        label={gt`Controlled by linked XT case #${{ id: effectiveXtFallId }}`}
                         render={<span className="inline-flex max-w-full" tabIndex={0} />}
                       >
                         <Button size="sm" variant="outline" disabled className="max-w-full">
                           <span className="truncate">
-                            {gt("XT: {project}", {
-                              project: effectiveXtProjectDisplayName,
-                            })}
+                            {gt`XT: ${{ project: effectiveXtProjectDisplayName }}`}
                           </span>
                         </Button>
                       </SharedTooltipTrigger>
@@ -1375,23 +1365,17 @@ function ConnectedCase({
                         field="xtProject"
                         latestEventId={editing!.latestEventId}
                         refreshCase={refreshCase}
-                        label={gt("XT: {project}", {
-                          project: effectiveXtProjectDisplayName,
-                        })}
+                        label={gt`XT: ${{ project: effectiveXtProjectDisplayName }}`}
                         currentValue={effectiveXtProjectId}
                         staged={activeStaged.xtProject !== undefined}
                         allowClear
-                        clearLabel={gt("Remove XT project")}
+                        clearLabel={gt`Remove XT project`}
                         disabled={locked}
                         selectValue={stageXtProject}
                       />
                     )
                   ) : readOnlyXtProjectName ? (
-                    <span>
-                      {gt("XT: {project}", {
-                        project: readOnlyXtProjectName,
-                      })}
-                    </span>
+                    <span>{gt`XT: ${{ project: readOnlyXtProjectName }}`}</span>
                   ) : null)}
 
                 {mggmView &&
@@ -1409,16 +1393,13 @@ function ConnectedCase({
                     />
                   ) : context.xtFallId ? (
                     <span>
-                      {gt("XT case:")}{" "}
+                      {gt`XT case:`}{" "}
                       {onOpenCase ? (
                         <SharedTooltipTrigger
                           label={
                             context.xtFallTitle
-                              ? gt("Open XT case #{id}: {title}", {
-                                  id: context.xtFallId,
-                                  title: context.xtFallTitle,
-                                })
-                              : gt("Open XT case #{id}", { id: context.xtFallId })
+                              ? gt`Open XT case #${{ id: context.xtFallId }}: ${{ title: context.xtFallTitle }}`
+                              : gt`Open XT case #${{ id: context.xtFallId }}`
                           }
                           render={
                             <button
@@ -1440,11 +1421,8 @@ function ConnectedCase({
                   <SharedTooltipTrigger
                     label={
                       effectiveXtFallTitle
-                        ? gt("Open XT case #{id}: {title}", {
-                            id: effectiveXtFallId,
-                            title: effectiveXtFallTitle,
-                          })
-                        : gt("Open XT case #{id}", { id: effectiveXtFallId })
+                        ? gt`Open XT case #${{ id: effectiveXtFallId }}: ${{ title: effectiveXtFallTitle }}`
+                        : gt`Open XT case #${{ id: effectiveXtFallId }}`
                     }
                     render={
                       <button
@@ -1494,18 +1472,14 @@ function ConnectedCase({
                 {context.intern && (
                   <span className="inline-flex h-5.5 items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 leading-none font-semibold text-foreground/90">
                     <LockIcon aria-hidden className="size-3" />
-                    <span className="[text-box:trim-both_cap_alphabetic]">
-                      {gt("Internal case")}
-                    </span>
+                    <span className="[text-box:trim-both_cap_alphabetic]">{gt`Internal case`}</span>
                   </span>
                 )}
 
                 {context.dueAt && (
                   <span className="inline-flex items-center gap-1">
                     <CalendarIcon aria-hidden className="size-3" />
-                    {gt("Due: {date}", {
-                      date: formatGermanTimestamp(context.dueAt, { includeWeekday: false }),
-                    })}
+                    {gt`Due: ${{ date: formatGermanTimestamp(context.dueAt, { includeWeekday: false }) }}`}
                   </span>
                 )}
 
@@ -1607,7 +1581,7 @@ function ConnectedCase({
                     <span className="inline-flex h-4.5 items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 leading-none font-semibold text-foreground/90">
                       <LockIcon aria-hidden className="size-3" />
                       <span className="[text-box:trim-both_cap_alphabetic]">
-                        {gt("Internal case")}
+                        {gt`Internal case`}
                       </span>
                     </span>
                   )}
@@ -1676,18 +1650,15 @@ function ConnectedCase({
                           <span className="wrap-anywhere">
                             {canEdit || (editing !== undefined && operations.includes("edit"))
                               ? effectiveXtProjectDisplayName
-                              : (readOnlyXtProjectName ?? gt("None"))}
+                              : (readOnlyXtProjectName ?? gt`None`)}
                           </span>
                           {effectiveXtFallId !== null &&
                             (onOpenCase ? (
                               <SharedTooltipTrigger
                                 label={
                                   effectiveXtFallTitle
-                                    ? gt("Open XT case #{id}: {title}", {
-                                        id: effectiveXtFallId,
-                                        title: effectiveXtFallTitle,
-                                      })
-                                    : gt("Open XT case #{id}", { id: effectiveXtFallId })
+                                    ? gt`Open XT case #${{ id: effectiveXtFallId }}: ${{ title: effectiveXtFallTitle }}`
+                                    : gt`Open XT case #${{ id: effectiveXtFallId }}`
                                 }
                                 render={
                                   <button
@@ -1774,21 +1745,20 @@ function ConnectedCase({
                 >
                   <BellIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
                   <span className="font-medium">
-                    {gt("Unread notifications: {count} · {date}", {
-                      count: unreadNotifications.length,
+                    {gt`Unread notifications: ${{ count: unreadNotifications.length }} · ${{
                       date: formatGermanTimestamp(latestUnread!.notifiedAt, {
                         includeWeekday: false,
                       }),
-                    })}
+                    }}`}
                   </span>
                   {unreadNotifications.length > 1 && oldestUnread && (
                     <span className="text-muted-foreground">
                       ·{" "}
-                      {gt("Since {date}", {
+                      {gt`Since ${{
                         date: formatGermanTimestamp(oldestUnread.notifiedAt, {
                           includeWeekday: false,
                         }),
-                      })}
+                      }}`}
                     </span>
                   )}
                 </button>
@@ -1823,17 +1793,11 @@ function ConnectedCase({
               </div>
             ) : context.benachrichtigung ? (
               <p className="mt-1 text-xs text-muted-foreground">
-                {gt("Unread notifications: {count} · {date}", {
-                  count: context.benachrichtigung.anzahl,
-                  date: formatGermanTimestamp(context.benachrichtigung.datum),
-                })}
+                {gt`Unread notifications: ${{ count: context.benachrichtigung.anzahl }} · ${{ date: formatGermanTimestamp(context.benachrichtigung.datum) }}`}
                 {context.benachrichtigung.anzahl > 1 && context.benachrichtigung.seit && (
                   <>
                     {" "}
-                    ·{" "}
-                    {gt("Since {date}", {
-                      date: formatGermanTimestamp(context.benachrichtigung.seit),
-                    })}
+                    · {gt`Since ${{ date: formatGermanTimestamp(context.benachrichtigung.seit) }}`}
                   </>
                 )}
               </p>
@@ -1860,39 +1824,35 @@ function ConnectedCase({
             {context.releases?.map((release) => (
               <details key={release.name} className="mt-2 text-xs text-muted-foreground">
                 <summary className="w-fit cursor-pointer font-medium">
-                  {gt("Release: {name}", { name: release.name })}
+                  {gt`Release: ${{ name: release.name }}`}
                 </summary>
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                  <span>{gt("Test release: {date}", { date: release.testDatum })}</span>
-                  <span>
-                    {gt("Live release: {date}", { date: release.live || gt("Unpublished") })}
-                  </span>
+                  <span>{gt`Test release: ${{ date: release.testDatum }}`}</span>
+                  <span>{gt`Live release: ${{ date: release.live || gt`Unpublished` }}`}</span>
                   {release.intern && (
                     <>
                       <span>
-                        {gt("Risk: {risk}", {
+                        {gt`Risk: ${{
                           risk:
-                            [gt("Unrated"), gt("Low"), gt("Medium"), gt("High"), gt("Critical")][
+                            [gt`Unrated`, gt`Low`, gt`Medium`, gt`High`, gt`Critical`][
                               release.intern.risiko
                             ] ?? release.intern.risiko,
-                        })}
+                        }}`}
                       </span>
                       <span>
-                        {gt("Test status: {status}", {
+                        {gt`Test status: ${{
                           status:
                             [
-                              gt("Untested"),
-                              gt("In testing"),
-                              gt("Passed"),
-                              gt("Failed"),
-                              gt("Intentionally untested"),
+                              gt`Untested`,
+                              gt`In testing`,
+                              gt`Passed`,
+                              gt`Failed`,
+                              gt`Intentionally untested`,
                             ][release.intern.teststand] ?? release.intern.teststand,
-                        })}
+                        }}`}
                       </span>
                       <span>
-                        {gt("Test owner: {name}", {
-                          name: release.intern.verantwortlich || gt("Unassigned"),
-                        })}
+                        {gt`Test owner: ${{ name: release.intern.verantwortlich || gt`Unassigned` }}`}
                       </span>
                     </>
                   )}
@@ -1901,7 +1861,7 @@ function ConnectedCase({
             ))}
             {context.releaseFehler && (
               <p className="mt-1 text-xs text-destructive">
-                {gt("Release details could not be loaded.")}
+                {gt`Release details could not be loaded.`}
               </p>
             )}
 
@@ -2022,7 +1982,7 @@ function ConnectedCase({
                             {formatGermanTimestamp(event.createdAt, { includeWeekday: false })}
                           </time>
                         )}
-                        <span>· {gt("Pinned at top")}</span>
+                        <span>· {gt`Pinned at top`}</span>
                       </span>
                       <button
                         type="button"
@@ -2120,7 +2080,7 @@ function ConnectedCase({
             latestEventId={editing.latestEventId}
             baseUrl={target.baseUrl}
             ownerKey={`fogbugz-comment:${environmentId}:${JSON.stringify(target)}`}
-            blocked={locked ? gt("Refreshing case…") : null}
+            blocked={locked ? gt`Refreshing case…` : null}
             mggmView={mggmView}
             canComment={operations.includes("edit") || activeStaged.operation !== undefined}
             canNotify={canNotify}

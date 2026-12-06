@@ -30,7 +30,7 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
   const gt = useGT();
   const locale = useLocale();
   const formatNumber = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-  const formatHours = (value: number) => gt("{hours} h", { hours: formatNumber.format(value) });
+  const formatHours = (value: number) => gt`${{ hours: formatNumber.format(value) }} h`;
   const scale = Math.max(
     aufwand.hrsBillableEst,
     aufwand.hrsCurrEst,
@@ -45,10 +45,10 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
   const rows = [
     {
       key: "approval",
-      label: gt("Cust. approval"),
-      fullLabel: gt("Customer approval"),
-      bookedLabel: gt("Billable XT hours"),
-      remainingLabel: gt("Remaining budget"),
+      label: gt`Cust. approval`,
+      fullLabel: gt`Customer approval`,
+      bookedLabel: gt`Billable XT hours`,
+      remainingLabel: gt`Remaining budget`,
       soll: aufwand.hrsBillableEst,
       ist: aufwand.hrsXtBillable,
       month: aufwand.hrsXtCurrentMonthBillable,
@@ -56,10 +56,10 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
     },
     {
       key: "estimate",
-      label: gt("Total estimate"),
-      fullLabel: gt("Total estimate"),
-      bookedLabel: gt("Total XT hours"),
-      remainingLabel: gt("Remaining effort"),
+      label: gt`Total estimate`,
+      fullLabel: gt`Total estimate`,
+      bookedLabel: gt`Total XT hours`,
+      remainingLabel: gt`Remaining effort`,
       soll: aufwand.hrsCurrEst,
       ist: aufwand.hrsXtTotal,
       month: aufwand.hrsXtCurrentMonthTotal,
@@ -89,7 +89,7 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
               render={
                 <div
                   tabIndex={0}
-                  aria-label={gt("{label}: {value}", { label: row.fullLabel, value: valueText })}
+                  aria-label={gt`${{ label: row.fullLabel }}: ${{ value: valueText }}`}
                   className="col-span-3 grid h-6 cursor-default grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]"
                 />
               }
@@ -136,7 +136,7 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
                 <dd>{formatHours(row.soll)}</dd>
                 <dt>{row.bookedLabel}</dt>
                 <dd>{formatHours(row.ist)}</dd>
-                <dt>{gt("Of which this month")}</dt>
+                <dt>{gt`Of which this month`}</dt>
                 <dd>{formatHours(row.month)}</dd>
                 <dt>{row.remainingLabel}</dt>
                 <dd>
@@ -147,7 +147,7 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
                 </dd>
                 {row.ist > row.soll ? (
                   <>
-                    <dt>{gt("Over target")}</dt>
+                    <dt>{gt`Over target`}</dt>
                     <dd
                       className={
                         tone === "error"
@@ -164,13 +164,13 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
                 ) : null}
                 {row.includeBillableShare ? (
                   <>
-                    <dt>{gt("Billable share")}</dt>
+                    <dt>{gt`Billable share`}</dt>
                     <dd>{percentOf(row.ist, aufwand.hrsXtTotal)}</dd>
                   </>
                 ) : null}
                 {row.includeBillableShare && aufwand.sAbrechnungsregeln ? (
                   <>
-                    <dt className="col-span-2 font-medium">{gt("Billing rules")}</dt>
+                    <dt className="col-span-2 font-medium">{gt`Billing rules`}</dt>
                     <dd className="col-span-2 whitespace-pre-wrap wrap-anywhere">
                       {aufwand.sAbrechnungsregeln}
                     </dd>
@@ -231,12 +231,12 @@ export function FogBugzThreadContext({
   const xtStartTooltip =
     xtStart?.unavailableReason ??
     (!canStartXt
-      ? uebersetzen("Insufficient permissions to start XpertTimer")
+      ? uebersetzen`Insufficient permissions to start XpertTimer`
       : !xtStart?.canStart
-        ? uebersetzen("XpertTimer cannot be started for this case right now")
+        ? uebersetzen`XpertTimer cannot be started for this case right now`
         : xtStart.projectName
-          ? `${uebersetzen("Start XpertTimer for this case")} (${xtStart.projectName})`
-          : uebersetzen("Start XpertTimer for this case"));
+          ? `${uebersetzen`Start XpertTimer for this case`} (${xtStart.projectName})`
+          : uebersetzen`Start XpertTimer for this case`);
   async function handleStartXtTimer() {
     if (!linked.data || !connection?.authenticated || xtStartDisabled) return;
     setStartingXt(true);
@@ -254,7 +254,7 @@ export function FogBugzThreadContext({
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: uebersetzen("Could not start XpertTimer"),
+        title: uebersetzen`Could not start XpertTimer`,
         description: formatEnvironmentQueryError(result.cause),
       });
     }
@@ -282,7 +282,7 @@ export function FogBugzThreadContext({
       if (display === "context") {
         toastManager.add({
           type: "error",
-          title: uebersetzen("Unable to open FogBugz case"),
+          title: uebersetzen`Unable to open FogBugz case`,
           description,
         });
       } else {
@@ -299,7 +299,7 @@ export function FogBugzThreadContext({
       if (isFogBugzError(error) && error.code === "case_git_unavailable") return;
       toastManager.add({
         type: "error",
-        title: uebersetzen("Unable to prepare FogBugz case files"),
+        title: uebersetzen`Unable to prepare FogBugz case files`,
         description: formatEnvironmentQueryError(result.cause),
       });
     }
@@ -421,7 +421,7 @@ export function FogBugzThreadContext({
         >
           <div className="min-w-0 flex-1">
             <Input
-              aria-label={uebersetzen("FogBugz case number")}
+              aria-label={uebersetzen`FogBugz case number`}
               type="number"
               min={1}
               step={1}

@@ -23,47 +23,29 @@ export function editorFailure(error: unknown): string {
       case "ExternalLauncherEditorExitError":
         if (error.exitCode === 69) {
           return m(
-            msg(
-              "{editor} is unavailable (code 69). Open a window connected to this environment and try again.",
-              { editor: label },
-            ),
+            msg`${{ editor: label }} is unavailable (code 69). Open a window connected to this environment and try again.`,
           );
         }
         return m(
-          msg(
-            "{editor} returned exit code {code}. Run its command in the environment terminal for details.",
-            {
-              editor: label,
-              code: error.exitCode,
-            },
-          ),
+          msg`${{ editor: label }} returned exit code ${{ code: error.exitCode }}. Run its command in the environment terminal for details.`,
         );
       case "ExternalLauncherEditorTimeoutError":
         return m(
-          msg(
-            "{editor} did not respond. Check that its window is connected to this environment and try again.",
-            { editor: label },
-          ),
+          msg`${{ editor: label }} did not respond. Check that its window is connected to this environment and try again.`,
         );
       case "ExternalLauncherUnsupportedEditorError":
-        return m(msg("This environment does not support opening {editor}.", { editor: label }));
+        return m(msg`This environment does not support opening ${{ editor: label }}.`);
       case "ExternalLauncherCommandNotFoundError":
       case "ExternalLauncherUnknownEditorError":
         return m(
-          msg(
-            "The environment could not find {editor}. Check that its command is installed and on PATH.",
-            { editor: label },
-          ),
+          msg`The environment could not find ${{ editor: label }}. Check that its command is installed and on PATH.`,
         );
       case "ExternalLauncherEditorSpawnError":
         return m(
-          msg(
-            "The environment could not start {editor}. Check that its command can run in the environment terminal.",
-            { editor: label },
-          ),
+          msg`The environment could not start ${{ editor: label }}. Check that its command can run in the environment terminal.`,
         );
       case "ExternalLauncherUnsupportedTargetError":
-        return m(msg("{editor} cannot open this path.", { editor: label }));
+        return m(msg`${{ editor: label }} cannot open this path.`);
     }
   }
   if (isAuthorizationError(error)) {

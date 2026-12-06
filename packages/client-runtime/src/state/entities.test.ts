@@ -20,6 +20,7 @@ import {
 import { v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { deriveLatestThreadRun, deriveThreadRuntime } from "./threadExecution.ts";
 import { isThreadWorking } from "./threadInbox.ts";
+import { canSnooze } from "./threadSettled.ts";
 import { derivePendingThreadRequests } from "./threadRequests.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");

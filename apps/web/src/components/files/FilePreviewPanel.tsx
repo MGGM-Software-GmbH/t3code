@@ -1061,7 +1061,6 @@ function EditableFileSurface({
   const handleEditChange = ({
     file,
     editor,
-    lineAnnotations: nextLineAnnotations,
   }: EditorChangeEvent<"file", FileCommentAnnotationGroup, undefined>) => {
     // The editor echoes a file reloaded from disk with one line ending for the whole file, so a
     // mixed-EOL file is not an edit. It applies the reload as an undoable edit; undoing it would
@@ -1166,8 +1165,8 @@ function EditableFileSurface({
                 <T>
                   <Var>
                     {comment.sourceStatus === "removed"
-                      ? uebersetzen("Commented lines were removed.")
-                      : uebersetzen("Comment location could not be identified.")}
+                      ? uebersetzen`Commented lines were removed.`
+                      : uebersetzen`Comment location could not be identified.`}
                   </Var>
                   <Var> </Var>
                   Last known location: <Var>{comment.rangeLabel}</Var>.

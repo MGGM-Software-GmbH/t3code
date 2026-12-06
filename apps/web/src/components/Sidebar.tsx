@@ -41,7 +41,6 @@ import {
   isThreadWorking,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
-  deriveThreadListShelves,
   partitionThreadList,
   resolveOlderSettledScopes,
   searchThreadList,
@@ -207,7 +206,6 @@ import {
   deleteSelectedThreadEntries,
   ADD_PROJECT_SCOPE_ITEM_VALUE,
   filterSidebarProjectScopeItems,
-  firstValidTimestampMs,
   belongsInSidebarWorkingShelf,
   isSidebarEnvironmentDisconnected,
   groupIdleSidebarThreads,
@@ -222,7 +220,6 @@ import {
   resolveSidebarDropVerb,
   resolveSidebarReorderableThreadKeys,
   resolveWorkingShelfThreads,
-  searchSidebarThreads,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
   shouldNavigateAfterThreadPark,
@@ -630,6 +627,7 @@ function useSidebarThreads(input: {
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
   const settledCount =
     settledThreads.length + olderSettledShelf.unloadedCount(partition.visibleThreads);
+  const hiddenSettledCount = Math.max(0, settledCount - settledVisibleCount);
   const visibleSettledThreads = (() => {
     const visible = listedSettledThreads.slice(0, settledVisibleCount);
     if (
@@ -797,7 +795,12 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     settlementEnvironmentIds: serverConfigs,
     workingShelfEnabled,
     sortActiveBySend,
-    isWorking: inboxObservation.isWorking,
+    isWorking: (thread) =>
+      belongsInSidebarWorkingShelf(thread, {
+        enabled: workingShelfEnabled,
+        disconnectedEnvironmentIds: input.disconnectedEnvironmentIds,
+        isWorking: inboxObservation.isWorking,
+      }),
     inboxReturnAt: inboxObservation.returnedAt,
     overrideThread:
       optimisticDrop === null
@@ -3879,7 +3882,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           thread={thread}
                           variant={rowVariant}
-                          layout={rowLayout}
+                          layout={
+                            mggmThreadSidebarEnabled && Object.keys(storedRowLayout).length === 0
+                              ? resolveSidebarRowLayout({
+                                  top: ["projectIcon", "title", "spacer", "time"],
+                                  middle: [],
+                                  bottom: [
+                                    ...(!thread.branch ? ["environment:wide"] : []),
+                                    ...(thread.branch && thread.branch !== "main"
+                                      ? ["branch:wide"]
+                                      : []),
+                                    "spacer",
+                                    "terminals",
+                                    "subagents",
+                                    "pullRequest",
+                                    "issues",
+                                    "agents",
+                                  ],
+                                  hidden: [
+                                    "projectName",
+                                    ...(thread.branch ? ["environment"] : []),
+                                  ],
+                                })
+                              : rowLayout
+                          }
                           navigationParent={
                             navigationParent ??
                             folderRow ??
@@ -4060,7 +4086,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               projectGroups.find((project) => project.projectKey === projectKey) ??
                               null
                             }
-                            label={group?.displayName ?? uebersetzen("Unknown project")}
+                            label={group?.displayName ?? uebersetzen`Unknown project`}
                             count={group?.threads.length ?? 0}
                             latestActivityAt={group?.latestActivityAt ?? null}
                             expanded={group?.expanded ?? false}
@@ -4075,7 +4101,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="idle-recent-header"
                               marker="idle-recent-header"
-                              label={uebersetzen("Idle 24h")}
+                              label={uebersetzen`Idle 24h`}
                               count={idle.recent.length}
                               toggle={{
                                 expanded: idleRecentExpanded,
@@ -4089,7 +4115,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="idle-projects-header"
                               marker="idle-projects-header"
-                              label={uebersetzen("Idle Projects")}
+                              label={uebersetzen`Idle Projects`}
                               count={idle.projectGroups.reduce(
                                 (count, group) => count + group.threads.length,
                                 0,
@@ -4106,7 +4132,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarDragBoundary
                               key="pinned-header"
                               marker="pinned-header"
-                              label={gt("Pinned", { $context: "sidebar section" })}
+                              label={gt`Pinned`}
                               showHeading={
                                 mggmThreadSidebarEnabled &&
                                 (pinnedThreads.length > 0 || from !== null)
@@ -4121,7 +4147,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarDragBoundary
                               key="pinned-divider"
                               marker="pinned-divider"
-                              label={gt("Active", { $context: "sidebar section" })}
+                              label={gt`Active`}
                               visible={from !== null && !mggmThreadSidebarEnabled}
                               isDropTarget={dragTargetSection === "active"}
                             />,
@@ -4151,7 +4177,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="working-shelf-header"
                               marker="working-header"
-                              label={gt("Working", { $context: "sidebar section" })}
+                              label={gt`Working`}
                               count={workingThreads.length}
                               toggle={{
                                 expanded: workingShelfExpanded,
@@ -4166,7 +4192,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
                               className="mt-auto"
-                              label={gt("Snoozed", { $context: "sidebar section" })}
+                              label={gt`Snoozed`}
                               count={snoozedThreads.length}
                               toggle={{
                                 expanded: snoozedShelfExpanded,
@@ -4181,7 +4207,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="settled-shelf-header"
                               marker="settled-header"
                               className={cn(snoozedThreads.length === 0 && "mt-auto")}
-                              label={gt("Settled", { $context: "sidebar section" })}
+                              label={gt`Settled`}
                               count={settledCount}
                               dragging={from !== null}
                               isDropTarget={dragTargetSection === "settled"}

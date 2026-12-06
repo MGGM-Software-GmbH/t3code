@@ -111,6 +111,7 @@ it("disables the FogBugz surface and its shortcut when case browsing is unavaila
     onAddPullRequests: ignore,
     onAddDevice: ignore,
     onAddFogBugzCases: open,
+    open: true,
     browserAvailable: false,
     terminalAvailable: false,
     diffAvailable: false,

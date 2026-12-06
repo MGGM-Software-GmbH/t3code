@@ -302,7 +302,7 @@ export function QueuedRunsControl({
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: gt("Could not reorder queued message"),
+        title: gt`Could not reorder queued message`,
         description:
           error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : undefined,
       });
@@ -419,10 +419,7 @@ export function QueuedRunsControl({
                   queued.length > 1 && runId !== null ? (
                     <button
                       type="button"
-                      aria-label={gt(
-                        "Reorder queued message {position} (drag or use the up and down arrow keys)",
-                        { position: position + 1 },
-                      )}
+                      aria-label={gt`Reorder queued message ${{ position: position + 1 }} (drag or use the up and down arrow keys)`}
                       aria-keyshortcuts="ArrowUp ArrowDown"
                       aria-disabled={busyRunId !== null || undefined}
                       draggable={busyRunId === null}

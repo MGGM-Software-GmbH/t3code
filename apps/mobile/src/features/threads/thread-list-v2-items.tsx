@@ -28,7 +28,11 @@ import {
 import { type EnvironmentId, type EnvironmentMachineKind } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
-import { canSnooze, type SnoozePreset, resolveThreadWakeNotification } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  canSnooze,
+  type SnoozePreset,
+  resolveThreadWakeNotification,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -259,7 +263,7 @@ export function ThreadRowStatus(props: {
       <Pressable
         className="-m-2.5 flex-row items-center gap-1 p-2.5"
         accessibilityRole="button"
-        accessibilityLabel={gt("Dismiss {wert1} notification", { wert1: value.label ?? "Woke" })}
+        accessibilityLabel={gt`Dismiss ${{ wert1: value.label ?? "Woke" }} notification`}
         onPress={value.onDismiss}
         onLongPress={() => undefined}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -1084,11 +1088,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ? [{ name: "openIssues", label: issueBadgeLabel }]
         : []),
       ...(showsWoke && !pendingSync && !props.preview
-        ? [{ name: "dismissWoke", label: gt("Dismiss {wert1} notification", { wert1: wakeLabel }) }]
+        ? [{ name: "dismissWoke", label: gt`Dismiss ${{ wert1: wakeLabel }} notification` }]
         : []),
       ...(hostPressure ? [{ name: "hostPressure", label: hostPressure.title }] : []),
     ],
-    [gt, hostPressure, issueBadgeLabel, pendingSync, prBadgeLabel, props.preview, showsWoke, wakeLabel],
+    [
+      gt,
+      hostPressure,
+      issueBadgeLabel,
+      pendingSync,
+      prBadgeLabel,
+      props.preview,
+      showsWoke,
+      wakeLabel,
+    ],
   );
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);

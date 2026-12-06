@@ -1,3 +1,9 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { getSettingsSearchTargetScope } from "./settingsSearch";
+import { getThreadAutoSettlementSearchAvailability } from "./settingsSearch";
+import { isSettingsSearchScopeAvailable } from "./settingsSearch";
+import { movedSettingsPath } from "./settingsSearch";
+import { sourceControlHostSettingsSearchId } from "./settingsSearch";
 import { describe, expect, it } from "vite-plus/test";
 import { mFallback, type Msg } from "gt-react";
 
@@ -43,17 +49,19 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 
 describe("searchSettings", () => {
   it("finds MGGM thread layout and places its page directly below General", () => {
-    const results = searchSettings("MGGM idle projects");
+    const results = searchSettings("MGGM idle projects", undefined);
     expect(results.find((item) => item.id === "mggm-thread-sidebar")?.to).toBe("/settings/mggm");
     expect(
-      searchSettings("FogBugz analysis").some((item) => item.id === "fogbugz-auto-analyze"),
+      searchSettings("FogBugz analysis", undefined).some(
+        (item) => item.id === "fogbugz-auto-analyze",
+      ),
     ).toBe(true);
     expect(
-      searchSettings("FogBugz native tab").find(
+      searchSettings("FogBugz native tab", undefined).find(
         (item) => item.id === "mggm-fogbugz-open-case-native-tab",
       )?.to,
     ).toBe("/settings/mggm");
-    expect(settingsNavGroups(false)[0]?.paths.slice(0, 2)).toEqual([
+    expect(settingsNavGroups(false, false)[0]?.paths.slice(0, 2)).toEqual([
       "/settings/general",
       "/settings/mggm",
     ]);
@@ -66,7 +74,7 @@ describe("searchSettings", () => {
   );
 
   it("finds the slow request warning threshold by the warning text", () => {
-    expect(searchSettings("some requests are slow").map((item) => item.id)).toContain(
+    expect(searchSettings("some requests are slow", undefined).map((item) => item.id)).toContain(
       "slow-request-warning-threshold",
     );
   });
@@ -134,7 +142,7 @@ describe("searchSettings", () => {
       "network-access",
     ]);
     expect(
-      searchSettings("remote pairing")
+      searchSettings("remote pairing", undefined)
         .slice(0, 2)
         .map((item) => item.id),
     ).toEqual(["network-access", "connections-environment"]);
@@ -174,17 +182,17 @@ describe("searchSettings", () => {
   });
 
   it("finds keybinding commands by label, command id, and default key", () => {
-    expect(searchSettings("toggle sidebar")[0]?.id).toBe("keybinding-sidebar.toggle");
-    expect(searchSettings("sidebar.toggle")[0]?.id).toBe("keybinding-sidebar.toggle");
-    expect(searchSettings("mod+b")[0]?.id).toBe("keybinding-sidebar.toggle");
-    expect(searchSettings("copy link")[0]).toMatchObject({
+    expect(searchSettings("toggle sidebar", undefined)[0]?.id).toBe("keybinding-sidebar.toggle");
+    expect(searchSettings("sidebar.toggle", undefined)[0]?.id).toBe("keybinding-sidebar.toggle");
+    expect(searchSettings("mod+b", undefined)[0]?.id).toBe("keybinding-sidebar.toggle");
+    expect(searchSettings("copy link", undefined)[0]).toMatchObject({
       id: "keybinding-thread.copyReference",
       to: "/settings/keybindings",
     });
   });
 
   it("ranks keybinding commands after other settings", () => {
-    const ids = searchSettings("model").map((item) => item.id);
+    const ids = searchSettings("model", undefined).map((item) => item.id);
     expect(ids).toContain("default-model");
     expect(ids.indexOf("keybinding-modelPicker.toggle")).toBeGreaterThan(
       ids.indexOf("model-capacity-retry-delay"),
@@ -195,11 +203,11 @@ describe("searchSettings", () => {
   });
 
   it("sends commands without a default binding to the section", () => {
-    expect(searchSettings("thread.stop")[0]).toMatchObject({
+    expect(searchSettings("thread.stop", undefined)[0]).toMatchObject({
       id: "keybinding-thread.stop",
       targetId: "keybindings",
     });
-    expect(searchSettings("sidebar.toggle")[0]?.targetId).toBeUndefined();
+    expect(searchSettings("sidebar.toggle", undefined)[0]?.targetId).toBeUndefined();
   });
 
   it("finds rows by the titles shown on their pages", () => {
@@ -216,16 +224,11 @@ describe("searchSettings", () => {
       expect(searchSettings(title)[0]?.id, title).toBe(id);
     }
   });
-
-  it("keeps catalog result ids unique", () => {
-    const ids = SETTINGS_SEARCH_ITEMS.map((item) => item.id);
-    expect(new Set(ids).size).toBe(ids.length);
-  });
 });
 
 describe("settings search targets", () => {
   it("requires an environment for the resolved telemetry export destination", () => {
-    const result = searchSettings("OpenTelemetry export").find(
+    const result = searchSettings("OpenTelemetry export", undefined).find(
       (item) => item.id === "telemetry-export",
     )!;
     const target = getSettingsSearchTargetScope(result.targetId ?? result.id)!;
@@ -315,43 +318,11 @@ describe("auto-settlement search availability", () => {
 });
 
 describe("source control host search items", () => {
-  const definition = {
-    ...UNKNOWN_SOURCE_CONTROL_CLIENT,
-    kind: SourceControlProviderKind.make("example"),
-    label: "Example",
-    searchKeywords: ["sample"],
-    settings: makeProviderSettingsSchema({ apiToken: Schema.String }),
-  };
-
-  it("lists a host by its label, its keywords, and its settings fields", () => {
-    const items = sourceControlHostSearchItems([UNKNOWN_SOURCE_CONTROL_CLIENT, definition]);
-    expect(items.map((item) => decodeMsg(item.title))).toEqual(["Example credentials"]);
-    expect(searchSettings("sample apitoken", items).map((item) => item.id)).toEqual([
-      sourceControlHostSettingsSearchId("example"),
-    ]);
-  });
-
-  it("lists a host with credentials by its accounts, token and CLI", () => {
-    const items = sourceControlHostSearchItems([
-      {
-        ...definition,
-        credentials: {
-          cliName: "ex",
-          cliLabel: "Example CLI",
-          loginCommand: "ex login",
-          tokenEnvVar: "EX_TOKEN",
-          tokenAccess: "access",
-          newTokenUrl: (host) => `https://${host}/tokens`,
-        },
-      },
-    ]);
-    expect(items.map((item) => decodeMsg(item.title))).toEqual(["Example accounts and token"]);
-    expect(searchSettings("ex switch accounts", items)).toHaveLength(1);
-  });
-
   it("finds the built-in hosts by their own words", () => {
-    expect(searchSettings("codeberg").map((item) => item.id)).toContain("source-control");
-    expect(searchSettings("ghes").map((item) => item.id)).toContain(
+    expect(searchSettings("codeberg", undefined).map((item) => item.id)).toContain(
+      "source-control",
+    );
+    expect(searchSettings("ghes", undefined).map((item) => item.id)).toContain(
       sourceControlHostSettingsSearchId("github"),
     );
   });

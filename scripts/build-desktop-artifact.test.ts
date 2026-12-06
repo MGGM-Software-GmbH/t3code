@@ -1146,3 +1146,4 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 });
+import * as Option from "effect/Option";

@@ -177,8 +177,8 @@ export function PdSecretsProvider({ children }: { readonly children: ReactNode }
       if (pending) {
         toastManager.add({
           type: "error",
-          title: uebersetzen("pd-secrets sign-in interrupted on {wert1}", { wert1: target.label }),
-          description: uebersetzen("The environment disconnected."),
+          title: uebersetzen`pd-secrets sign-in interrupted on ${{ wert1: target.label }}`,
+          description: uebersetzen`The environment disconnected.`,
         });
       }
       // eslint-disable-next-line react/set-state-in-effect -- A server disconnect must clear the in-flight credential form.
@@ -241,15 +241,15 @@ export function PdSecretsProvider({ children }: { readonly children: ReactNode }
       else
         toastManager.add({
           type: "error",
-          title: uebersetzen("pd-secrets is disconnected on {wert1}", { wert1: invalid.label }),
-          description: uebersetzen("This session cannot manage environment credentials."),
+          title: uebersetzen`pd-secrets is disconnected on ${{ wert1: invalid.label }}`,
+          description: uebersetzen`This session cannot manage environment credentials.`,
         });
     } else if (checked.some((item) => Exit.isFailure(item.result))) {
-      toastManager.add({ type: "error", title: uebersetzen("Could not check pd-secrets") });
+      toastManager.add({ type: "error", title: uebersetzen`Could not check pd-secrets` });
     } else if (
       checked.some((item) => Exit.isSuccess(item.result) && item.result.value.state === "connected")
     ) {
-      toastManager.add({ type: "success", title: uebersetzen("pd-secrets is connected") });
+      toastManager.add({ type: "success", title: uebersetzen`pd-secrets is connected` });
     }
   });
   const completeSignIn = useStableCallback(
@@ -261,9 +261,7 @@ export function PdSecretsProvider({ children }: { readonly children: ReactNode }
         } else {
           toastManager.add({
             type: "success",
-            title: uebersetzen("pd-secrets is connected on {wert1}", {
-              wert1: requestTarget.label,
-            }),
+            title: uebersetzen`pd-secrets is connected on ${{ wert1: requestTarget.label }}`,
           });
           setTarget(undefined);
           setFlowId(undefined);
@@ -279,10 +277,8 @@ export function PdSecretsProvider({ children }: { readonly children: ReactNode }
           toastManager.add({
             type: "error",
             title: isSetupFailure
-              ? uebersetzen("pd-secrets setup failed on {wert1}", { wert1: requestTarget.label })
-              : uebersetzen("Could not sign in to pd-secrets on {wert1}", {
-                  wert1: requestTarget.label,
-                }),
+              ? uebersetzen`pd-secrets setup failed on ${{ wert1: requestTarget.label }}`
+              : uebersetzen`Could not sign in to pd-secrets on ${{ wert1: requestTarget.label }}`,
             description: message,
           });
         }
@@ -302,7 +298,7 @@ export function PdSecretsProvider({ children }: { readonly children: ReactNode }
     if (!target || pending || !value) return;
     const requestGeneration = generation.current;
     const secret = Redacted.make(value, {
-      label: flowId ? uebersetzen("pd-secrets TOTP") : uebersetzen("pd-secrets password"),
+      label: flowId ? uebersetzen`pd-secrets TOTP` : uebersetzen`pd-secrets password`,
     });
     // Remove the credential field and commit progress before the RPC starts.
     flushSync(() => {
@@ -360,10 +356,10 @@ export function PdSecretsProvider({ children }: { readonly children: ReactNode }
           <DialogHeader>
             <DialogTitle>
               {pending
-                ? uebersetzen("Signing in to pd-secrets")
+                ? uebersetzen`Signing in to pd-secrets`
                 : setupFailed
-                  ? uebersetzen("pd-secrets is connected")
-                  : uebersetzen("Sign in to pd-secrets")}
+                  ? uebersetzen`pd-secrets is connected`
+                  : uebersetzen`Sign in to pd-secrets`}
             </DialogTitle>
             <DialogDescription>{target?.label}</DialogDescription>
           </DialogHeader>
@@ -410,7 +406,7 @@ export function PdSecretsProvider({ children }: { readonly children: ReactNode }
             >
               <div className="grid gap-3 px-6 pb-6">
                 <Label htmlFor="pd-secrets-credential">
-                  {flowId ? uebersetzen("TOTP code") : uebersetzen("Password Depot password")}
+                  {flowId ? uebersetzen`TOTP code` : uebersetzen`Password Depot password`}
                 </Label>
                 {/* Password-capture listeners can ignore the page marker and track type changes.
                   Mount a separate text input for TOTP instead of reusing a password input. */}
@@ -438,8 +434,8 @@ export function PdSecretsProvider({ children }: { readonly children: ReactNode }
                 {!allowed ? (
                   <p role="alert" className="text-sm text-destructive">
                     {targetConnected
-                      ? uebersetzen("This session cannot manage environment credentials.")
-                      : uebersetzen("Waiting for the environment to reconnect.")}
+                      ? uebersetzen`This session cannot manage environment credentials.`
+                      : uebersetzen`Waiting for the environment to reconnect.`}
                   </p>
                 ) : null}
               </div>
@@ -448,7 +444,7 @@ export function PdSecretsProvider({ children }: { readonly children: ReactNode }
                   <T>Cancel</T>
                 </Button>
                 <Button type="submit" disabled={pending || !allowed || !value}>
-                  {flowId ? uebersetzen("Verify code") : uebersetzen("Sign in")}
+                  {flowId ? uebersetzen`Verify code` : uebersetzen`Sign in`}
                 </Button>
               </DialogFooter>
             </form>
@@ -493,7 +489,7 @@ export function PdSecretsControl() {
           <div>{label}</div>
           {installed.map((snapshot) => (
             <div key={snapshot.environmentId}>
-              {snapshot.label}: {snapshot.failed ? uebersetzen("check failed") : snapshot.status}
+              {snapshot.label}: {snapshot.failed ? uebersetzen`check failed` : snapshot.status}
             </div>
           ))}
         </TooltipPopup>

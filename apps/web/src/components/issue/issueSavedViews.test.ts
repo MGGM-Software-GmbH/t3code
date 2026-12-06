@@ -5,7 +5,9 @@ import * as Schema from "effect/Schema";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 
 import { issueListPreferences, IssueListPreferencesSchema } from "./issueListPreferences";
-import { issueViewMatches } from "./issueSavedViews";
+import { ISSUE_SAVED_VIEWS } from "./issueSavedViews";
+
+const issueViewMatches = ISSUE_SAVED_VIEWS.matches;
 
 const decodePreferences = Schema.decodeOption(IssueListPreferencesSchema);
 

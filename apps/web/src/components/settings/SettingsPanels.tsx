@@ -512,8 +512,8 @@ export function useSettingsRestore(onRestored?: () => void) {
 
   const changedSettingLabels = [
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
-    ...(settings.mggmFogBugzFalllistenSymbolAnzeigen ? [gt("Fogbugz global case list")] : []),
-    ...(settings.mggmFogBugzFallInNativemTabOeffnen ? [gt("Open FogBugz case in native tab")] : []),
+    ...(settings.mggmFogBugzFalllistenSymbolAnzeigen ? [gt`Fogbugz global case list`] : []),
+    ...(settings.mggmFogBugzFallInNativemTabOeffnen ? [gt`Open FogBugz case in native tab`] : []),
     ...(settings.pdSecretsBrowserSignInEnabled !==
     DEFAULT_UNIFIED_SETTINGS.pdSecretsBrowserSignInEnabled
       ? ["Allow browser sign-in via pd-secrets"]
@@ -526,9 +526,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.mggmCodexAutoRedeemAtWeeklyLimit
       ? ["Auto-redeem banked reset at 0% weekly limit"]
       : []),
-    ...(theme !== "system" ? [gt("Theme")] : []),
-    ...(!followSystem ? [gt("Follow system")] : []),
-    ...(themeHalves !== null ? [gt("Theme mix")] : []),
+    ...(theme !== "system" ? [gt`Theme`] : []),
+    ...(!followSystem ? [gt`Follow system`] : []),
+    ...(themeHalves !== null ? [gt`Theme mix`] : []),
     ...(settings.appearanceContrast !== DEFAULT_UNIFIED_SETTINGS.appearanceContrast
       ? [gt`Contrast`]
       : []),
@@ -915,14 +915,12 @@ export function GeneralSettingsPanel() {
         <NotificationSettings />
         <SettingsRow
           {...setting("slow-request-warning-threshold")}
-          description={uebersetzen(
-            "Seconds before showing a slow-request warning. Set to 0 to disable.",
-          )}
+          description={uebersetzen`Seconds before showing a slow-request warning. Set to 0 to disable.`}
           resetAction={
             settings.slowRequestWarningThresholdSeconds !==
             DEFAULT_UNIFIED_SETTINGS.slowRequestWarningThresholdSeconds ? (
               <SettingResetButton
-                ariaLabel={uebersetzen("Reset slow request warning threshold to default")}
+                ariaLabel={uebersetzen`Reset slow request warning threshold to default`}
                 onClick={() =>
                   updateSettings({
                     slowRequestWarningThresholdSeconds:
@@ -952,15 +950,13 @@ export function GeneralSettingsPanel() {
                   updateSettings({ slowRequestWarningThresholdSeconds: seconds });
                 }
               }}
-              aria-label={uebersetzen("Slow request warning threshold (seconds)")}
+              aria-label={uebersetzen`Slow request warning threshold (seconds)`}
             />
           }
         />
         <SettingsRow
           {...setting("in-app-notifications")}
-          description={uebersetzen(
-            "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.",
-          )}
+          description={uebersetzen`Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.`}
           control={
             <Switch
               checked={settings.inAppNotificationsEnabled}
@@ -1051,9 +1047,7 @@ export function GeneralSettingsPanel() {
         <SettingsRow
           serverScoped
           {...setting("model-capacity-retry-delay")}
-          description={uebersetzen(
-            "Minutes before retrying a model-capacity stop with the same model. Set to 0 to disable. Play resumes immediately.",
-          )}
+          description={uebersetzen`Minutes before retrying a model-capacity stop with the same model. Set to 0 to disable. Play resumes immediately.`}
           settingKeys={["modelCapacityRetryDelayMinutes"]}
           control={
             <DraftInput
@@ -1069,16 +1063,14 @@ export function GeneralSettingsPanel() {
                   updateSettings({ modelCapacityRetryDelayMinutes: minutes });
                 }
               }}
-              aria-label={uebersetzen("Model capacity retry delay (minutes)")}
+              aria-label={uebersetzen`Model capacity retry delay (minutes)`}
             />
           }
         />
 
         <SettingsRow
           {...setting("working-shelf")}
-          description={uebersetzen(
-            "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.",
-          )}
+          description={uebersetzen`Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.`}
           resetAction={
             settings.sidebarWorkingShelfEnabled !==
             DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled ? (

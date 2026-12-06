@@ -47,7 +47,7 @@ export function KeybindingsConfigWarning({
             toastManager.add(
               stackedThreadToast({
                 type: "error",
-                title: gt("Unable to open keybindings file"),
+                title: gt`Unable to open keybindings file`,
                 description: editorFailure(error),
               }),
             );

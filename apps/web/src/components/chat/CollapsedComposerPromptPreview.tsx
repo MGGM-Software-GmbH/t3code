@@ -87,7 +87,7 @@ export function CollapsedComposerPromptPreview(props: {
           <ContextChip key={key} kind="neutral">
             <HashIcon aria-hidden="true" />
             <ContextChipLabel>
-              {uebersetzen("FogBugz #{wert1}", { wert1: segment.caseId })}
+              {uebersetzen`FogBugz #${{ wert1: segment.caseId }}`}
             </ContextChipLabel>
           </ContextChip>
         );

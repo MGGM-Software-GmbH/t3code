@@ -126,7 +126,7 @@ function usageLimitRecoveryBannerItem(
           ? resolve(msg("Automatic retry cancelled. Use Play to resume."))
           : resetAt
             ? resolve(
-                msg("Retry with the same model {wert1}", {
+                msg`Retry with the same model ${{
                   wert1: formatUpcomingTimestamp(
                     resetAt,
                     timestampFormat,
@@ -134,7 +134,7 @@ function usageLimitRecoveryBannerItem(
                     undefined,
                     resolve,
                   ),
-                }),
+                }}`,
               )
             : resolve(msg("Use Play to retry with the same model"))
         : resetDescription,
@@ -227,10 +227,10 @@ function RecoveryActions({
           : scheduled
             ? gt`Cancel auto-resume`
             : resetPassed
-              ? gt("Resume now")
+              ? gt`Resume now`
               : capacity
-                ? gt("Schedule retry")
-                : gt("Resume at reset")}
+                ? gt`Schedule retry`
+                : gt`Resume at reset`}
       </InlineButton>
       <InlineButton
         touchTarget="padded"
@@ -246,10 +246,10 @@ function RecoveryActions({
           onClick={() => void toggle("snooze")}
         >
           {pending
-            ? uebersetzen("Saving...")
+            ? uebersetzen`Saving...`
             : snoozed
-              ? uebersetzen("Wake now")
-              : uebersetzen("Snooze until reset")}
+              ? uebersetzen`Wake now`
+              : uebersetzen`Snooze until reset`}
         </InlineButton>
       ) : null}
     </span>

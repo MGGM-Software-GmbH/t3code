@@ -54,7 +54,7 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
     if (result._tag === "Success") {
       setBaseUrl(result.value.baseUrl);
       setUsername(result.value.username);
-      setMessage(uebersetzen("Connected as {wert1}.", { wert1: result.value.personName }));
+      setMessage(uebersetzen`Connected as ${{ wert1: result.value.personName }}.`);
       status.refresh();
     }
   }
@@ -69,10 +69,10 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
               </p>
             ) : null}
             <SettingsRow
-              title={uebersetzen("Base URL")}
+              title={uebersetzen`Base URL`}
               control={
                 <Input
-                  aria-label={uebersetzen("FogBugz base URL")}
+                  aria-label={uebersetzen`FogBugz base URL`}
                   type="url"
                   value={baseUrl ?? connection?.baseUrl ?? ""}
                   placeholder="https://fogbugz.example.com/"
@@ -81,10 +81,10 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
               }
             />
             <SettingsRow
-              title={uebersetzen("Account E-Mail")}
+              title={uebersetzen`Account E-Mail`}
               control={
                 <Input
-                  aria-label={uebersetzen("FogBugz account")}
+                  aria-label={uebersetzen`FogBugz account`}
                   autoComplete="username"
                   value={username ?? connection?.username ?? ""}
                   onChange={(event) => setUsername(event.target.value)}
@@ -92,26 +92,22 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
               }
             />
             <SettingsRow
-              title={
-                requiresPassword ? uebersetzen("Password") : uebersetzen("Password (optional)")
-              }
+              title={requiresPassword ? uebersetzen`Password` : uebersetzen`Password (optional)`}
               description={
                 accountChanged
-                  ? uebersetzen("Changing the account clears its project and thread links.")
+                  ? uebersetzen`Changing the account clears its project and thread links.`
                   : requiresPassword
-                    ? uebersetzen("Sign in with your existing FogBugz account.")
-                    : uebersetzen(
-                        "Leave empty to keep your current sign-in. Changing the URL keeps your project and thread links.",
-                      )
+                    ? uebersetzen`Sign in with your existing FogBugz account.`
+                    : uebersetzen`Leave empty to keep your current sign-in. Changing the URL keeps your project and thread links.`
               }
               control={
                 <SecretInput
-                  aria-label={uebersetzen("FogBugz password")}
+                  aria-label={uebersetzen`FogBugz password`}
                   value={password}
                   placeholder={
                     requiresPassword
-                      ? uebersetzen("Account password")
-                      : uebersetzen("Keep current sign-in")
+                      ? uebersetzen`Account password`
+                      : uebersetzen`Keep current sign-in`
                   }
                   onChange={(event) => setPassword(event.target.value)}
                 />
@@ -120,15 +116,13 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
             {hasUnsavedChanges ? (
               <p role="status" className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
                 {requiresPassword && !password
-                  ? uebersetzen("Enter your password to save these connection changes.")
-                  : uebersetzen(
-                      "Unsaved connection changes. Save changes to apply and verify them.",
-                    )}
+                  ? uebersetzen`Enter your password to save these connection changes.`
+                  : uebersetzen`Unsaved connection changes. Save changes to apply and verify them.`}
               </p>
             ) : null}
             <div className="flex flex-wrap gap-2 px-3 py-3 sm:px-4">
               <Button type="submit" disabled={requiresPassword ? !password : !hasUnsavedChanges}>
-                {connection ? uebersetzen("Save changes") : uebersetzen("Connect")}
+                {connection ? uebersetzen`Save changes` : uebersetzen`Connect`}
               </Button>
               {connection ? (
                 <>
@@ -148,9 +142,7 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
                       status.refresh();
                       if (result._tag === "Success")
                         setMessage(
-                          uebersetzen("Connection verified: {wert1}.", {
-                            wert1: result.value.personName,
-                          }),
+                          uebersetzen`Connection verified: ${{ wert1: result.value.personName }}.`,
                         );
                     }}
                   >
@@ -171,7 +163,7 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
                       if (result._tag === "Success") {
                         status.refresh();
                         setMessage(
-                          uebersetzen("Disconnected. T3 threads and FogBugz cases are preserved."),
+                          uebersetzen`Disconnected. T3 threads and FogBugz cases are preserved.`,
                         );
                       }
                     }}
@@ -195,7 +187,7 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
               <div
                 className="space-y-2 px-3 py-3 text-sm sm:px-4"
                 role="status"
-                aria-label={uebersetzen("FogBugz compatibility")}
+                aria-label={uebersetzen`FogBugz compatibility`}
               >
                 {status.data?.compatibilityError ? (
                   <p className="text-destructive">
@@ -258,7 +250,7 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
           </SettingsSection>
         </fieldset>
       </form>
-      <SettingsSection title={uebersetzen("FogBugz automation")}>
+      <SettingsSection title={uebersetzen`FogBugz automation`}>
         <FogBugzAutomationSettings />
       </SettingsSection>
     </>

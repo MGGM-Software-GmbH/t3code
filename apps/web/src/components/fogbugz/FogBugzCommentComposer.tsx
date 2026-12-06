@@ -188,21 +188,16 @@ export function FogBugzCommentComposer({
     if (remainingSlots <= 0) {
       toastManager.add({
         type: "error",
-        title: gt("Attachment limit reached"),
-        description: gt("At most {count} files can be attached per update.", {
-          count: MAX_ATTACHMENTS,
-        }),
+        title: gt`Attachment limit reached`,
+        description: gt`At most ${{ count: MAX_ATTACHMENTS }} files can be attached per update.`,
       });
       return;
     }
     if (files.length > remainingSlots) {
       toastManager.add({
         type: "error",
-        title: gt("Attachment limit reached"),
-        description: gt("Only {count} more files could be added (maximum {max}).", {
-          count: remainingSlots,
-          max: MAX_ATTACHMENTS,
-        }),
+        title: gt`Attachment limit reached`,
+        description: gt`Only ${{ count: remainingSlots }} more files could be added (maximum ${{ max: MAX_ATTACHMENTS }}).`,
       });
     }
     const generation = uploadGenerationRef.current;
@@ -218,7 +213,7 @@ export function FogBugzCommentComposer({
       ) {
         toastManager.add({
           type: "error",
-          title: gt("Invalid file name"),
+          title: gt`Invalid file name`,
           description: file.name,
         });
         continue;
@@ -226,7 +221,7 @@ export function FogBugzCommentComposer({
       if (file.size === 0) {
         toastManager.add({
           type: "error",
-          title: gt("Empty file skipped"),
+          title: gt`Empty file skipped`,
           description: file.name,
         });
         continue;
@@ -234,16 +229,16 @@ export function FogBugzCommentComposer({
       if (file.size > MAX_ATTACHMENT_BYTES) {
         toastManager.add({
           type: "error",
-          title: gt("File too large"),
-          description: gt("{name} exceeds the 25 MB limit.", { name: file.name }),
+          title: gt`File too large`,
+          description: gt`${{ name: file.name }} exceeds the 25 MB limit.`,
         });
         continue;
       }
       if (totalBytes + file.size > MAX_TOTAL_ATTACHMENT_BYTES) {
         toastManager.add({
           type: "error",
-          title: gt("Total attachment size exceeded"),
-          description: gt("{name} exceeds the 50 MB total upload limit.", { name: file.name }),
+          title: gt`Total attachment size exceeded`,
+          description: gt`${{ name: file.name }} exceeds the 50 MB total upload limit.`,
         });
         continue;
       }
@@ -255,7 +250,7 @@ export function FogBugzCommentComposer({
       if (!contentBase64) {
         toastManager.add({
           type: "error",
-          title: gt("Could not read file"),
+          title: gt`Could not read file`,
           description: file.name,
         });
         continue;
@@ -294,8 +289,8 @@ export function FogBugzCommentComposer({
       if (skippedByConcurrentLimit) {
         toastManager.add({
           type: "error",
-          title: gt("Attachment limit reached"),
-          description: gt("Some files were skipped to stay within upload limits."),
+          title: gt`Attachment limit reached`,
+          description: gt`Some files were skipped to stay within upload limits.`,
         });
       }
     }
@@ -311,10 +306,10 @@ export function FogBugzCommentComposer({
   const placeholder =
     blocked ??
     (!canComment
-      ? gt("Submit the staged changes below")
+      ? gt`Submit the staged changes below`
       : stagedChips.length > 0
-        ? gt("Optional comment for the staged changes…")
-        : gt("Leave a comment"));
+        ? gt`Optional comment for the staged changes…`
+        : gt`Leave a comment`);
 
   const visibleAttachments = canComment ? attachments : [];
   const internalDisabled = locked || internalDisabledReason !== null;
@@ -357,7 +352,7 @@ export function FogBugzCommentComposer({
                       </ContextChipLabel>
                       <ContextChipAction
                         disabled={locked}
-                        aria-label={gt("Remove {label}", { label: chip.label })}
+                        aria-label={gt`Remove ${{ label: chip.label }}`}
                         onClick={chip.onRemove}
                       >
                         <XIcon aria-hidden />
@@ -382,7 +377,7 @@ export function FogBugzCommentComposer({
                         </ContextChipLabel>
                         <ContextChipAction
                           disabled={locked}
-                          aria-label={gt("Remove attachment {name}", { name: attachment.name })}
+                          aria-label={gt`Remove attachment ${{ name: attachment.name }}`}
                           onClick={() =>
                             setAttachments((current) =>
                               current.filter((item) => item.id !== attachment.id),
@@ -429,7 +424,7 @@ export function FogBugzCommentComposer({
                 rows={2}
                 maxLength={MAX_COMMENT_LENGTH}
                 className="field-sizing-content max-h-64 min-h-[2lh] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/70 disabled:opacity-64 sm:text-sm"
-                aria-label={gt("Add a comment")}
+                aria-label={gt`Add a comment`}
                 placeholder={placeholder}
                 value={body}
                 disabled={commentControlsLocked}
@@ -444,21 +439,21 @@ export function FogBugzCommentComposer({
               multiple
               disabled={commentControlsLocked}
               className="hidden"
-              aria-label={gt("Attach files")}
+              aria-label={gt`Attach files`}
               onChange={(event) => void handleFilesSelected(event.target.files)}
             />
 
             <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
               <div className="flex items-center gap-1">
                 <SharedTooltipTrigger
-                  label={gt("Attach files")}
+                  label={gt`Attach files`}
                   render={
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon-sm"
                       disabled={commentControlsLocked}
-                      aria-label={gt("Attach files")}
+                      aria-label={gt`Attach files`}
                       onClick={() => fileInputRef.current?.click()}
                     />
                   }
@@ -475,25 +470,21 @@ export function FogBugzCommentComposer({
                     disabled={locked || noEmailChecked}
                     disabledReason={
                       noEmailChecked
-                        ? gt(
-                            "Additional notifications are disabled while email notifications are suppressed",
-                          )
+                        ? gt`Additional notifications are disabled while email notifications are suppressed`
                         : null
                     }
                     onToggle={onToggleNotify}
                   />
                 )}
                 <SharedTooltipTrigger
-                  label={
-                    showToolbar ? gt("Hide formatting toolbar") : gt("Show formatting toolbar")
-                  }
+                  label={showToolbar ? gt`Hide formatting toolbar` : gt`Show formatting toolbar`}
                   render={
                     <Button
                       type="button"
                       variant={showToolbar && canComment ? "secondary" : "ghost"}
                       size="icon-sm"
                       disabled={commentControlsLocked}
-                      aria-label={gt("Toggle formatting toolbar")}
+                      aria-label={gt`Toggle formatting toolbar`}
                       aria-pressed={showToolbar && canComment}
                       onClick={() => {
                         if (showToolbar) setPreview(false);
@@ -512,8 +503,8 @@ export function FogBugzCommentComposer({
                     label={
                       internalDisabledReason ??
                       (internalChecked
-                        ? gt("Internal entry (MGGM only)")
-                        : gt("Internal entry (currently public)"))
+                        ? gt`Internal entry (MGGM only)`
+                        : gt`Internal entry (currently public)`)
                     }
                     render={
                       <label
@@ -530,7 +521,7 @@ export function FogBugzCommentComposer({
                       checked={internalDisabledReason ? false : internalChecked}
                       onCheckedChange={onInternalChange}
                       disabled={internalDisabled}
-                      aria-label={gt("Internal")}
+                      aria-label={gt`Internal`}
                     />
                     {internalDisabledReason || !internalChecked ? (
                       <LockOpenIcon aria-hidden className="size-3.5 text-muted-foreground" />
@@ -541,8 +532,8 @@ export function FogBugzCommentComposer({
                   <SharedTooltipTrigger
                     label={
                       noEmailChecked
-                        ? gt("No email notifications will be sent")
-                        : gt("Suppress email notifications")
+                        ? gt`No email notifications will be sent`
+                        : gt`Suppress email notifications`
                     }
                     render={
                       <label
@@ -558,7 +549,7 @@ export function FogBugzCommentComposer({
                       checked={noEmailChecked}
                       onCheckedChange={onNoEmailChange}
                       disabled={locked}
-                      aria-label={gt("No email")}
+                      aria-label={gt`No email`}
                     />
                     {noEmailChecked ? (
                       <MailXIcon aria-hidden className="size-3.5 text-warning" />
@@ -576,10 +567,10 @@ export function FogBugzCommentComposer({
                   disabled={submitDisabled}
                   aria-label={
                     submitting
-                      ? gt("Saving changes")
+                      ? gt`Saving changes`
                       : stagedChips.length > 0
-                        ? gt("Submit changes")
-                        : gt("Comment", { $context: "verb, posts the comment" })
+                        ? gt`Submit changes`
+                        : gt`Comment`
                   }
                 >
                   {submitting || readingFilesCount > 0 ? (

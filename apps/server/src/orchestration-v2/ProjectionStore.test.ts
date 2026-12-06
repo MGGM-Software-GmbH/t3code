@@ -1,3 +1,4 @@
+import { type OrchestrationV2ProviderThread } from "@t3tools/contracts";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it, vi } from "@effect/vitest";

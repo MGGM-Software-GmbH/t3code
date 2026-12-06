@@ -56,8 +56,8 @@ export function CodexResetForecastIndicator() {
       <UsageIndicatorDetails
         label={label}
         render={<SidebarMenuButton size="icon" />}
-        actionLabel={uebersetzen("Open Codex Forecast")}
-        desktopHint={uebersetzen("Click to open Codex Forecast.")}
+        actionLabel={uebersetzen`Open Codex Forecast`}
+        desktopHint={uebersetzen`Click to open Codex Forecast.`}
         onOpen={() => setOpenedAt(Date.now())}
         onActivate={() => void ensureLocalApi().shell.openExternal(FORECAST_SITE)}
         glyph={
@@ -150,7 +150,7 @@ export function CodexResetForecastIndicator() {
                       Time since last reset:<Var> </Var>
                       <Var>
                         {resetMinutes < 1
-                          ? uebersetzen("just now")
+                          ? uebersetzen`just now`
                           : `${resetMinutes >= 60 ? `${Math.floor(resetMinutes / 60)}h ` : ""}${resetMinutes % 60}m`}
                       </Var>
                     </T>
@@ -175,8 +175,8 @@ export function CodexResetForecastIndicator() {
           ) : (
             <div>
               {loading
-                ? uebersetzen("Loading forecast…")
-                : uebersetzen("Forecast unavailable. A current estimate could not be read.")}
+                ? uebersetzen`Loading forecast…`
+                : uebersetzen`Forecast unavailable. A current estimate could not be read.`}
             </div>
           )}
           <div className="text-muted-foreground">
