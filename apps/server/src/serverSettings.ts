@@ -2,6 +2,7 @@ import {
   DEFAULT_PROVIDER_INSTANCE_CONFIGS,
   DEFAULT_SERVER_SETTINGS,
   type McpServerName,
+  suggestMcpServerName,
   type McpServerProjectOverride,
   ModelFavorites,
   ModelSelection,
@@ -294,6 +295,26 @@ export function applyProviderInstanceMutation(
   return { ...settings, providerInstances, projectSettingsOverrides };
 }
 
+/** A connection may already have a named server, with its own OAuth grant or explicit opt-out. */
+function missingHttpMcpServer(
+  settings: ServerSettings,
+  preferredName: string,
+  url: string,
+): ServerSettingsPatch | null {
+  const address = new URL(url).href.replace(/\/$/, "");
+  if (
+    Object.values(settings.mcpServers).some(
+      ({ transport }) =>
+        transport.type === "http" && URL.parse(transport.url)?.href.replace(/\/$/, "") === address,
+    )
+  )
+    return null;
+  const name = suggestMcpServerName(preferredName, new Set(Object.keys(settings.mcpServers)));
+  return {
+    mcpServers: { [name]: { enabled: true, transport: { type: "http", url, headers: [] } } },
+  };
+}
+
 /** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
 function setProjectMcpServer(
   settings: ServerSettings,
@@ -390,6 +411,12 @@ export class ServerSettingsService extends Context.Service<
       patch?: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /** Register an endpoint once under the same lock as explicit settings edits. */
+    readonly ensureHttpMcpServer: (
+      preferredName: string,
+      url: string,
+    ) => Effect.Effect<void, ServerSettingsError>;
+
     /** One MCP server in a project's overrides, set on the latest settings so no other change is lost. */
     readonly updateProjectMcpServer: (
       projectId: ProjectId,
@@ -466,6 +493,12 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
       ),
+    ensureHttpMcpServer: (name, url) =>
+      updateTestSettings((current) =>
+        Effect.succeed(
+          applyServerSettingsPatch(current, missingHttpMcpServer(current, name, url) ?? {}),
+        ),
+      ).pipe(Effect.asVoid),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
     streamChanges: Stream.empty,
@@ -1589,8 +1622,11 @@ const make = Effect.gen(function* () {
   };
 
   const updateAndPersistSettings = (
-    patch: ServerSettingsPatch,
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
+    patchForWrite: ServerSettingsPatch | ((current: ServerSettings) => ServerSettingsPatch | null),
+    update: (
+      current: ServerSettings,
+      patch: ServerSettingsPatch,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>,
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
@@ -1602,13 +1638,15 @@ const make = Effect.gen(function* () {
             cause: parseFailure.value,
           });
         }
+        const patch = typeof patchForWrite === "function" ? patchForWrite(current) : patchForWrite;
+        if (patch === null) return yield* getMaterializedSettings;
         // An older client echoes a reference as the redacted marker; restore it before vetting so
         // a removed provider's reference is cleared below rather than restored by persistence.
         const updated = withoutRedirectedSecrets(
           current,
           withEchoedObservabilityUrls(
             current,
-            withEchoedSecretReferences(current, yield* update(current)),
+            withEchoedSecretReferences(current, yield* update(current, patch)),
           ),
         );
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
@@ -1848,6 +1886,11 @@ const make = Effect.gen(function* () {
       updateAndPersistSettings({}, (current) =>
         Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
       ),
+    ensureHttpMcpServer: (name, url) =>
+      updateAndPersistSettings(
+        (current) => missingHttpMcpServer(current, name, url),
+        (current, patch) => Effect.succeed(applyServerSettingsPatch(current, patch)),
+      ).pipe(Effect.asVoid),
     withSettingsSnapshot,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

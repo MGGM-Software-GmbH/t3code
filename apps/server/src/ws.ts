@@ -2960,7 +2960,13 @@ export const layerWsRpc = (
             Effect.provideService(FogBugzService, fogbugz),
             Effect.provideService(ServerBrowser.ServerBrowser, serverBrowser),
           ),
-        [WS_METHODS.fogbugzConnect]: (input) => fogbugz.connect(input),
+        [WS_METHODS.fogbugzConnect]: (input) =>
+          fogbugz.connect(
+            input,
+            currentSession.scopes.includes(AuthProvidersManageScope)
+              ? serverSettings.ensureHttpMcpServer
+              : undefined,
+          ),
         [WS_METHODS.fogbugzDisconnect]: () => fogbugz.disconnect(),
         [WS_METHODS.fogbugzTest]: () => fogbugz.test(),
         [WS_METHODS.fogbugzProjects]: () => fogbugz.projects(),

@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import type { ServerSettingsService } from "../serverSettings.ts";
 import {
   decodeFogBugzAttachments,
   FogBugzApi,
@@ -62,6 +63,7 @@ export class FogBugzService extends Context.Service<
     ) => Effect.Effect<Awaited<ReturnType<FogBugzApi["assignmentEvents"]>>, FogBugzError>;
     connect: (
       input: typeof FogBugzConnectInput.Type,
+      registerMcp?: ServerSettingsService["Service"]["ensureHttpMcpServer"],
     ) => Effect.Effect<FogBugzConnection, FogBugzError>;
     disconnect: () => Effect.Effect<void, FogBugzError>;
     test: () => Effect.Effect<FogBugzConnection, FogBugzError>;
@@ -553,7 +555,7 @@ export const layer = Layer.effect(
           ),
         );
       }),
-      connect: Effect.fn("FogBugz.connect")(function* (input) {
+      connect: Effect.fn("FogBugz.connect")(function* (input, registerMcp) {
         return yield* lock.withPermit(
           Effect.gen(function* () {
             const baseUrl = yield* Effect.try({
@@ -561,6 +563,20 @@ export const layer = Layer.effect(
               catch: apiError,
             });
             const api = new FogBugzApi(baseUrl);
+            // Only a provider manager can supply the environment's registration capability.
+            const registerVerifiedEndpoint = Effect.gen(function* () {
+              if (!registerMcp) return;
+              const endpoint = new URL("mcp", baseUrl);
+              const name =
+                endpoint.hostname === "fogbugz.mggm-software.de"
+                  ? "fogbugz-live"
+                  : endpoint.hostname.split(".")[0] === "fogbugz-test"
+                    ? "fogbugz-test"
+                    : "fogbugz";
+              yield* registerMcp(name, endpoint.href).pipe(
+                Effect.mapError(() => new FogBugzError({ code: "mcp_registration" })),
+              );
+            });
             const previous = yield* connection();
             const sameAccount = previous?.username.toLowerCase() === input.username.toLowerCase();
             if (!input.password && (!previous || !sameAccount)) {
@@ -588,6 +604,7 @@ export const layer = Layer.effect(
                   personName: person.name,
                   authenticated: true,
                 };
+                yield* registerVerifiedEndpoint;
                 yield* saveConnection(next);
                 return next;
               }
@@ -619,19 +636,35 @@ export const layer = Layer.effect(
               Effect.mapError(storageError),
               Effect.onError(() => secrets.remove(`fogbugz-${next.id}`).pipe(Effect.ignore)),
             );
-            yield* sql
-              .withTransaction(
+            yield* registerVerifiedEndpoint.pipe(
+              Effect.andThen(
+                sql
+                  .withTransaction(
+                    Effect.gen(function* () {
+                      if (!sameIdentity) {
+                        yield* sql`DELETE FROM fogbugz_automation`;
+                        yield* sql`DELETE FROM fogbugz_threads`;
+                        yield* sql`DELETE FROM fogbugz_projects`;
+                        yield* sql`DELETE FROM fogbugz_project_groups`;
+                      }
+                      yield* saveConnection(next);
+                    }),
+                  )
+                  .pipe(Effect.mapError(storageError)),
+              ),
+              Effect.onError(() =>
                 Effect.gen(function* () {
-                  if (!sameIdentity) {
-                    yield* sql`DELETE FROM fogbugz_automation`;
-                    yield* sql`DELETE FROM fogbugz_threads`;
-                    yield* sql`DELETE FROM fogbugz_projects`;
-                    yield* sql`DELETE FROM fogbugz_project_groups`;
+                  yield* secrets.remove(`fogbugz-${next.id}`);
+                  // FogBugz can return the token the previous connection still uses.
+                  const saved = previous
+                    ? yield* secrets.get(`fogbugz-${previous.id}`)
+                    : Option.none();
+                  if (Option.isNone(saved) || new TextDecoder().decode(saved.value) !== token) {
+                    yield* Effect.tryPromise({ try: () => api.logout(token), catch: apiError });
                   }
-                  yield* saveConnection(next);
-                }),
-              )
-              .pipe(Effect.mapError(storageError));
+                }).pipe(Effect.ignore),
+              ),
+            );
             if (previous)
               yield* secrets.remove(`fogbugz-${previous.id}`).pipe(Effect.mapError(storageError));
             return next;

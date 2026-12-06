@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ServerSettingsError, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -10,6 +10,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { vi } from "vite-plus/test";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ServerConfig from "../config.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as FileSystem from "effect/FileSystem";
 import { FogBugzService, layer } from "./FogBugzService.ts";
 import { createThread } from "./FogBugzThreads.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
@@ -105,6 +109,120 @@ const seed = Effect.gen(function* () {
 });
 
 describe("FogBugz integration persistence and access", () => {
+  it.effect("registers the verified endpoint once in persistent environment MCP settings", () => {
+    const test = fixture();
+    const settingsLayer = ServerSettings.layer.pipe(
+      Layer.provide(ManagedPolicy.layerTest()),
+      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "fogbugz-mcp-" })),
+    );
+    return Effect.gen(function* () {
+      using fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+      const service = yield* FogBugzService;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const saved = () => fs.readFileString(config.settingsPath);
+      const login = { ...credentials, baseUrl: "https://fogbugz.example/team" };
+      const manual = {
+        enabled: false,
+        transport: { type: "http", url: "https://other.example/mcp", headers: [] },
+      } as const;
+      yield* settings.updateSettings({ mcpServers: { fogbugz: manual } });
+      const initial = yield* saved();
+      fetch.mockResolvedValueOnce(
+        new Response('<response><error code="3">Denied</error></response>'),
+      );
+      expect((yield* Effect.flip(service.connect(login, settings.ensureHttpMcpServer))).code).toBe(
+        "authentication",
+      );
+      expect(yield* saved()).toBe(initial);
+      // Settings-only sessions can still connect without creating a tool for agents.
+      yield* service.connect(login);
+      expect(yield* saved()).toBe(initial);
+      yield* service.connect({ ...login, password: "" }, settings.ensureHttpMcpServer);
+      const registered = yield* saved();
+      expect(JSON.parse(registered).mcpServers).toEqual({
+        fogbugz: manual,
+        "fogbugz-2": {
+          enabled: true,
+          transport: { type: "http", url: "https://fogbugz.example/team/mcp", headers: [] },
+        },
+      });
+      expect(registered).not.toContain(credentials.password);
+      expect(registered).not.toContain("private-token");
+      yield* service.connect(login, settings.ensureHttpMcpServer);
+      expect(yield* saved()).toBe(registered);
+      // A manually named server retains its opt-out and registered OAuth client.
+      const existing = {
+        enabled: false,
+        transport: {
+          type: "http",
+          url: "https://fogbugz.mggm-software.de/mcp/",
+          headers: [],
+          oauth: { clientId: "existing-client" },
+        },
+      } as const;
+      yield* settings.updateSettings({ mcpServers: { personal: existing } });
+      const before = yield* saved();
+      yield* service.connect(
+        { ...login, baseUrl: "https://fogbugz.mggm-software.de" },
+        settings.ensureHttpMcpServer,
+      );
+      expect(yield* saved()).toBe(before);
+      yield* settings.updateSettings({ mcpServers: { personal: null } });
+      yield* service.connect(
+        { ...login, baseUrl: "https://fogbugz.mggm-software.de" },
+        settings.ensureHttpMcpServer,
+      );
+      yield* service.connect(
+        { ...login, baseUrl: "https://fogbugz-test.mggm-software.de" },
+        settings.ensureHttpMcpServer,
+      );
+      expect(JSON.parse(yield* saved()).mcpServers).toEqual({
+        fogbugz: manual,
+        "fogbugz-2": {
+          enabled: true,
+          transport: { type: "http", url: "https://fogbugz.example/team/mcp", headers: [] },
+        },
+        "fogbugz-live": {
+          enabled: true,
+          transport: { type: "http", url: "https://fogbugz.mggm-software.de/mcp", headers: [] },
+        },
+        "fogbugz-test": {
+          enabled: true,
+          transport: {
+            type: "http",
+            url: "https://fogbugz-test.mggm-software.de/mcp",
+            headers: [],
+          },
+        },
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.merge(test.service, settingsLayer).pipe(Layer.provideMerge(test.dependencies)),
+      ),
+    );
+  });
+
+  it.effect("retains the saved connection and credential when MCP registration fails", () => {
+    const test = fixture();
+    return Effect.gen(function* () {
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+      const service = yield* FogBugzService;
+      const existing = yield* service.connect(credentials);
+      const denied = () =>
+        Effect.fail(new ServerSettingsError({ settingsPath: "test", operation: "write-file" }));
+      for (const password of ["", credentials.password]) {
+        expect(
+          (yield* Effect.flip(service.connect({ ...credentials, password }, denied))).code,
+        ).toBe("mcp_registration");
+        expect((yield* service.status()).connection?.id).toBe(existing.id);
+        expect([...test.secrets.keys()]).toEqual([`fogbugz-${existing.id}`]);
+        expect(test.requests.some((params) => params.get("cmd") === "logoff")).toBe(false);
+      }
+    }).pipe(Effect.provide(test.service));
+  });
+
   it.effect(
     "attaches active project threads from a case without replacing a concurrent link",
     () => {
