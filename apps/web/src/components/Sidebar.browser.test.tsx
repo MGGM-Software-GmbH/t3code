@@ -232,6 +232,124 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
 }
 
 describe("sidebar render isolation", () => {
+  it("keeps Working and Idle main-branch cards taller than Settled rows by default", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: true });
+    for (const section of ["working", "idle-recent", "idle-projects", "idle-project", "settled"]) {
+      const key = `t3code:sidebar:${section}-expanded`;
+      const previous = localStorage.getItem(key);
+      stack.defer(() =>
+        previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous),
+      );
+    }
+    const sidebarProject = project("Sample project");
+    const activeAt = "2026-01-03T00:00:00.000Z";
+    vi.setSystemTime(new Date(activeAt));
+    stack.defer(() => vi.useRealTimers());
+    const oldActivity = "2026-01-01T00:00:00.000Z";
+    const mainThread = (index: number, title: string) => ({
+      ...threadShell(sidebarProject.id, index),
+      title,
+      branch: "main",
+    });
+    vi.mocked(useProjects).mockReturnValue([sidebarProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...mainThread(101, "Working thread"),
+        runtime: {
+          status: "running",
+          activeRunId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "Codex",
+          lastError: null,
+          updatedAt: activeAt,
+        },
+      },
+      { ...mainThread(102, "Recent idle thread"), latestUserMessageAt: activeAt },
+      { ...mainThread(103, "Older idle thread"), latestUserMessageAt: oldActivity },
+      { ...mainThread(104, "Settled thread"), settledOverride: "settled", settledAt: activeAt },
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: sidebarProject.environmentId,
+        projectId: sidebarProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          sidebarProject.environmentId,
+          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    const sidebar = (layout: string) => (
+      <SidebarProvider key={layout}>
+        <div className="w-64">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>
+    );
+    await using screen = await render(sidebar("default"));
+    const expand = async (selector: string) => {
+      const toggle = screen.container.querySelector<HTMLButtonElement>(selector)!;
+      if (toggle.getAttribute("aria-expanded") === "false") await userEvent.click(toggle);
+    };
+    await expand('[data-sidebar-row="shelf:working"]');
+    await expand('[data-sidebar-row="shelf:idle-recent"]');
+    await expand('[data-sidebar-row="shelf:idle-projects"]');
+    await expand('[data-testid="sidebar-idle-project-toggle"]');
+    await expand('[data-sidebar-row="shelf:settled"]');
+    const row = (index: number) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row$=":thread-${index}"]`)!;
+    expect(row(101).dataset.sidebarParent).toBe("shelf:working");
+    expect(row(102).dataset.sidebarParent).toBe("shelf:idle-recent");
+    expect(row(103).dataset.sidebarParent).toMatch(/^idle-project:/);
+    expect(row(104).dataset.sidebarParent).toBe("shelf:settled");
+    const settledHeight = row(104).getBoundingClientRect().height;
+    for (const index of [101, 102, 103]) {
+      expect(row(index).getBoundingClientRect().height, `thread-${index}`).toBeGreaterThan(
+        settledHeight + 10,
+      );
+    }
+    __setClientSettingsForTests({
+      ...getClientSettings(),
+      sidebarRowLayout: {
+        top: ["projectIcon", "title", "spacer", "time"],
+        middle: [],
+        bottom: [],
+        hidden: [
+          "projectName",
+          "environment",
+          "branch",
+          "terminals",
+          "subagents",
+          "pullRequest",
+          "issues",
+          "agents",
+        ],
+      },
+    });
+    await screen.rerender(sidebar("custom"));
+    for (const index of [101, 102, 103]) {
+      expect(row(index).getBoundingClientRect().height, `thread-${index}`).toBe(settledHeight);
+    }
+  });
+
   it("starts idle project groups collapsed and remembers explicit expansion across mounts", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();

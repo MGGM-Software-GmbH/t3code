@@ -3870,6 +3870,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ? "project-card"
                             : "card"
                           : "slim";
+                      const hasProjectHeading = rowVariant === "card" && section !== "pinned";
+                      const isIdleProjectCard = rowVariant === "project-card";
                       return (
                         <SortableThreadRow
                           key={threadKey}
@@ -3885,8 +3887,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           layout={
                             mggmThreadSidebarEnabled && Object.keys(storedRowLayout).length === 0
                               ? resolveSidebarRowLayout({
-                                  top: ["projectIcon", "title", "spacer", "time"],
-                                  middle: [],
+                                  // Working and recent Idle need their project context. Older Idle
+                                  // cards already have a project heading, so their age goes below.
+                                  top: hasProjectHeading
+                                    ? ["projectIcon", "projectName", "spacer", "time"]
+                                    : [
+                                        "projectIcon",
+                                        "title",
+                                        "spacer",
+                                        ...(isIdleProjectCard ? [] : ["time"]),
+                                      ],
+                                  middle: hasProjectHeading ? ["title"] : [],
                                   bottom: [
                                     ...(!thread.branch ? ["environment:wide"] : []),
                                     ...(thread.branch && thread.branch !== "main"
@@ -3898,9 +3909,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                     "pullRequest",
                                     "issues",
                                     "agents",
+                                    ...(isIdleProjectCard ? ["time"] : []),
                                   ],
                                   hidden: [
-                                    "projectName",
+                                    ...(hasProjectHeading ? [] : ["projectName"]),
                                     ...(thread.branch ? ["environment"] : []),
                                   ],
                                 })

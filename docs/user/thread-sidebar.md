@@ -64,6 +64,10 @@ hides all its threads, including the currently open thread; other collapsed grou
 the open thread visible. Pinned, snoozed, and settled threads retain
 their separate sections. Idle sections use activity order rather than manual thread order.
 
+With the default row layout, Working and Idle 24h cards show the project and status above
+the thread title. In Idle Projects, the thread's age and available details sit below its title.
+Settled uses compact, one-line rows. You can customize the card layout in Appearance settings.
+
 On iOS and Android, enabling Working orders the active list by when each thread last came
 back to you. Turn it off to restore your saved order there.
 
