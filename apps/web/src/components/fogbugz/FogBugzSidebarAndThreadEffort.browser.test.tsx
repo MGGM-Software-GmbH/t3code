@@ -313,7 +313,8 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
   const effortBlock = screen.getByTestId("thread-details-fogbugz-effort");
   await expect.element(effortBlock).toBeVisible();
   expect(receivedIncludeAufwand).toContain(true);
-  expect(effortBlock.element().textContent).toContain("Customer approval");
+  const approvalLabel = screen.getByText("Cust. approval", { exact: true }).element();
+  expect(approvalLabel.scrollWidth).toBeLessThanOrEqual(approvalLabel.clientWidth + 1);
   expect(effortBlock.element().textContent).toContain("11.25 h / 10.5 h");
   expect(effortBlock.element().textContent).toContain("Total estimate");
   expect(effortBlock.element().textContent).toContain("15.75 h / 12.25 h");
@@ -327,7 +328,8 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
   expect(effortBlock.element().querySelector(".bg-warning")).not.toBeNull();
   expect(effortBlock.element().querySelector(".bg-error")).not.toBeNull();
 
-  await userEvent.hover(screen.getByText("Customer approval"));
+  await userEvent.hover(screen.getByText("Cust. approval"));
+  await expect.element(page.getByText("Customer approval")).toBeVisible();
   await expect.element(page.getByText("Billable monthly")).toBeVisible();
 
   await userEvent.hover(screen.getByText("Total estimate"));

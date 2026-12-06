@@ -43,7 +43,8 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
   const rows = [
     {
       key: "approval",
-      label: gt("Customer approval"),
+      label: gt("Cust. approval"),
+      fullLabel: gt("Customer approval"),
       bookedLabel: gt("Billable XT hours"),
       remainingLabel: gt("Remaining budget"),
       soll: aufwand.hrsBillableEst,
@@ -54,6 +55,7 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
     {
       key: "estimate",
       label: gt("Total estimate"),
+      fullLabel: gt("Total estimate"),
       bookedLabel: gt("Total XT hours"),
       remainingLabel: gt("Remaining effort"),
       soll: aufwand.hrsCurrEst,
@@ -66,7 +68,7 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
   return (
     <div
       data-testid="thread-details-fogbugz-effort"
-      className="my-1 grid grid-cols-[minmax(0,auto)_minmax(2rem,1fr)_auto] gap-x-2 text-xs"
+      className="my-1 grid grid-cols-[minmax(0,auto)_minmax(1.5rem,1fr)_auto] gap-x-1.5 text-xs"
     >
       {rows.map((row) => {
         const fillPercent = percentOfScale(row.ist);
@@ -85,7 +87,7 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
               render={
                 <div
                   tabIndex={0}
-                  aria-label={gt("{label}: {value}", { label: row.label, value: valueText })}
+                  aria-label={gt("{label}: {value}", { label: row.fullLabel, value: valueText })}
                   className="col-span-3 grid h-6 cursor-default grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]"
                 />
               }
@@ -128,7 +130,7 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
             </TooltipTrigger>
             <TooltipPopup side="left" sideOffset={16}>
               <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-left text-xs tabular-nums">
-                <dt>{row.label}</dt>
+                <dt>{row.fullLabel}</dt>
                 <dd>{formatHours(row.soll)}</dd>
                 <dt>{row.bookedLabel}</dt>
                 <dd>{formatHours(row.ist)}</dd>
