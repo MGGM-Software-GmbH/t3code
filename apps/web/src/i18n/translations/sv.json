@@ -13794,5 +13794,7 @@
   "1a48101741798624": "Meddela ytterligare användare",
   "afc1a6aa42bf557f": "Filtrera användare…",
   "a6c81af3bf95781e": "Filtrera användare att meddela",
-  "d72746b534f6d571": "Inga matchande användare"
+  "d72746b534f6d571": "Inga matchande användare",
+  "fa86bd8e798faf86": "Öppna FogBugz-ärende i inbyggd flik",
+  "7153cb9ae0d3248b": "Öppnar det länkade FogBugz-ärendet från trådpanelen i den inbyggda ärendefliken istället för i webbläsaren."
 }

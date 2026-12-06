@@ -13787,5 +13787,7 @@
   "1a48101741798624": "Notificar usuários adicionais",
   "afc1a6aa42bf557f": "Filtrar usuários…",
   "a6c81af3bf95781e": "Filtrar usuários para notificar",
-  "d72746b534f6d571": "Nenhum usuário correspondente"
+  "d72746b534f6d571": "Nenhum usuário correspondente",
+  "fa86bd8e798faf86": "Abrir caso do FogBugz na aba nativa",
+  "7153cb9ae0d3248b": "Abre o caso do FogBugz vinculado a partir do painel da conversa na aba nativa de casos em vez do navegador."
 }

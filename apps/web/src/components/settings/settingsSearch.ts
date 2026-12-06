@@ -496,6 +496,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["fogbugz sidebar shortcut icon thread list issues fallliste symbol"],
   },
   {
+    id: "mggm-fogbugz-open-case-native-tab",
+    title: msg("Open FogBugz case in native tab"),
+    to: "/settings/mggm",
+    searchTerms: ["fogbugz case open thread panel details native tab browser fall öffnen nativ"],
+  },
+  {
     id: "mggm-auto-svn-update",
     title: msg("Auto-SVN-Update ~/.claude/"),
     to: "/settings/mggm",

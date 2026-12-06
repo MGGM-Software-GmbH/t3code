@@ -557,6 +557,9 @@ export const ClientSettingsSchema = Schema.Struct({
   mggmFogBugzFalllistenSymbolAnzeigen: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  mggmFogBugzFallInNativemTabOeffnen: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -2320,6 +2323,7 @@ export const ClientSettingsPatch = Schema.Struct({
   boringSidebarEnabled: Schema.optionalKey(Schema.Boolean),
   mggmThreadSidebarEnabled: Schema.optionalKey(Schema.Boolean),
   mggmFogBugzFalllistenSymbolAnzeigen: Schema.optionalKey(Schema.Boolean),
+  mggmFogBugzFallInNativemTabOeffnen: Schema.optionalKey(Schema.Boolean),
   boringSidebarMultilineRows: Schema.optionalKey(Schema.Boolean),
   toolCallVisibility: Schema.optionalKey(ToolCallVisibility),
   screenReaderAnnouncements: Schema.optionalKey(ScreenReaderAnnouncements),

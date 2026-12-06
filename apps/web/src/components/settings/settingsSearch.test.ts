@@ -60,6 +60,11 @@ describe("searchSettings", () => {
     expect(
       searchSettings("FogBugz analysis").some((item) => item.id === "fogbugz-auto-analyze"),
     ).toBe(true);
+    expect(
+      searchSettings("FogBugz native tab").find(
+        (item) => item.id === "mggm-fogbugz-open-case-native-tab",
+      )?.to,
+    ).toBe("/settings/mggm");
     expect(settingsNavGroups(false)[0]?.paths.slice(0, 2)).toEqual([
       "/settings/general",
       "/settings/mggm",

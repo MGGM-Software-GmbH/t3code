@@ -170,6 +170,20 @@ describe("restoring V2 settings", () => {
     await screen.getByRole("button", { name: "Reset MGGM thread layout to default" }).click();
     expect(state.update).toHaveBeenLastCalledWith({ mggmThreadSidebarEnabled: true });
   });
+  it("toggles opening FogBugz cases in the native tab and restores its disabled default", async () => {
+    setup();
+    await using screen = await render(<MggmSettingsPanel />);
+    const toggle = screen.getByRole("switch", { name: "Open FogBugz case in native tab" });
+    await expect.element(toggle).not.toBeChecked();
+    await toggle.click();
+    expect(state.update).toHaveBeenLastCalledWith({ mggmFogBugzFallInNativemTabOeffnen: true });
+
+    state.settings = { ...DEFAULT_UNIFIED_SETTINGS, mggmFogBugzFallInNativemTabOeffnen: true };
+    await screen.rerender(<MggmSettingsPanel />);
+    await expect.element(toggle).toBeChecked();
+    await screen.getByRole("button", { name: "Reset to default" }).click();
+    expect(state.update).toHaveBeenLastCalledWith({ mggmFogBugzFallInNativemTabOeffnen: false });
+  });
   it("can restore the global FogBugz shortcut as the only changed setting", async () => {
     setup();
     state.settings = { ...DEFAULT_UNIFIED_SETTINGS, mggmFogBugzFalllistenSymbolAnzeigen: true };
@@ -199,6 +213,7 @@ describe("restoring V2 settings", () => {
   });
 
   it.each([
+    ["mggmFogBugzFallInNativemTabOeffnen", "Open FogBugz case in native tab"],
     ["mggmCodexAutoRedeemExpiringResets", "Redeem expiring banked resets"],
     ["pdSecretsBrowserSignInEnabled", "Allow browser sign-in via pd-secrets"],
     ["mggmCodexAutoRedeemAtWeeklyLimit", "Auto-redeem banked reset at 0% weekly limit"],

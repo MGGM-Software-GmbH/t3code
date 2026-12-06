@@ -13787,5 +13787,7 @@
   "1a48101741798624": "Notifier d’autres utilisateurs",
   "afc1a6aa42bf557f": "Filtrer les utilisateurs…",
   "a6c81af3bf95781e": "Filtrer les utilisateurs à notifier",
-  "d72746b534f6d571": "Aucun utilisateur correspondant"
+  "d72746b534f6d571": "Aucun utilisateur correspondant",
+  "fa86bd8e798faf86": "Ouvrir le cas FogBugz dans l'onglet natif",
+  "7153cb9ae0d3248b": "Ouvre le cas FogBugz lié depuis le panneau du fil dans l'onglet natif au lieu du navigateur."
 }

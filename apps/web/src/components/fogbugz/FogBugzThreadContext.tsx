@@ -20,6 +20,7 @@ import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "../chat/threadDetailsPanelStyles";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useFogBugzCasePreview } from "./useFogBugzCasePreview";
 import { useRightPanelStore } from "../../rightPanelStore";
 
@@ -210,6 +211,9 @@ export function FogBugzThreadContext({
   );
   const startXt = useAtomCommand(fogbugzEnvironment.startXtTimer, { reportFailure: false });
   const canStartXt = useAtomValue(fogbugzEnvironment.startXtTimer.permissionAtom(environmentId));
+  const openCaseInNativeTab = useClientSettings(
+    (settings) => settings.mggmFogBugzFallInNativemTabOeffnen,
+  );
   const caseGitAvailable = status.data?.connection?.capabilities?.caseGit !== false;
   const showCaseGit = caseGitAvailable && linked.data?.caseGitEnabled === true;
   const [caseId, setCaseId] = useState("");
@@ -219,6 +223,7 @@ export function FogBugzThreadContext({
   const [error, setError] = useState<string | null>(null);
   const preparedCase = useRef<number | null>(null);
   const connection = status.data?.connection;
+  const canOpenNativeCase = Boolean(connection?.authenticated);
   const xtStart = linked.data?.xtStart;
   const showXtStart = Boolean(linked.data && connection?.authenticated && xtStart?.show);
   const xtStartDisabled =
@@ -256,6 +261,21 @@ export function FogBugzThreadContext({
   }
   async function openCase() {
     if (!linked.data) return;
+    if (openCaseInNativeTab) {
+      if (!connection?.authenticated) return;
+      const panels = useRightPanelStore.getState();
+      panels.openIssue(threadRef, {
+        projectId: "",
+        tracker: "fogbugz",
+        host: `fogbugz:${connection.baseUrl}`,
+        scope: "fogbugz",
+        key: String(linked.data.caseId),
+        url: linked.data.url,
+      });
+      panels.setThreadPanelOpen(threadRef, "popover", false);
+      setError(null);
+      return;
+    }
     const result = await openPreview(threadRef, linked.data.url);
     if (result._tag === "Failure") {
       const description = formatEnvironmentQueryError(result.cause);
@@ -327,7 +347,10 @@ export function FogBugzThreadContext({
           {linked.data.aufwand ? (
             <ThreadDetailsFogBugzEffortBars aufwand={linked.data.aufwand} />
           ) : null}
-          <ThreadDetailsControl disabled={!browserPermission} onClick={() => void openCase()}>
+          <ThreadDetailsControl
+            disabled={openCaseInNativeTab ? !canOpenNativeCase : !browserPermission}
+            onClick={() => void openCase()}
+          >
             <ExternalLinkIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
             <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
               <T>Open FogBugz case</T>

@@ -24,6 +24,7 @@ export function MggmSettingsPanel() {
   const browserSignInHelpId = useId();
   const searchableSetting = useSearchableSetting();
   const falllistenSymbol = searchableSetting("mggm-fogbugz-global-case-list");
+  const nativerFallTab = searchableSetting("mggm-fogbugz-open-case-native-tab");
   const { target, connectedEnvironments } = useSettingsScope();
   const svnAvailable =
     connectedEnvironments.length > 0 &&
@@ -182,6 +183,29 @@ export function MggmSettingsPanel() {
               checked={settings.mggmFogBugzFalllistenSymbolAnzeigen}
               onCheckedChange={(checked) =>
                 updateSettings({ mggmFogBugzFalllistenSymbolAnzeigen: checked })
+              }
+            />
+          }
+        />
+        <SettingsRow
+          {...nativerFallTab}
+          description={uebersetzen(
+            "Open the linked FogBugz case from the thread panel in the native case tab instead of the browser.",
+          )}
+          resetAction={
+            settings.mggmFogBugzFallInNativemTabOeffnen ? (
+              <SettingResetButton
+                ariaLabel={uebersetzen("Reset to default")}
+                onClick={() => updateSettings({ mggmFogBugzFallInNativemTabOeffnen: false })}
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              aria-label={nativerFallTab.title}
+              checked={settings.mggmFogBugzFallInNativemTabOeffnen}
+              onCheckedChange={(checked) =>
+                updateSettings({ mggmFogBugzFallInNativemTabOeffnen: checked })
               }
             />
           }

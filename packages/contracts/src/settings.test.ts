@@ -48,6 +48,23 @@ describe("MGGM thread sidebar settings", () => {
     ).toBe(true);
   });
 
+  it("defaults opening linked FogBugz cases in a native tab to off and persists explicit opt-in", () => {
+    expect(decodeClientSettings({}).mggmFogBugzFallInNativemTabOeffnen).toBe(false);
+    expect(
+      decodeStoredClientSettings({ mggmThreadSidebarEnabled: true })
+        .mggmFogBugzFallInNativemTabOeffnen,
+    ).toBe(false);
+    const enabled = decodeClientSettings(
+      decodeClientSettingsPatch({ mggmFogBugzFallInNativemTabOeffnen: true }),
+    );
+    expect(
+      decodeStoredClientSettings(encodeClientSettings(enabled)).mggmFogBugzFallInNativemTabOeffnen,
+    ).toBe(true);
+    expect(() =>
+      decodeClientSettingsPatch({ mggmFogBugzFallInNativemTabOeffnen: "true" }),
+    ).toThrow();
+  });
+
   it("enables the layout for new and stored settings and preserves an explicit opt-out", () => {
     expect(decodeClientSettings({}).mggmThreadSidebarEnabled).toBe(true);
     expect(decodeStoredClientSettings({}).mggmThreadSidebarEnabled).toBe(true);

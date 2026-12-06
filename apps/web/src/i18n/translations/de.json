@@ -13786,5 +13786,7 @@
   "1a48101741798624": "Weitere Benutzer benachrichtigen",
   "afc1a6aa42bf557f": "Benutzer filtern…",
   "a6c81af3bf95781e": "Benutzer zum Benachrichtigen filtern",
-  "d72746b534f6d571": "Keine passenden Benutzer"
+  "d72746b534f6d571": "Keine passenden Benutzer",
+  "fa86bd8e798faf86": "FogBugz-Fall im nativen Tab öffnen",
+  "7153cb9ae0d3248b": "Öffnet den verknüpften FogBugz-Fall aus dem Thread-Panel im nativen Falltab statt im Browser."
 }

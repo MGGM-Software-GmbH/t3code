@@ -2,12 +2,14 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
   FogBugzError,
+  PreviewTabId,
   ProjectId,
   WS_METHODS,
   type FogBugzActiveXtTimer,
   type FogBugzStartXtTimerInput,
   type FogBugzStopXtTimerInput,
   type FogBugzThreadLink,
+  type PreviewOpenInput,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -19,9 +21,9 @@ import { AppRoot } from "~/AppRoot";
 // Compile the lazy chat view before the integrated journeys enter their test timeout.
 import "~/components/ChatView";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { selectThreadPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 import { fogbugzEnvironment } from "~/state/fogbugz";
 import { FogBugzThreadContext } from "./FogBugzThreadContext";
 import {
@@ -413,4 +415,141 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
   await expect.element(hiddenScreen.getByTestId("thread-details-fogbugz-effort")).toBeVisible();
   expect(hiddenScreen.getByRole("button", { name: "XT-Start" }).elements()).toHaveLength(0);
   expect(hiddenScreen.getByRole("button", { name: "FogBugz-Case-Git" }).elements()).toHaveLength(0);
+});
+
+it("opens linked FogBugz cases in the browser by default and in a native right-panel tab when enabled", async () => {
+  using _settings = withClientSettingsScope();
+  const baseUrl = "https://fogbugz.example/FogBugz/";
+  const caseUrl = `${baseUrl}default.asp?54795`;
+  const thread = threadWithHistory("thread-open-case-mode", 1);
+  const threadRef = { environmentId: ENVIRONMENT_ID, threadId: thread.id };
+  const threadKey = scopedThreadKey(threadRef);
+  let authenticated = true;
+  const openedBrowserUrls: Array<string> = [];
+  const environment = installFakeEnvironment([thread], {
+    [WS_METHODS.fogbugzStatus]: () =>
+      Effect.succeed({
+        connection: {
+          id: "thread-open-case-conn",
+          baseUrl,
+          personId: 7,
+          personName: "Manuel Stolte",
+          authenticated,
+          capabilities: { caseGit: false },
+        },
+        projects: [],
+        threads: [],
+      }),
+    [WS_METHODS.fogbugzThread]: () =>
+      Effect.succeed({
+        threadId: thread.id,
+        projectId: ProjectId.make("project-unlinked"),
+        caseId: 54795,
+        title: "Demo-Fall Open Mode",
+        url: caseUrl,
+      } satisfies typeof FogBugzThreadLink.Type),
+    [WS_METHODS.fogbugzOpenCase]: (input: PreviewOpenInput) => {
+      if (input.url !== undefined) openedBrowserUrls.push(input.url);
+      return Effect.succeed({
+        threadId: thread.id,
+        tabId: PreviewTabId.make("fogbugz-browser-default"),
+        navStatus: { _tag: "Success", url: input.url ?? caseUrl, title: "FogBugz #54795" },
+        canGoBack: false,
+        canGoForward: false,
+        updatedAt: "2026-12-06T01:00:00.000Z",
+      });
+    },
+  });
+  using _env = environment;
+  appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId: ENVIRONMENT_ID, input: {} }));
+  useRightPanelStore.getState().closeAllSurfaces(threadRef);
+
+  {
+    await using defaultScreen = await render(
+      <AppAtomRegistryProvider>
+        <FogBugzThreadContext threadRef={threadRef} display="details" />
+      </AppAtomRegistryProvider>,
+    );
+    const defaultOpenButton = defaultScreen.getByRole("button", {
+      name: "Open FogBugz case",
+      exact: true,
+    });
+    await expect.element(defaultOpenButton).toBeEnabled();
+    await userEvent.click(defaultOpenButton);
+    await vi.waitFor(() => expect(openedBrowserUrls).toEqual([caseUrl]));
+    expect(
+      (useRightPanelStore.getState().byThreadKey[threadKey]?.surfaces ?? []).some(
+        (surface) => surface.kind === "issue",
+      ),
+    ).toBe(false);
+  }
+
+  __setClientSettingsForTests({
+    ...getClientSettings(),
+    mggmFogBugzFallInNativemTabOeffnen: true,
+  });
+  useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", true);
+  expect(
+    selectThreadPanelOpen(
+      useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+      threadRef,
+      "popover",
+    ),
+  ).toBe(true);
+  {
+    await using nativeScreen = await render(
+      <AppAtomRegistryProvider>
+        <FogBugzThreadContext threadRef={threadRef} display="details" />
+      </AppAtomRegistryProvider>,
+    );
+    const nativeOpenButton = nativeScreen.getByRole("button", {
+      name: "Open FogBugz case",
+      exact: true,
+    });
+    await expect.element(nativeOpenButton).toBeEnabled();
+    await userEvent.click(nativeOpenButton);
+    await vi.waitFor(() => {
+      const panel = useRightPanelStore.getState().byThreadKey[threadKey];
+      const nativeCase = panel?.surfaces.find(
+        (surface) =>
+          surface.kind === "issue" && surface.tracker === "fogbugz" && surface.key === "54795",
+      );
+      expect(nativeCase).toMatchObject({
+        kind: "issue",
+        tracker: "fogbugz",
+        projectId: "",
+        host: `fogbugz:${baseUrl}`,
+        scope: "fogbugz",
+        key: "54795",
+        url: caseUrl,
+      });
+      expect(panel?.isOpen).toBe(true);
+      expect(panel?.activeSurfaceId).toBe(nativeCase?.id);
+    });
+    expect(
+      selectThreadPanelOpen(
+        useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+        threadRef,
+        "popover",
+      ),
+    ).toBe(false);
+    expect(openedBrowserUrls).toEqual([caseUrl]);
+  }
+
+  authenticated = false;
+  appAtomRegistry.refresh(fogbugzEnvironment.status({ environmentId: ENVIRONMENT_ID, input: {} }));
+  await using unauthenticatedScreen = await render(
+    <AppAtomRegistryProvider>
+      <FogBugzThreadContext
+        threadRef={{
+          environmentId: ENVIRONMENT_ID,
+          threadId: threadWithHistory("thread-open-case-unauth", 1).id,
+        }}
+        display="details"
+      />
+    </AppAtomRegistryProvider>,
+  );
+  await expect
+    .element(unauthenticatedScreen.getByRole("button", { name: "Open FogBugz case", exact: true }))
+    .toBeDisabled();
 });

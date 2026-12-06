@@ -13796,5 +13796,7 @@
   "1a48101741798624": "Notify additional users",
   "afc1a6aa42bf557f": "Filter users…",
   "a6c81af3bf95781e": "Filter users to notify",
-  "d72746b534f6d571": "No matching users"
+  "d72746b534f6d571": "No matching users",
+  "fa86bd8e798faf86": "Open FogBugz case in native tab",
+  "7153cb9ae0d3248b": "Open the linked FogBugz case from the thread panel in the native case tab instead of the browser."
 }

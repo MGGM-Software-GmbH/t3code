@@ -13782,5 +13782,7 @@
   "1a48101741798624": "Notificar a usuarios adicionales",
   "afc1a6aa42bf557f": "Filtrar usuarios…",
   "a6c81af3bf95781e": "Filtrar usuarios a notificar",
-  "d72746b534f6d571": "No hay usuarios coincidentes"
+  "d72746b534f6d571": "No hay usuarios coincidentes",
+  "fa86bd8e798faf86": "Abrir caso de FogBugz en pestaña nativa",
+  "7153cb9ae0d3248b": "Abre el caso de FogBugz vinculado desde el panel del hilo en la pestaña nativa de casos en lugar del navegador."
 }
