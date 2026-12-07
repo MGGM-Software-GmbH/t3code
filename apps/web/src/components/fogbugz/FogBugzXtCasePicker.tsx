@@ -66,7 +66,10 @@ export function FogBugzXtCasePicker({
         if (!nextOpen) setQuery("");
       }}
     >
-      <PopoverTrigger disabled={disabled} render={<Button size="sm" variant="outline" />}>
+      <PopoverTrigger
+        disabled={disabled}
+        render={<Button size="xs" variant="outline" className="max-w-full shrink-0" />}
+      >
         {staged && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-fogbugz-link" />}
         <span className="max-w-44 truncate">{triggerLabel}</span>
         <ChevronDownIcon aria-hidden className="size-3 shrink-0" />

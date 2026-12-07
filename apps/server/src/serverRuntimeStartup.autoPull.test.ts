@@ -18,6 +18,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as Keybindings from "./keybindings.ts";
+import { FogBugzService } from "./fogbugz/FogBugzService.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -105,6 +106,7 @@ it.effect("parks automatic pull until activation without delaying command readin
         autoBootstrapProjectFromCwd: false,
       }),
       Layer.mock(Keybindings.Keybindings)({ start: Effect.void }),
+      Layer.mock(FogBugzService)({ ensureExistingMcpServer: () => Effect.succeed(false) }),
       Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({
         pendingThreadCount: Effect.succeed(0),
         reconcileShells: Effect.succeed(importSummary),

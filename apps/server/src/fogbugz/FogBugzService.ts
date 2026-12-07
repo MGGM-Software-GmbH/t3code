@@ -65,6 +65,9 @@ export class FogBugzService extends Context.Service<
       input: typeof FogBugzConnectInput.Type,
       registerMcp?: ServerSettingsService["Service"]["ensureHttpMcpServer"],
     ) => Effect.Effect<FogBugzConnection, FogBugzError>;
+    ensureExistingMcpServer: (
+      registerMcp: ServerSettingsService["Service"]["ensureHttpMcpServer"],
+    ) => Effect.Effect<boolean, FogBugzError>;
     disconnect: () => Effect.Effect<void, FogBugzError>;
     test: () => Effect.Effect<FogBugzConnection, FogBugzError>;
     browserSession: (
@@ -165,6 +168,20 @@ function projectScope(links: ReadonlyArray<ResolvedProjectLink>) {
   ].join(" OR ");
 }
 
+function fogbugzMcpServerEndpoint(baseUrl: string): {
+  readonly name: string;
+  readonly url: string;
+} {
+  const endpoint = new URL("mcp", baseUrl);
+  const name =
+    endpoint.hostname === "fogbugz.mggm-software.de"
+      ? "fogbugz-live"
+      : endpoint.hostname.split(".")[0] === "fogbugz-test"
+        ? "fogbugz-test"
+        : "fogbugz";
+  return { name, url: endpoint.href };
+}
+
 export const layer = Layer.effect(
   FogBugzService,
   Effect.gen(function* () {
@@ -180,8 +197,8 @@ export const layer = Layer.effect(
       }>`SELECT payload FROM fogbugz_connection WHERE id = 1`;
       return rows[0] ? yield* decodeConnection(rows[0].payload) : null;
     }, Effect.mapError(storageError));
-    const saveConnection = (value: FogBugzConnection) =>
-      sql`INSERT INTO fogbugz_connection (id, payload) VALUES (1, ${JSON.stringify(value)}) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload`.pipe(
+    const saveConnection = (value: FogBugzConnection, mcpRegistration: string) =>
+      sql`INSERT INTO fogbugz_connection (id, payload) VALUES (1, ${JSON.stringify({ ...value, mcpRegistration })}) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload`.pipe(
         Effect.asVoid,
         Effect.mapError(storageError),
       );
@@ -208,7 +225,7 @@ export const layer = Layer.effect(
       }).pipe(
         Effect.tapError((error) =>
           error.code === "authentication"
-            ? sql`UPDATE fogbugz_connection SET payload = ${JSON.stringify({ ...current, authenticated: false })} WHERE id = 1 AND payload = ${JSON.stringify(current)}`.pipe(
+            ? sql`UPDATE fogbugz_connection SET payload = json_set(payload, '$.authenticated', json('false')) WHERE id = 1 AND json_extract(payload, '$.id') = ${current.id} AND json_extract(payload, '$.baseUrl') = ${current.baseUrl} AND json_extract(payload, '$.authenticated') = 1`.pipe(
                 Effect.asVoid,
                 Effect.mapError(storageError),
               )
@@ -228,8 +245,8 @@ export const layer = Layer.effect(
       const capabilities = yield* call((api, token) => api.capabilities(token));
       const checked = { ...current, capabilities };
       const checkedPayload = yield* encodeConnection(checked).pipe(Effect.mapError(storageError));
-      // Do not overwrite a connection replaced while its remote probe was in flight.
-      yield* sql`UPDATE fogbugz_connection SET payload = ${checkedPayload} WHERE id = 1 AND json_extract(payload, '$.id') = ${current.id} AND json_extract(payload, '$.baseUrl') = ${current.baseUrl} AND json_extract(payload, '$.authenticated') = 1`.pipe(
+      // Preserve internal mcpRegistration metadata and avoid overwriting a replaced connection.
+      yield* sql`UPDATE fogbugz_connection SET payload = json_set(payload, '$.capabilities', json(json_extract(${checkedPayload}, '$.capabilities'))) WHERE id = 1 AND json_extract(payload, '$.id') = ${current.id} AND json_extract(payload, '$.baseUrl') = ${current.baseUrl} AND json_extract(payload, '$.authenticated') = 1`.pipe(
         Effect.mapError(storageError),
       );
       return checked;
@@ -563,17 +580,13 @@ export const layer = Layer.effect(
               catch: apiError,
             });
             const api = new FogBugzApi(baseUrl);
+            const mcpEndpoint = fogbugzMcpServerEndpoint(baseUrl);
+            // Record explicit skip when a settings:write-only session connects so startup backfill never elevates privileges.
+            const mcpRegistration = registerMcp ? mcpEndpoint.url : "skipped";
             // Only a provider manager can supply the environment's registration capability.
             const registerVerifiedEndpoint = Effect.gen(function* () {
               if (!registerMcp) return;
-              const endpoint = new URL("mcp", baseUrl);
-              const name =
-                endpoint.hostname === "fogbugz.mggm-software.de"
-                  ? "fogbugz-live"
-                  : endpoint.hostname.split(".")[0] === "fogbugz-test"
-                    ? "fogbugz-test"
-                    : "fogbugz";
-              yield* registerMcp(name, endpoint.href).pipe(
+              yield* registerMcp(mcpEndpoint.name, mcpEndpoint.url).pipe(
                 Effect.mapError(() => new FogBugzError({ code: "mcp_registration" })),
               );
             });
@@ -605,7 +618,7 @@ export const layer = Layer.effect(
                   authenticated: true,
                 };
                 yield* registerVerifiedEndpoint;
-                yield* saveConnection(next);
+                yield* saveConnection(next, mcpRegistration);
                 return next;
               }
             }
@@ -647,7 +660,7 @@ export const layer = Layer.effect(
                         yield* sql`DELETE FROM fogbugz_projects`;
                         yield* sql`DELETE FROM fogbugz_project_groups`;
                       }
-                      yield* saveConnection(next);
+                      yield* saveConnection(next, mcpRegistration);
                     }),
                   )
                   .pipe(Effect.mapError(storageError)),
@@ -671,6 +684,43 @@ export const layer = Layer.effect(
           }),
         );
       }),
+      // One-time upgrade backfill for pre-existing authenticated connections created before auto-registration.
+      ensureExistingMcpServer: Effect.fn("FogBugz.ensureExistingMcpServer")(
+        function* (registerMcp) {
+          return yield* lock.withPermit(
+            Effect.gen(function* () {
+              const rows = yield* sql<{
+                payload: string;
+                mcpRegistration: string | null;
+              }>`SELECT payload, json_extract(payload, '$.mcpRegistration') AS "mcpRegistration" FROM fogbugz_connection WHERE id = 1`.pipe(
+                Effect.mapError(storageError),
+              );
+              const row = rows[0];
+              if (!row || row.mcpRegistration !== null) return false;
+              const current = yield* decodeConnection(row.payload).pipe(
+                Effect.mapError(storageError),
+              );
+              if (!current.authenticated) return false;
+              const token = yield* secrets
+                .get(`fogbugz-${current.id}`)
+                .pipe(Effect.mapError(storageError));
+              if (Option.isNone(token)) return false;
+              const baseUrl = yield* Effect.try({
+                try: () => normalizeFogBugzUrl(current.baseUrl),
+                catch: apiError,
+              });
+              const endpoint = fogbugzMcpServerEndpoint(baseUrl);
+              yield* registerMcp(endpoint.name, endpoint.url).pipe(
+                Effect.mapError(() => new FogBugzError({ code: "mcp_registration" })),
+              );
+              yield* sql`UPDATE fogbugz_connection SET payload = json_set(payload, '$.mcpRegistration', ${endpoint.url}) WHERE id = 1 AND json_extract(payload, '$.id') = ${current.id} AND json_extract(payload, '$.baseUrl') = ${current.baseUrl}`.pipe(
+                Effect.mapError(storageError),
+              );
+              return true;
+            }),
+          );
+        },
+      ),
       disconnect: Effect.fn("FogBugz.disconnect")(function* () {
         return yield* lock.withPermit(
           Effect.gen(function* () {

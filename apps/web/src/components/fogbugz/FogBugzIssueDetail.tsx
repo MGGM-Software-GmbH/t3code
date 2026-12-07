@@ -26,18 +26,12 @@ import type {
   FogBugzThreadTarget,
   FogBugzUpdateInput,
 } from "@t3tools/contracts";
-import { T, Var, useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { WorkspaceFileDropOverlay } from "../chat/TimelineOverlays";
+import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPopup,
-  DialogTitle,
-} from "../ui/dialog";
 import { Input } from "../ui/input";
 import { useEnvironmentQuery, formatEnvironmentQueryError } from "~/state/query";
 import { fogbugzEnvironment } from "~/state/fogbugz";
@@ -50,7 +44,11 @@ import { FogBugzCaseHierarchy } from "./FogBugzCaseHierarchy";
 import { FogBugzXtTimerButton, isXtTimerRunningForCase } from "./FogBugzXtTimerButton";
 import { FogBugzCaseAlerts } from "./FogBugzCaseAlerts";
 import { FogBugzCaseEventCard } from "./FogBugzCaseEventCard";
-import { FogBugzCommentComposer, type StagedCaseChangeChip } from "./FogBugzCommentComposer";
+import {
+  FogBugzCommentComposer,
+  type FogBugzCommentComposerHandle,
+  type StagedCaseChangeChip,
+} from "./FogBugzCommentComposer";
 import type { SelectedNotifyPerson } from "./FogBugzNotifyPicker";
 import { FogBugzXtCasePicker, type SelectedXtCaseOption } from "./FogBugzXtCasePicker";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
@@ -218,6 +216,8 @@ function CaseField({
   categoryId,
   refreshCase,
   label,
+  ariaLabel,
+  triggerLayout = "full",
   current,
   currentValue,
   staged = false,
@@ -231,6 +231,8 @@ function CaseField({
   target: typeof FogBugzEditTarget.Type;
   field: typeof FogBugzOptionsInput.Type.field;
   label: string;
+  ariaLabel?: string | undefined;
+  triggerLayout?: "full" | "status" | "xt" | undefined;
   latestEventId: number;
   categoryId?: number | undefined;
   refreshCase: () => void;
@@ -264,10 +266,27 @@ function CaseField({
     <Menu open={open} onOpenChange={setOpen}>
       <MenuTrigger
         disabled={disabled}
-        render={<Button size="sm" variant="outline" className="max-w-full" />}
+        render={
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label={ariaLabel}
+            className={
+              triggerLayout === "status"
+                ? "min-w-24 flex-1 justify-between"
+                : triggerLayout === "xt"
+                  ? "min-w-36 flex-1 justify-between"
+                  : "w-full max-w-full justify-between"
+            }
+          />
+        }
       >
-        {staged && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-fogbugz-link" />}
-        <span className="truncate">{label}</span>
+        <span className="flex min-w-0 items-center gap-1">
+          {staged && (
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-fogbugz-link" />
+          )}
+          <span className="truncate">{label}</span>
+        </span>
         <ChevronDownIcon aria-hidden className="size-3 shrink-0" />
       </MenuTrigger>
       <MenuPopup align="start">
@@ -429,11 +448,12 @@ function ConnectedCase({
   const [staged, setStaged] = useState<StagedCaseChanges>({});
   const [commentInternal, setCommentInternal] = useState(false);
   const [commentNoEmail, setCommentNoEmail] = useState(false);
-  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [isFileDragActive, setIsFileDragActive] = useState(false);
   const [highlightedEventId, setHighlightedEventId] = useState<number | null>(
     initialEventId ?? null,
   );
   const sectionRef = useRef<HTMLElement>(null);
+  const composerRef = useRef<FogBugzCommentComposerHandle>(null);
   const scrollAnchorRef = useRef<{
     readonly eventId: number | null;
     readonly pinned: boolean;
@@ -1090,8 +1110,89 @@ function ConnectedCase({
     });
   }
 
+  const canCommentComposer = operations.includes("edit") || activeStaged.operation !== undefined;
+  const canDropFiles = Boolean(canSubmitComposer && canCommentComposer && !locked);
+  const showFileDropOverlay = canDropFiles && isFileDragActive;
+  const getFileDropHandlers = () =>
+    makeWorkspaceFileDropHandlers({
+      setDragActive: (active) => setIsFileDragActive(active && canDropFiles),
+      addFiles: (files) => {
+        if (!canDropFiles) return;
+        composerRef.current?.addFiles(files);
+      },
+      addFolders: (folders) => {
+        if (!canDropFiles || folders.length === 0) return;
+        toastManager.add({
+          type: "error",
+          title: gt`Folders cannot be attached`,
+          description: gt`Select or drop individual files instead.`,
+        });
+      },
+    });
+  const canEditXtProject = canEdit || (editing !== undefined && operations.includes("edit"));
+  const canEditAssignee = Boolean(context?.case.open && editing && operations.includes("assign"));
+  const cellSpacingClass = showHeaderControls
+    ? "flex min-w-0 flex-col gap-1 px-2.5 py-1.5"
+    : META_CELL_CLASS;
+  const cellValueClass = showHeaderControls ? `${META_VALUE_CLASS} min-h-6` : META_VALUE_CLASS;
+  const xtCaseLink =
+    effectiveXtFallId !== null ? (
+      onOpenCase ? (
+        <SharedTooltipTrigger
+          label={
+            effectiveXtFallTitle
+              ? gt`Open XT case #${{ id: effectiveXtFallId }}: ${{ title: effectiveXtFallTitle }}`
+              : gt`Open XT case #${{ id: effectiveXtFallId }}`
+          }
+          render={
+            <button
+              type="button"
+              onClick={() => openLinkedCase(effectiveXtFallId)}
+              className="shrink-0 cursor-pointer font-mono text-fogbugz-link hover:underline"
+            />
+          }
+        >
+          #{effectiveXtFallId}
+        </SharedTooltipTrigger>
+      ) : (
+        <span className="shrink-0 font-mono">#{effectiveXtFallId}</span>
+      )
+    ) : null;
+
   return (
-    <>
+    <div
+      data-fogbugz-case-drop-target="true"
+      className="relative flex h-full min-h-0 flex-1 flex-col"
+      onDragEnter={
+        canDropFiles
+          ? (event) => {
+              getFileDropHandlers().onDragEnter(event);
+            }
+          : undefined
+      }
+      onDragOver={
+        canDropFiles
+          ? (event) => {
+              getFileDropHandlers().onDragOver(event);
+            }
+          : undefined
+      }
+      onDragLeave={
+        canDropFiles
+          ? (event) => {
+              getFileDropHandlers().onDragLeave(event);
+            }
+          : undefined
+      }
+      onDrop={
+        canDropFiles
+          ? (event) => {
+              getFileDropHandlers().onDrop(event);
+            }
+          : undefined
+      }
+    >
+      {showFileDropOverlay && <WorkspaceFileDropOverlay />}
       <section
         ref={sectionRef}
         tabIndex={-1}
@@ -1282,406 +1383,205 @@ function ConnectedCase({
               onRemoveLabel={(labelId) => void runDirectAction({ kind: "removeLabel", labelId })}
             />
 
-            {showHeaderControls ? (
-              <div
-                data-slot="fogbugz-header-metadata"
-                data-mode="edit"
-                className={`mt-2 flex flex-wrap items-center gap-1.5 p-2.5 text-xs text-muted-foreground ${HEADER_SURFACE_CLASS}`}
-              >
-                {canEdit ? (
-                  <CaseField
-                    environmentId={environmentId}
-                    target={target}
-                    field="category"
-                    latestEventId={editing.latestEventId}
-                    refreshCase={refreshCase}
-                    label={effectiveCategoryName}
-                    current={effectiveCategoryId}
-                    staged={activeStaged.category !== undefined}
-                    disabled={locked}
-                    select={stageCategory}
-                  />
-                ) : (
-                  <span>{context.case.categoryName}</span>
-                )}
+            <div
+              data-slot="fogbugz-header-metadata"
+              data-mode={showHeaderControls ? "edit" : "readonly"}
+              className={`mt-2 overflow-hidden text-xs ${HEADER_SURFACE_CLASS}`}
+            >
+              <dl className="grid grid-cols-2 leading-4 @md:grid-cols-3">
+                <div
+                  data-field="project"
+                  className={`${cellSpacingClass} border-r ${META_HAIRLINE_CLASS} @md:bg-foreground/[0.025]`}
+                >
+                  <dt className={META_LABEL_CLASS}>
+                    <T>Project</T>
+                  </dt>
+                  <dd className={cellValueClass}>
+                    <span className="truncate">{context.case.projectName}</span>
+                  </dd>
+                </div>
 
-                {context.case.priorityId !== undefined &&
-                  (canEdit ? (
-                    <CaseField
-                      environmentId={environmentId}
-                      target={target}
-                      field="priority"
-                      latestEventId={editing.latestEventId}
-                      refreshCase={refreshCase}
-                      label={effectivePriorityLabel}
-                      current={effectivePriorityId}
-                      staged={activeStaged.priority !== undefined}
-                      disabled={locked}
-                      select={stagePriority}
-                    />
-                  ) : (
-                    <span>
-                      <T>
-                        Prio <Var>{context.case.priorityId}</Var>
-                      </T>
-                      {context.case.priority && <> · {context.case.priority}</>}
-                    </span>
-                  ))}
-
-                {canEdit ? (
-                  <CaseField
-                    environmentId={environmentId}
-                    target={target}
-                    field="status"
-                    latestEventId={editing.latestEventId}
-                    categoryId={activeStaged.category?.id}
-                    refreshCase={refreshCase}
-                    label={effectiveStatusName}
-                    current={
-                      activeStaged.category !== undefined
-                        ? activeStaged.status?.id
-                        : effectiveStatusId
-                    }
-                    staged={activeStaged.status !== undefined}
-                    disabled={locked}
-                    select={stageStatus}
-                  />
-                ) : (
-                  <span className="text-foreground/85">{context.case.status}</span>
-                )}
-
-                {!context.case.open && (
-                  <span className="font-medium text-foreground/85">
-                    <T>Closed</T>
-                  </span>
-                )}
-
-                {context.case.open && editing && operations.includes("assign") ? (
-                  <CaseField
-                    environmentId={environmentId}
-                    target={target}
-                    field="assignee"
-                    latestEventId={editing.latestEventId}
-                    refreshCase={refreshCase}
-                    label={gt`Assigned to ${{ name: effectiveAssigneeName }}`}
-                    current={effectiveAssigneeId}
-                    staged={activeStaged.assignee !== undefined}
-                    disabled={locked}
-                    select={stageAssignee}
-                  />
-                ) : (
-                  <span>
-                    <T>Assigned to</T> · {context.case.assignedToName}
-                  </span>
-                )}
-
-                {context.bereich &&
-                  (canEdit ? (
-                    <CaseField
-                      environmentId={environmentId}
-                      target={target}
-                      field="area"
-                      latestEventId={editing.latestEventId}
-                      refreshCase={refreshCase}
-                      label={gt`Area: ${{ area: effectiveAreaName }}`}
-                      current={effectiveAreaId}
-                      staged={activeStaged.area !== undefined}
-                      disabled={locked}
-                      select={stageArea}
-                    />
-                  ) : (
-                    <span>{gt`Area: ${{ area: context.bereich }}`}</span>
-                  ))}
-
-                {(context.teilprojekt || canEdit) &&
-                  (canEdit ? (
-                    <CaseField
-                      environmentId={environmentId}
-                      target={target}
-                      field="milestone"
-                      latestEventId={editing.latestEventId}
-                      refreshCase={refreshCase}
-                      label={gt`Milestone: ${{ milestone: effectiveMilestoneName }}`}
-                      current={effectiveMilestoneId}
-                      staged={activeStaged.milestone !== undefined}
-                      disabled={locked}
-                      select={stageMilestone}
-                    />
-                  ) : context.teilprojekt ? (
-                    <span>{gt`Milestone: ${{ milestone: context.teilprojekt }}`}</span>
-                  ) : null)}
-
-                {mggmView &&
-                  (canEdit || (editing !== undefined && operations.includes("edit")) ? (
-                    effectiveXtFallId !== null ? (
-                      <SharedTooltipTrigger
-                        label={gt`Controlled by linked XT case #${{ id: effectiveXtFallId }}`}
-                        render={<span className="inline-flex max-w-full" tabIndex={0} />}
-                      >
-                        <Button size="sm" variant="outline" disabled className="max-w-full">
-                          <span className="truncate">
-                            {gt`XT: ${{ project: effectiveXtProjectDisplayName }}`}
-                          </span>
-                        </Button>
-                      </SharedTooltipTrigger>
-                    ) : (
+                <div
+                  data-field="area"
+                  className={`${cellSpacingClass} ${META_HAIRLINE_CLASS} @md:border-r @md:bg-foreground/[0.025]`}
+                >
+                  <dt className={META_LABEL_CLASS}>
+                    <T>Area</T>
+                  </dt>
+                  <dd className={cellValueClass}>
+                    {showHeaderControls && canEdit ? (
                       <CaseField
                         environmentId={environmentId}
                         target={target}
-                        field="xtProject"
-                        latestEventId={editing!.latestEventId}
+                        field="area"
+                        latestEventId={editing.latestEventId}
                         refreshCase={refreshCase}
-                        label={gt`XT: ${{ project: effectiveXtProjectDisplayName }}`}
-                        currentValue={effectiveXtProjectId}
-                        staged={activeStaged.xtProject !== undefined}
-                        allowClear
-                        clearLabel={gt`Remove XT project`}
+                        label={areaIsUnset ? gt`None` : effectiveAreaName}
+                        ariaLabel={gt`Area: ${{ area: areaIsUnset ? gt`None` : effectiveAreaName }}`}
+                        current={effectiveAreaId}
+                        staged={activeStaged.area !== undefined}
                         disabled={locked}
-                        selectValue={stageXtProject}
+                        select={stageArea}
                       />
-                    )
-                  ) : readOnlyXtProjectName ? (
-                    <span>{gt`XT: ${{ project: readOnlyXtProjectName }}`}</span>
-                  ) : null)}
+                    ) : (
+                      <>
+                        {activeStaged.area !== undefined && (
+                          <span
+                            aria-hidden
+                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                          />
+                        )}
+                        <span
+                          className={areaIsUnset ? "truncate text-muted-foreground" : "truncate"}
+                        >
+                          {areaIsUnset ? gt`None` : effectiveAreaName}
+                        </span>
+                      </>
+                    )}
+                  </dd>
+                </div>
 
-                {mggmView &&
-                  (canEdit ? (
-                    <FogBugzXtCasePicker
-                      environmentId={environmentId}
-                      target={target}
-                      latestEventId={editing.latestEventId}
-                      currentId={effectiveXtFallId}
-                      currentTitle={effectiveXtFallTitle}
-                      staged={activeStaged.xtCase !== undefined}
-                      disabled={locked}
-                      refreshCase={refreshCase}
-                      onSelect={stageXtCase}
-                    />
-                  ) : context.xtFallId ? (
-                    <span>
-                      {gt`XT case:`}{" "}
-                      {onOpenCase ? (
-                        <SharedTooltipTrigger
-                          label={
-                            context.xtFallTitle
-                              ? gt`Open XT case #${{ id: context.xtFallId }}: ${{ title: context.xtFallTitle }}`
-                              : gt`Open XT case #${{ id: context.xtFallId }}`
-                          }
-                          render={
-                            <button
-                              type="button"
-                              onClick={() => openLinkedCase(context.xtFallId!)}
-                              className="cursor-pointer font-mono text-foreground/90 hover:underline"
-                            />
+                <div
+                  data-field="milestone"
+                  className={`${cellSpacingClass} border-t border-r ${META_HAIRLINE_CLASS} @md:border-t-0 @md:border-r-0 @md:bg-foreground/[0.025]`}
+                >
+                  <dt className={META_LABEL_CLASS}>
+                    <T>Milestone</T>
+                  </dt>
+                  <dd className={cellValueClass}>
+                    {showHeaderControls && canEdit ? (
+                      <CaseField
+                        environmentId={environmentId}
+                        target={target}
+                        field="milestone"
+                        latestEventId={editing.latestEventId}
+                        refreshCase={refreshCase}
+                        label={effectiveMilestoneName}
+                        ariaLabel={gt`Milestone: ${{ milestone: effectiveMilestoneName }}`}
+                        current={effectiveMilestoneId}
+                        staged={activeStaged.milestone !== undefined}
+                        disabled={locked}
+                        select={stageMilestone}
+                      />
+                    ) : (
+                      <>
+                        {activeStaged.milestone !== undefined && (
+                          <span
+                            aria-hidden
+                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                          />
+                        )}
+                        <span
+                          className={
+                            milestoneIsUnset ? "truncate text-muted-foreground" : "truncate"
                           }
                         >
-                          #{context.xtFallId}
-                        </SharedTooltipTrigger>
-                      ) : (
-                        <span className="font-mono">#{context.xtFallId}</span>
-                      )}
-                    </span>
-                  ) : null)}
-
-                {mggmView && canEdit && effectiveXtFallId !== null && onOpenCase && (
-                  <SharedTooltipTrigger
-                    label={
-                      effectiveXtFallTitle
-                        ? gt`Open XT case #${{ id: effectiveXtFallId }}: ${{ title: effectiveXtFallTitle }}`
-                        : gt`Open XT case #${{ id: effectiveXtFallId }}`
-                    }
-                    render={
-                      <button
-                        type="button"
-                        onClick={() => openLinkedCase(effectiveXtFallId)}
-                        className="cursor-pointer font-mono text-fogbugz-link hover:underline"
-                      />
-                    }
-                  >
-                    #{effectiveXtFallId}
-                  </SharedTooltipTrigger>
-                )}
-
-                {operations.includes("close") && (
-                  <Button
-                    variant={activeStaged.operation === "close" ? "secondary" : "outline"}
-                    size="sm"
-                    disabled={locked}
-                    onClick={() => toggleStagedOperation("close")}
-                  >
-                    {activeStaged.operation === "close" && (
-                      <span
-                        aria-hidden
-                        className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                      />
+                          {effectiveMilestoneName}
+                        </span>
+                      </>
                     )}
-                    <T>Close case</T>
-                  </Button>
-                )}
-                {operations.includes("reopen") && (
-                  <Button
-                    variant={activeStaged.operation === "reopen" ? "secondary" : "outline"}
-                    size="sm"
-                    disabled={locked}
-                    onClick={() => toggleStagedOperation("reopen")}
-                  >
-                    {activeStaged.operation === "reopen" && (
-                      <span
-                        aria-hidden
-                        className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                  </dd>
+                </div>
+
+                <div
+                  data-field="category"
+                  className={`${cellSpacingClass} border-t ${META_HAIRLINE_CLASS} @md:border-r`}
+                >
+                  <dt className={META_LABEL_CLASS}>
+                    <T>Category</T>
+                  </dt>
+                  <dd className={cellValueClass}>
+                    {showHeaderControls && canEdit ? (
+                      <CaseField
+                        environmentId={environmentId}
+                        target={target}
+                        field="category"
+                        latestEventId={editing.latestEventId}
+                        refreshCase={refreshCase}
+                        label={effectiveCategoryName}
+                        current={effectiveCategoryId}
+                        staged={activeStaged.category !== undefined}
+                        disabled={locked}
+                        select={stageCategory}
                       />
+                    ) : (
+                      <>
+                        {activeStaged.category !== undefined && (
+                          <span
+                            aria-hidden
+                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                          />
+                        )}
+                        <span className="truncate">{effectiveCategoryName}</span>
+                      </>
                     )}
-                    <T>Reopen case</T>
-                  </Button>
-                )}
+                  </dd>
+                </div>
 
-                {context.intern && (
-                  <span className="inline-flex h-5.5 items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 leading-none font-semibold text-foreground/90">
-                    <LockIcon aria-hidden className="size-3" />
-                    <span className="[text-box:trim-both_cap_alphabetic]">{gt`Internal case`}</span>
-                  </span>
-                )}
+                <div
+                  data-field="assignee"
+                  className={`${cellSpacingClass} border-t border-r ${META_HAIRLINE_CLASS} @md:border-r`}
+                >
+                  <dt className={META_LABEL_CLASS}>
+                    <T>Assigned</T>
+                  </dt>
+                  <dd className={cellValueClass}>
+                    {showHeaderControls && canEditAssignee ? (
+                      <CaseField
+                        environmentId={environmentId}
+                        target={target}
+                        field="assignee"
+                        latestEventId={editing!.latestEventId}
+                        refreshCase={refreshCase}
+                        label={effectiveAssigneeName}
+                        ariaLabel={gt`Assigned to ${{ name: effectiveAssigneeName }}`}
+                        current={effectiveAssigneeId}
+                        staged={activeStaged.assignee !== undefined}
+                        disabled={locked}
+                        select={stageAssignee}
+                      />
+                    ) : (
+                      <>
+                        {activeStaged.assignee !== undefined && (
+                          <span
+                            aria-hidden
+                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                          />
+                        )}
+                        <span className="truncate">{effectiveAssigneeName}</span>
+                      </>
+                    )}
+                  </dd>
+                </div>
 
-                {context.dueAt && (
-                  <span className="inline-flex items-center gap-1">
-                    <CalendarIcon aria-hidden className="size-3" />
-                    {gt`Due: ${{ date: formatGermanTimestamp(context.dueAt, { includeWeekday: false }) }}`}
-                  </span>
-                )}
-
-                {context.correspondent && (
-                  <span className="inline-flex items-center gap-1">
-                    <MailIcon aria-hidden className="size-3" />
-                    {context.correspondent}
-                  </span>
-                )}
-
-                {context.version && (
-                  <span>
-                    {context.custom1Name ? `${context.custom1Name}: ` : ""}
-                    {context.version}
-                  </span>
-                )}
-
-                {context.computer && (
-                  <span>
-                    {context.custom2Name ? `${context.custom2Name}: ` : ""}
-                    {context.computer}
-                  </span>
-                )}
-
-                {context.tags && context.tags.length > 0 && (
-                  <span className="inline-flex items-center gap-1">
-                    <TagIcon aria-hidden className="size-3" />
-                    {context.tags.join(", ")}
-                  </span>
-                )}
-              </div>
-            ) : (
-              <div
-                data-slot="fogbugz-header-metadata"
-                data-mode="readonly"
-                className={`mt-2 overflow-hidden text-xs ${HEADER_SURFACE_CLASS}`}
-              >
-                <dl className="grid grid-cols-2 leading-4 @md:grid-cols-3">
-                  <div
-                    data-field="project"
-                    className={`${META_CELL_CLASS} border-r ${META_HAIRLINE_CLASS} @md:bg-foreground/[0.025]`}
-                  >
-                    <dt className={META_LABEL_CLASS}>
-                      <T>Project</T>
-                    </dt>
-                    <dd className={META_VALUE_CLASS}>
-                      <span className="truncate">{context.case.projectName}</span>
-                    </dd>
-                  </div>
-
-                  <div
-                    data-field="area"
-                    className={`${META_CELL_CLASS} ${META_HAIRLINE_CLASS} @md:border-r @md:bg-foreground/[0.025]`}
-                  >
-                    <dt className={META_LABEL_CLASS}>
-                      <T>Area</T>
-                    </dt>
-                    <dd className={META_VALUE_CLASS}>
-                      {activeStaged.area !== undefined && (
-                        <span
-                          aria-hidden
-                          className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                        />
-                      )}
-                      <span className={areaIsUnset ? "truncate text-muted-foreground" : "truncate"}>
-                        {areaIsUnset ? gt`None` : effectiveAreaName}
-                      </span>
-                    </dd>
-                  </div>
-
-                  <div
-                    data-field="milestone"
-                    className={`${META_CELL_CLASS} border-t border-r ${META_HAIRLINE_CLASS} @md:border-t-0 @md:border-r-0 @md:bg-foreground/[0.025]`}
-                  >
-                    <dt className={META_LABEL_CLASS}>
-                      <T>Milestone</T>
-                    </dt>
-                    <dd className={META_VALUE_CLASS}>
-                      {activeStaged.milestone !== undefined && (
-                        <span
-                          aria-hidden
-                          className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                        />
-                      )}
-                      <span
-                        className={milestoneIsUnset ? "truncate text-muted-foreground" : "truncate"}
-                      >
-                        {effectiveMilestoneName}
-                      </span>
-                    </dd>
-                  </div>
-
-                  <div
-                    data-field="category"
-                    className={`${META_CELL_CLASS} border-t ${META_HAIRLINE_CLASS} @md:border-r`}
-                  >
-                    <dt className={META_LABEL_CLASS}>
-                      <T>Category</T>
-                    </dt>
-                    <dd className={META_VALUE_CLASS}>
-                      {activeStaged.category !== undefined && (
-                        <span
-                          aria-hidden
-                          className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                        />
-                      )}
-                      <span className="truncate">{effectiveCategoryName}</span>
-                    </dd>
-                  </div>
-
-                  <div
-                    data-field="assignee"
-                    className={`${META_CELL_CLASS} border-t border-r ${META_HAIRLINE_CLASS} @md:border-r`}
-                  >
-                    <dt className={META_LABEL_CLASS}>
-                      <T>Assigned</T>
-                    </dt>
-                    <dd className={META_VALUE_CLASS}>
-                      {activeStaged.assignee !== undefined && (
-                        <span
-                          aria-hidden
-                          className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                        />
-                      )}
-                      <span className="truncate">{effectiveAssigneeName}</span>
-                    </dd>
-                  </div>
-
-                  <div
-                    data-field="status"
-                    className={`${META_CELL_CLASS} border-t ${META_HAIRLINE_CLASS}`}
-                  >
-                    <dt className={META_LABEL_CLASS}>
-                      <T>Status</T>
-                    </dt>
-                    <dd className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-4 text-foreground/95">
+                <div
+                  data-field="status"
+                  className={`${cellSpacingClass} border-t ${META_HAIRLINE_CLASS}`}
+                >
+                  <dt className={META_LABEL_CLASS}>
+                    <T>Status</T>
+                  </dt>
+                  <dd className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs leading-4 text-foreground/95">
+                    {showHeaderControls && canEdit ? (
+                      <CaseField
+                        environmentId={environmentId}
+                        target={target}
+                        field="status"
+                        latestEventId={editing.latestEventId}
+                        categoryId={activeStaged.category?.id}
+                        refreshCase={refreshCase}
+                        label={effectiveStatusName}
+                        triggerLayout="status"
+                        current={
+                          activeStaged.category !== undefined
+                            ? activeStaged.status?.id
+                            : effectiveStatusId
+                        }
+                        staged={activeStaged.status !== undefined}
+                        disabled={locked}
+                        select={stageStatus}
+                      />
+                    ) : (
                       <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-foreground">
                         {activeStaged.status !== undefined && (
                           <span
@@ -1691,127 +1591,214 @@ function ConnectedCase({
                         )}
                         <span className="wrap-anywhere">{effectiveStatusName}</span>
                       </span>
-                      {!context.case.open && (
-                        <span className="font-medium text-muted-foreground">
-                          <T>Closed</T>
-                        </span>
-                      )}
-                      {activeStaged.operation === "close" && (
-                        <span className="inline-flex items-center gap-1 font-medium text-fogbugz-link">
-                          <span
-                            aria-hidden
-                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                          />
-                          <T>Close case</T>
-                        </span>
-                      )}
-                      {activeStaged.operation === "reopen" && (
-                        <span className="inline-flex items-center gap-1 font-medium text-fogbugz-link">
-                          <span
-                            aria-hidden
-                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                          />
-                          <T>Reopen case</T>
-                        </span>
-                      )}
-                      {context.intern && (
-                        <span className="inline-flex h-4.5 items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 leading-none font-semibold text-foreground/90">
-                          <LockIcon aria-hidden className="size-3" />
-                          <span className="[text-box:trim-both_cap_alphabetic]">
-                            {gt`Internal case`}
+                    )}
+                    {!context.case.open && (
+                      <span className="font-medium text-muted-foreground">
+                        <T>Closed</T>
+                      </span>
+                    )}
+                    {showHeaderControls ? (
+                      <>
+                        {operations.includes("close") && (
+                          <Button
+                            variant={activeStaged.operation === "close" ? "secondary" : "outline"}
+                            size="xs"
+                            disabled={locked}
+                            onClick={() => toggleStagedOperation("close")}
+                          >
+                            {activeStaged.operation === "close" && (
+                              <span
+                                aria-hidden
+                                className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                              />
+                            )}
+                            <T>Close case</T>
+                          </Button>
+                        )}
+                        {operations.includes("reopen") && (
+                          <Button
+                            variant={activeStaged.operation === "reopen" ? "secondary" : "outline"}
+                            size="xs"
+                            disabled={locked}
+                            onClick={() => toggleStagedOperation("reopen")}
+                          >
+                            {activeStaged.operation === "reopen" && (
+                              <span
+                                aria-hidden
+                                className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                              />
+                            )}
+                            <T>Reopen case</T>
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {activeStaged.operation === "close" && (
+                          <span className="inline-flex items-center gap-1 font-medium text-fogbugz-link">
+                            <span
+                              aria-hidden
+                              className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                            />
+                            <T>Close case</T>
                           </span>
+                        )}
+                        {activeStaged.operation === "reopen" && (
+                          <span className="inline-flex items-center gap-1 font-medium text-fogbugz-link">
+                            <span
+                              aria-hidden
+                              className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                            />
+                            <T>Reopen case</T>
+                          </span>
+                        )}
+                      </>
+                    )}
+                    {context.intern && (
+                      <span className="inline-flex h-4.5 items-center gap-1 rounded-sm bg-fogbugz-event-internal-header px-1.5 leading-none font-semibold text-foreground/90">
+                        <LockIcon aria-hidden className="size-3" />
+                        <span className="[text-box:trim-both_cap_alphabetic]">
+                          {gt`Internal case`}
                         </span>
+                      </span>
+                    )}
+                  </dd>
+                </div>
+
+                {showPriorityCell && (
+                  <div
+                    data-field="priority"
+                    className={
+                      mggmView
+                        ? `${cellSpacingClass} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-1 @md:border-r`
+                        : `${cellSpacingClass} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-3`
+                    }
+                  >
+                    <dt className={META_LABEL_CLASS}>
+                      <T>Priority</T>
+                    </dt>
+                    <dd className={cellValueClass}>
+                      {showHeaderControls && canEdit ? (
+                        <CaseField
+                          environmentId={environmentId}
+                          target={target}
+                          field="priority"
+                          latestEventId={editing.latestEventId}
+                          refreshCase={refreshCase}
+                          label={effectivePriorityLabel}
+                          current={effectivePriorityId}
+                          staged={activeStaged.priority !== undefined}
+                          disabled={locked}
+                          select={stagePriority}
+                        />
+                      ) : (
+                        <>
+                          {activeStaged.priority !== undefined && (
+                            <span
+                              aria-hidden
+                              className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                            />
+                          )}
+                          <span className="truncate">{effectivePriorityLabel}</span>
+                        </>
                       )}
                     </dd>
                   </div>
+                )}
 
-                  {showPriorityCell && (
-                    <div
-                      data-field="priority"
-                      className={
-                        mggmView
-                          ? `${META_CELL_CLASS} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-1 @md:border-r`
-                          : `${META_CELL_CLASS} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-3`
-                      }
-                    >
-                      <dt className={META_LABEL_CLASS}>
-                        <T>Priority</T>
-                      </dt>
-                      <dd className={META_VALUE_CLASS}>
-                        {activeStaged.priority !== undefined && (
-                          <span
-                            aria-hidden
-                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                          />
-                        )}
-                        <span className="truncate">{effectivePriorityLabel}</span>
-                      </dd>
-                    </div>
-                  )}
-
-                  {mggmView && (
-                    <div
-                      data-field="xt"
-                      className={
-                        showPriorityCell
-                          ? `${META_CELL_CLASS} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-2`
-                          : `${META_CELL_CLASS} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-3`
-                      }
-                    >
-                      <dt className={META_LABEL_CLASS}>XT</dt>
-                      <dd className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-4 text-foreground/95">
-                        {(activeStaged.xtProject !== undefined ||
-                          activeStaged.xtCase !== undefined) && (
-                          <span
-                            aria-hidden
-                            className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
-                          />
-                        )}
-                        <span
-                          className={
-                            readonlyXtProjectName ? "wrap-anywhere" : "text-muted-foreground"
-                          }
-                        >
-                          {readonlyXtProjectName ?? gt`None`}
-                        </span>
-                        {effectiveXtFallId !== null &&
-                          (onOpenCase ? (
-                            <SharedTooltipTrigger
-                              label={
-                                effectiveXtFallTitle
-                                  ? gt`Open XT case #${{ id: effectiveXtFallId }}: ${{ title: effectiveXtFallTitle }}`
-                                  : gt`Open XT case #${{ id: effectiveXtFallId }}`
-                              }
-                              render={
-                                <button
-                                  type="button"
-                                  onClick={() => openLinkedCase(effectiveXtFallId)}
-                                  className="cursor-pointer font-mono text-fogbugz-link hover:underline"
-                                />
-                              }
+                {mggmView && (
+                  <div
+                    data-field="xt"
+                    className={
+                      showPriorityCell
+                        ? `${cellSpacingClass} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-2`
+                        : `${cellSpacingClass} col-span-2 border-t ${META_HAIRLINE_CLASS} @md:col-span-3`
+                    }
+                  >
+                    <dt className={META_LABEL_CLASS}>XT</dt>
+                    <dd className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs leading-4 text-foreground/95">
+                      {showHeaderControls && canEditXtProject ? (
+                        effectiveXtFallId !== null ? (
+                          <SharedTooltipTrigger
+                            label={gt`Controlled by linked XT case #${{ id: effectiveXtFallId }}`}
+                            render={<span className="inline-flex min-w-36 flex-1" tabIndex={0} />}
+                          >
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              disabled
+                              aria-label={gt`XT: ${{ project: effectiveXtProjectDisplayName }}`}
+                              className="w-full max-w-full justify-between"
                             >
-                              #{effectiveXtFallId}
-                            </SharedTooltipTrigger>
-                          ) : (
-                            <span className="font-mono">#{effectiveXtFallId}</span>
-                          ))}
-                      </dd>
-                    </div>
-                  )}
+                              <span className="truncate">{effectiveXtProjectDisplayName}</span>
+                            </Button>
+                          </SharedTooltipTrigger>
+                        ) : (
+                          <CaseField
+                            environmentId={environmentId}
+                            target={target}
+                            field="xtProject"
+                            latestEventId={editing!.latestEventId}
+                            refreshCase={refreshCase}
+                            label={effectiveXtProjectDisplayName}
+                            ariaLabel={gt`XT: ${{ project: effectiveXtProjectDisplayName }}`}
+                            triggerLayout="xt"
+                            currentValue={effectiveXtProjectId}
+                            staged={activeStaged.xtProject !== undefined}
+                            allowClear
+                            clearLabel={gt`Remove XT project`}
+                            disabled={locked}
+                            selectValue={stageXtProject}
+                          />
+                        )
+                      ) : (
+                        <>
+                          {(activeStaged.xtProject !== undefined ||
+                            activeStaged.xtCase !== undefined) && (
+                            <span
+                              aria-hidden
+                              className="size-1.5 shrink-0 rounded-full bg-fogbugz-link"
+                            />
+                          )}
+                          <span
+                            className={
+                              readonlyXtProjectName ? "wrap-anywhere" : "text-muted-foreground"
+                            }
+                          >
+                            {readonlyXtProjectName ?? gt`None`}
+                          </span>
+                        </>
+                      )}
+                      {showHeaderControls && canEdit && (
+                        <FogBugzXtCasePicker
+                          environmentId={environmentId}
+                          target={target}
+                          latestEventId={editing.latestEventId}
+                          currentId={effectiveXtFallId}
+                          currentTitle={effectiveXtFallTitle}
+                          staged={activeStaged.xtCase !== undefined}
+                          disabled={locked}
+                          refreshCase={refreshCase}
+                          onSelect={stageXtCase}
+                        />
+                      )}
+                      {xtCaseLink}
+                    </dd>
+                  </div>
+                )}
 
-                  {optionalMetadataFields.map((field, index) => (
-                    <div
-                      key={field.key}
-                      data-field={field.key}
-                      className={optionalMetadataCellClass(index, optionalMetadataFields.length)}
-                    >
-                      <dt className={META_LABEL_CLASS}>{field.label}</dt>
-                      <dd className={META_VALUE_CLASS}>{field.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            )}
+                {optionalMetadataFields.map((field, index) => (
+                  <div
+                    key={field.key}
+                    data-field={field.key}
+                    className={optionalMetadataCellClass(index, optionalMetadataFields.length)}
+                  >
+                    <dt className={META_LABEL_CLASS}>{field.label}</dt>
+                    <dd className={META_VALUE_CLASS}>{field.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
 
             {unreadNotifications.length > 0 ? (
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-fogbugz-notice-unread-border bg-fogbugz-notice-unread-bg px-3 py-1.5 text-xs">
@@ -1847,7 +1834,13 @@ function ConnectedCase({
                       size="xs"
                       variant="outline"
                       disabled={locked}
-                      onClick={() => setBulkConfirmOpen(true)}
+                      onClick={() =>
+                        void runDirectAction({
+                          kind: "confirmNotification",
+                          eventId: 0,
+                          snapshot: caseSnapshot,
+                        })
+                      }
                     >
                       <CheckCheckIcon aria-hidden className="size-3.5 text-success" />
                       <T>Confirm all</T>
@@ -2152,6 +2145,7 @@ function ConnectedCase({
       {canSubmitComposer && (
         <div className="border-t">
           <FogBugzCommentComposer
+            ref={composerRef}
             key={JSON.stringify(target)}
             environmentId={environmentId}
             projectId={effectiveProjectId}
@@ -2161,7 +2155,7 @@ function ConnectedCase({
             ownerKey={`fogbugz-comment:${environmentId}:${JSON.stringify(target)}`}
             blocked={locked ? gt`Refreshing case…` : null}
             mggmView={mggmView}
-            canComment={operations.includes("edit") || activeStaged.operation !== undefined}
+            canComment={canCommentComposer}
             canNotify={canNotify}
             notifyRecipients={activeNotify}
             onToggleNotify={toggleNotifyPerson}
@@ -2217,47 +2211,6 @@ function ConnectedCase({
           />
         </div>
       )}
-
-      {bulkConfirmOpen && caseSnapshot && (
-        <Dialog open onOpenChange={setBulkConfirmOpen}>
-          <DialogPopup
-            finalFocus={() => {
-              sectionRef.current?.focus({ preventScroll: true });
-              return false;
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle>
-                <T>Confirm all notifications?</T>
-              </DialogTitle>
-              <DialogDescription>
-                <T>
-                  Mark all <Var>{unreadNotifications.length}</Var> unread notifications for case #
-                  <Var>{caseId}</Var> as confirmed?
-                </T>
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setBulkConfirmOpen(false)}>
-                <T>Cancel</T>
-              </Button>
-              <Button
-                disabled={locked}
-                onClick={() => {
-                  setBulkConfirmOpen(false);
-                  void runDirectAction({
-                    kind: "confirmNotification",
-                    eventId: 0,
-                    snapshot: caseSnapshot,
-                  });
-                }}
-              >
-                <T>Confirm all</T>
-              </Button>
-            </DialogFooter>
-          </DialogPopup>
-        </Dialog>
-      )}
-    </>
+    </div>
   );
 }

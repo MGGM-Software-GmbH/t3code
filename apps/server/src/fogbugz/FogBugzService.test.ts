@@ -204,6 +204,118 @@ describe("FogBugz integration persistence and access", () => {
     );
   });
 
+  it.effect(
+    "backfills HTTP MCP server once for pre-update FogBugz connections without resurrecting deletions or elevating settings-only connects",
+    () => {
+      const test = fixture();
+      const settingsLayer = ServerSettings.layer.pipe(
+        Layer.provide(ManagedPolicy.layerTest()),
+        Layer.provideMerge(
+          ServerConfig.layerTest(process.cwd(), { prefix: "fogbugz-mcp-backfill-" }),
+        ),
+      );
+      return Effect.gen(function* () {
+        using fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+        const service = yield* FogBugzService;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const sql = yield* SqlClient.SqlClient;
+        const secrets = yield* ServerSecretStore;
+        const saved = () => fs.readFileString(config.settingsPath);
+
+        // No saved connection is a no-op.
+        expect(yield* service.ensureExistingMcpServer(settings.ensureHttpMcpServer)).toBe(false);
+
+        // Simulate a legacy pre-update row lacking $.mcpRegistration.
+        const legacyConnection = {
+          id: "legacy-conn-1",
+          baseUrl: "https://fogbugz.mggm-software.de/",
+          username: "dev@example.com",
+          personId: 7,
+          personName: "Dev User",
+          authenticated: true,
+        };
+        yield* sql`INSERT INTO fogbugz_connection (id, payload) VALUES (1, ${JSON.stringify(legacyConnection)})`;
+
+        // Missing token in secret store skips registration.
+        expect(yield* service.ensureExistingMcpServer(settings.ensureHttpMcpServer)).toBe(false);
+
+        yield* secrets.set("fogbugz-legacy-conn-1", new TextEncoder().encode("private-token"));
+
+        // Failed registration does not set the marker so a later startup retries.
+        const failed = yield* Effect.flip(
+          service.ensureExistingMcpServer(() =>
+            Effect.fail(
+              new ServerSettingsError({
+                settingsPath: config.settingsPath,
+                operation: "write-file",
+                cause: new Error("disk read-only"),
+              }),
+            ),
+          ),
+        );
+        expect(failed.code).toBe("mcp_registration");
+
+        // First successful startup backfill registers fogbugz-live.
+        expect(yield* service.ensureExistingMcpServer(settings.ensureHttpMcpServer)).toBe(true);
+        expect(JSON.parse(yield* saved()).mcpServers).toEqual({
+          "fogbugz-live": {
+            enabled: true,
+            transport: { type: "http", url: "https://fogbugz.mggm-software.de/mcp", headers: [] },
+          },
+        });
+
+        // Public status never exposes internal mcpRegistration field.
+        const status = yield* service.status();
+        expect(status.connection).not.toHaveProperty("mcpRegistration");
+
+        // Capability updates preserve the marker as well as JSON object shape for capabilities.
+        yield* service.test();
+        yield* settings.updateSettings({ mcpServers: { "fogbugz-live": null } });
+        expect(yield* service.ensureExistingMcpServer(settings.ensureHttpMcpServer)).toBe(false);
+        expect(JSON.parse(yield* saved()).mcpServers ?? {}).toEqual({});
+        expect((yield* settings.getSettings).mcpServers).toEqual({});
+
+        // Auth invalidation via json_set also preserves the marker.
+        fetch.mockResolvedValueOnce(
+          new Response('<response><error code="3">Not logged on</error></response>'),
+        );
+        expect((yield* Effect.flip(service.projects())).code).toBe("authentication");
+        expect(yield* service.ensureExistingMcpServer(settings.ensureHttpMcpServer)).toBe(false);
+
+        // Pre-update row with an existing disabled/custom-named MCP server keeps settings untouched.
+        const disabledEntry = {
+          enabled: false,
+          transport: {
+            type: "http",
+            url: "https://fogbugz-test.mggm-software.de/mcp/",
+            headers: [],
+          },
+        } as const;
+        yield* settings.updateSettings({ mcpServers: { "custom-fb": disabledEntry } });
+        const beforeExisting = yield* saved();
+        yield* sql`UPDATE fogbugz_connection SET payload = ${JSON.stringify({
+          ...legacyConnection,
+          id: "legacy-conn-2",
+          baseUrl: "https://fogbugz-test.mggm-software.de/",
+        })} WHERE id = 1`;
+        yield* secrets.set("fogbugz-legacy-conn-2", new TextEncoder().encode("private-token"));
+        expect(yield* service.ensureExistingMcpServer(settings.ensureHttpMcpServer)).toBe(true);
+        expect(yield* saved()).toBe(beforeExisting);
+
+        // A settings:write-only connect (without registerMcp) writes "skipped" so restart never escalates.
+        yield* service.connect({ ...credentials, baseUrl: "https://unprivileged.example" });
+        expect(yield* service.ensureExistingMcpServer(settings.ensureHttpMcpServer)).toBe(false);
+        expect(JSON.parse(yield* saved()).mcpServers).toEqual({ "custom-fb": disabledEntry });
+      }).pipe(
+        Effect.provide(
+          Layer.merge(test.service, settingsLayer).pipe(Layer.provideMerge(test.dependencies)),
+        ),
+      );
+    },
+  );
+
   it.effect("retains the saved connection and credential when MCP registration fails", () => {
     const test = fixture();
     return Effect.gen(function* () {

@@ -637,15 +637,15 @@ it("renders styled labels, pinned top + newest-first events, inline editing, rea
     ).toBe(true),
   );
 
-  // 6. Notifications: single confirm + undo, then header bulk confirm with dialog
+  // 6. Notifications: single confirm + undo, then direct header bulk confirm without dialog
   await userEvent.click(screen.getByRole("button", { name: "Confirm", exact: true }).first());
   await expect.element(screen.getByRole("button", { name: "Undo" })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Undo" }));
   await expect.element(screen.getByRole("button", { name: "Confirm all" })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Confirm all" }));
-  const confirmDialog = page.getByRole("dialog", { name: "Confirm all notifications?" });
-  await expect.element(confirmDialog).toBeVisible();
-  await userEvent.click(confirmDialog.getByRole("button", { name: "Confirm all" }));
+  expect(page.getByRole("dialog", { name: "Confirm all notifications?" }).elements()).toHaveLength(
+    0,
+  );
   await vi.waitFor(() =>
     expect(
       writes.some((w) => w.change.kind === "confirmNotification" && w.change.eventId === 0),
@@ -1751,7 +1751,7 @@ it("renders aligned readonly metadata grid in FogBugz order with lifted dark sur
       32,
     );
 
-    // Edit mode preserves the same lifted outer surface and border contrast.
+    // Edit mode preserves the same aligned 3-column grid, field order, and lifted dark surface contrast.
     await userEvent.click(screen.getByRole("button", { name: "Edit case fields" }));
     const editBox = screen.container.querySelector<HTMLElement>(
       '[data-slot="fogbugz-header-metadata"][data-mode="edit"]',
@@ -1762,6 +1762,33 @@ it("renders aligned readonly metadata grid in FogBugz order with lifted dark sur
     expect(
       compositeOverDarkCanvas(getComputedStyle(editBox).borderTopColor),
     ).toBeGreaterThanOrEqual(40);
+    expect(
+      Array.from(editBox.querySelectorAll<HTMLElement>("[data-field]")).map(
+        (node) => node.dataset.field,
+      ),
+    ).toEqual(["project", "area", "milestone", "category", "assignee", "status", "priority", "xt"]);
+    const editCellRect = (name: string) =>
+      editBox.querySelector<HTMLElement>(`[data-field="${name}"]`)!.getBoundingClientRect();
+    expect(Math.abs(editCellRect("category").left - editCellRect("project").left)).toBeLessThan(
+      1.5,
+    );
+    expect(Math.abs(editCellRect("assignee").left - editCellRect("area").left)).toBeLessThan(1.5);
+    expect(Math.abs(editCellRect("status").left - editCellRect("milestone").left)).toBeLessThan(
+      1.5,
+    );
+    expect(Math.abs(editCellRect("xt").left - editCellRect("area").left)).toBeLessThan(1.5);
+    expect(Math.abs(editCellRect("xt").right - editCellRect("milestone").right)).toBeLessThan(1.5);
+    expect(editBox.querySelector('[data-field="area"] button')?.textContent).toBe("General");
+    expect(editBox.querySelector('[data-field="assignee"] button')?.textContent).toBe(
+      "Alex Developer",
+    );
+    await page.viewport(375, 820);
+    await vi.waitFor(() => {
+      expect(editBox.getBoundingClientRect().width).toBeLessThan(360);
+    });
+    const editDl = editBox.querySelector<HTMLElement>("dl")!;
+    expect(editDl.scrollWidth).toBeLessThanOrEqual(editDl.clientWidth);
+    await page.viewport(1800, 900);
     await userEvent.click(screen.getByRole("button", { name: "Edit case fields" }));
 
     // Narrow mobile viewport switches cleanly to 2 columns with full-width priority and XT cells.
@@ -1844,4 +1871,129 @@ it("appends populated optional metadata fields in FogBugz sidebar order with flu
   expect(Math.abs(rect("version").left - rect("project").left)).toBeLessThan(1.5);
   expect(Math.abs(rect("computer").left - rect("area").left)).toBeLessThan(1.5);
   expect(Math.abs(rect("computer").right - rect("milestone").right)).toBeLessThan(1.5);
+});
+
+it("stages files dropped onto the FogBugz panel and inserts pasted images at the cursor position", async () => {
+  const { environment, writes } = parityFixture({ omitHinweise: true });
+  using _env = environment;
+  await using screen = await mountRoute("/issues");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "#100 External ticket without XT project" }),
+  );
+  await expect.element(screen.getByText("Latest follow-up comment")).toBeVisible();
+
+  const dropTarget = screen.container.querySelector<HTMLElement>(
+    '[data-fogbugz-case-drop-target="true"]',
+  )!;
+  const droppedFile = new File(["hello attachment"], "spec.txt", { type: "text/plain" });
+  const dragTransfer = new DataTransfer();
+  dragTransfer.items.add(droppedFile);
+
+  dropTarget.dispatchEvent(
+    new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dragTransfer }),
+  );
+  await vi.waitFor(() => {
+    expect(dropTarget.querySelector('[data-chat-workspace-drop-overlay="true"]')).not.toBeNull();
+  });
+
+  // Leaving the drop target hides the overlay before drop.
+  dropTarget.dispatchEvent(
+    new DragEvent("dragleave", {
+      bubbles: true,
+      cancelable: true,
+      relatedTarget: document.body,
+      dataTransfer: dragTransfer,
+    }),
+  );
+  await vi.waitFor(() => {
+    expect(dropTarget.querySelector('[data-chat-workspace-drop-overlay="true"]')).toBeNull();
+  });
+
+  // Dropping stages the file chip in the comment composer.
+  dropTarget.dispatchEvent(
+    new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dragTransfer }),
+  );
+  dropTarget.dispatchEvent(
+    new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dragTransfer }),
+  );
+  await expect.element(screen.getByText(/spec\.txt \(/)).toBeVisible();
+
+  // Pasting two generic clipboard screenshots inserts unique Markdown image references at the cursor.
+  const textarea = screen
+    .getByRole("textbox", { name: "Add a comment" })
+    .element() as HTMLTextAreaElement;
+  await userEvent.fill(textarea, "Before  after");
+  textarea.focus();
+  textarea.setSelectionRange(7, 7);
+
+  const pastePng = (name: string) => {
+    const dt = new DataTransfer();
+    dt.items.add(
+      new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], name, { type: "image/png" }),
+    );
+    const pasteEvent = new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: dt,
+    });
+    textarea.dispatchEvent(pasteEvent);
+    expect(pasteEvent.defaultPrevented).toBe(true);
+  };
+
+  const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_733_529_600_000);
+  try {
+    pastePng("image.png");
+    await vi.waitFor(() => {
+      expect(textarea.value).toBe(
+        "Before ![screenshot-1733529600000](screenshot-1733529600000.png) after",
+      );
+    });
+    pastePng("image.png");
+    await vi.waitFor(() => {
+      expect(textarea.value).toContain(
+        "![screenshot-1733529600000-2](screenshot-1733529600000-2.png)",
+      );
+    });
+  } finally {
+    nowSpy.mockRestore();
+  }
+
+  // Removing the second inline pasted image chip strips its Markdown reference too.
+  await userEvent.click(
+    screen.getByRole("button", { name: "Remove attachment screenshot-1733529600000-2.png" }),
+  );
+  expect(textarea.value).toBe(
+    "Before ![screenshot-1733529600000](screenshot-1733529600000.png) after",
+  );
+
+  // Plain-text paste alongside an image (without image-only HTML) keeps native paste unintercepted.
+  const mixedTransfer = new DataTransfer();
+  mixedTransfer.setData("text/plain", "copied table text");
+  mixedTransfer.items.add(
+    new File([new Uint8Array([1, 2, 3])], "table.png", { type: "image/png" }),
+  );
+  const mixedEvent = new ClipboardEvent("paste", {
+    bubbles: true,
+    cancelable: true,
+    clipboardData: mixedTransfer,
+  });
+  textarea.dispatchEvent(mixedEvent);
+  expect(mixedEvent.defaultPrevented).toBe(false);
+
+  // Submitting sends both the dropped file and the remaining pasted inline image with matching names.
+  await userEvent.click(screen.getByRole("button", { name: "Comment", exact: true }));
+  await vi.waitFor(() => {
+    expect(writes.some((entry) => entry.change.kind === "submitChanges")).toBe(true);
+  });
+  const submitEntry = writes.find((entry) => entry.change.kind === "submitChanges")!;
+  if (submitEntry.change.kind === "submitChanges") {
+    expect(submitEntry.change.body).toBe(
+      "Before ![screenshot-1733529600000](screenshot-1733529600000.png) after",
+    );
+    expect(submitEntry.change.attachments?.map((att) => att.name)).toEqual([
+      "spec.txt",
+      "screenshot-1733529600000.png",
+    ]);
+  }
 });

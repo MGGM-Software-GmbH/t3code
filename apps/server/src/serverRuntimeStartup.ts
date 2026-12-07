@@ -33,6 +33,7 @@ import * as ServerConfig from "./config.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import { flushCompileCache } from "./compileCache.ts";
 import * as Keybindings from "./keybindings.ts";
+import { FogBugzService } from "./fogbugz/FogBugzService.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
@@ -452,6 +453,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const agentAwarenessRelay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
   const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const fogbugz = yield* FogBugzService;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const random = yield* SecureRandom.SecureRandom;
   const launcher = yield* ServiceLauncherClient.ServiceLauncherClient;
@@ -505,9 +507,10 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
     );
 
     yield* Effect.logDebug("startup phase: starting server settings runtime");
-    yield* runStartupPhase(
+    const settingsStarted = yield* runStartupPhase(
       "settings.start",
       serverSettings.start.pipe(
+        Effect.as(true),
         Effect.catch((error) =>
           Effect.logWarning("failed to start server settings runtime", {
             path: error.settingsPath,
@@ -515,10 +518,27 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
             providerInstanceId: error.providerInstanceId,
             environmentVariable: error.environmentVariable,
             cause: error.cause,
-          }),
+          }).pipe(Effect.as(false)),
         ),
       ),
     );
+    if (settingsStarted) {
+      yield* runStartupPhase(
+        "fogbugz.mcp-backfill",
+        fogbugz.ensureExistingMcpServer(serverSettings.ensureHttpMcpServer).pipe(
+          Effect.tap((registered) =>
+            registered
+              ? Effect.logInfo("Ensured HTTP MCP server for existing FogBugz connection")
+              : Effect.void,
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning("Failed to backfill FogBugz HTTP MCP server on startup", {
+              code: error.code,
+            }),
+          ),
+        ),
+      );
+    }
 
     const welcomeBase = yield* resolveWelcomeBase;
     const environment = yield* serverEnvironment.getDescriptor;
