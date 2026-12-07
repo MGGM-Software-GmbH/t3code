@@ -2193,4 +2193,117 @@ describe("FogBugz integration persistence and access", () => {
       );
     },
   );
+
+  it.effect(
+    "caches browserSession cookies for attachment downloads, retries once on expiry, and invalidates on disconnect or code 3",
+    () => {
+      const pngBytes = Uint8Array.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      ]);
+      let sessionCount = 0;
+      let activeCookie = "";
+      let sessionAuthError = false;
+      const seenCookies: Array<string | null> = [];
+      const test = fixture();
+      test.fetch.mockImplementation(async (input, init) => {
+        const target = String(input);
+        if (target.endsWith("/default.asp") || target.includes("/default.asp?")) {
+          const cookie = new Headers(init?.headers).get("cookie");
+          seenCookies.push(cookie);
+          if (cookie !== `fbToken=${activeCookie}`) {
+            // FogBugz returns blank HTTP 200 without Content-Disposition when session cookie expired.
+            return new Response(" ", { status: 200, headers: { "content-type": "text/html" } });
+          }
+          return new Response(pngBytes, {
+            status: 200,
+            headers: {
+              "content-type": "image/png",
+              "content-disposition": 'inline; filename="shot.png"',
+            },
+          });
+        }
+        const params = new URLSearchParams(String(init?.body ?? ""));
+        const cmd = params.get("cmd");
+        if (cmd === "logon") return new Response("<response><token>tok-att</token></response>");
+        if (cmd === "viewPerson") {
+          return new Response(
+            "<response><person><ixPerson>7</ixPerson><sFullName>Dev</sFullName></person></response>",
+          );
+        }
+        if (cmd === "listProjects") {
+          return new Response("<response><projects/><projectGroups/></response>");
+        }
+        if (cmd === "browserSession") {
+          if (!params.has("token")) {
+            return new Response(
+              '<response><error code="10">POST token required</error></response>',
+            );
+          }
+          if (sessionAuthError) {
+            return new Response('<response><error code="3">Not logged on</error></response>');
+          }
+          sessionCount += 1;
+          activeCookie = `cookie-${sessionCount}`;
+          return new Response("<response><session><ixPerson>7</ixPerson></session></response>", {
+            headers: { "set-cookie": `fbToken=${activeCookie}; HttpOnly; Path=/` },
+          });
+        }
+        return new Response("<response/>");
+      });
+
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+        yield* seed;
+        const service = yield* FogBugzService;
+        expect(yield* service.attachmentBaseUrl()).toBeNull();
+
+        const conn = yield* service.connect(credentials);
+        expect(yield* service.attachmentBaseUrl()).toBe(conn.baseUrl);
+        const attachmentUrl = `${conn.baseUrl}default.asp?pg=pgDownload&pgType=pgFile&ixAttachment=9&sFileName=shot.png`;
+
+        // Two sequential downloads reuse a single browserSession cookie.
+        const first = yield* service.downloadAttachment(attachmentUrl);
+        const second = yield* service.downloadAttachment(attachmentUrl);
+        expect(first.kind).toBe("ok");
+        expect(second.kind).toBe("ok");
+        expect(sessionCount).toBe(1);
+        expect(seenCookies).toEqual(["fbToken=cookie-1", "fbToken=cookie-1"]);
+
+        // Server invalidates the old cookie: download retries once with a newly minted cookie.
+        activeCookie = "rotated-on-server";
+        const third = yield* service.downloadAttachment(attachmentUrl);
+        expect(third.kind).toBe("ok");
+        expect(sessionCount).toBe(2);
+        expect(seenCookies.slice(-2)).toEqual(["fbToken=cookie-1", "fbToken=cookie-2"]);
+
+        // Invalid cross-origin URL returns invalid without touching FogBugz.
+        const beforeInvalid = seenCookies.length;
+        expect(
+          yield* service.downloadAttachment(
+            "https://foreign.example/default.asp?pg=pgDownload&pgType=pgFile&ixAttachment=9",
+          ),
+        ).toEqual({ kind: "invalid" });
+        expect(seenCookies.length).toBe(beforeInvalid);
+
+        // Disconnect clears cached session and attachmentBaseUrl.
+        yield* service.disconnect();
+        expect(yield* service.attachmentBaseUrl()).toBeNull();
+
+        // Reconnect and verify code 3 from browserSession flips authenticated to false.
+        yield* service.connect(credentials);
+        sessionAuthError = true;
+        expect((yield* service.downloadAttachment(attachmentUrl).pipe(Effect.flip)).code).toBe(
+          "authentication",
+        );
+        expect(yield* service.attachmentBaseUrl()).toBeNull();
+      }).pipe(
+        Effect.provide(
+          test.service.pipe(
+            Layer.provideMerge(test.dependencies),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      );
+    },
+  );
 });

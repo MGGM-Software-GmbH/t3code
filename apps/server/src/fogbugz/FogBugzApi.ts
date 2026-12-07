@@ -40,8 +40,143 @@ const isFogBugzError = Schema.is(FogBugzError);
 const MAX_UPLOAD_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_UPLOAD_TOTAL_BYTES = 50 * 1024 * 1024;
 const MAX_UPLOAD_TOTAL_BASE64_CHARS = 70_000_000;
+const MAX_FOGBUGZ_ATTACHMENT_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const SAFE_ATTACHMENT_NAME = /^(?!\.\.?$)[^/\\\x00-\x1f\x7f]+$/;
 const SAFE_MIME_TYPE = /^[a-zA-Z0-9!#$&^_.+-]+\/[a-zA-Z0-9!#$&^_.+-]+$/;
+const POSITIVE_INT32_PATTERN = /^[1-9]\d{0,9}$/;
+const ALLOWED_ATTACHMENT_QUERY_PARAMS = new Set([
+  "pg",
+  "pgType",
+  "ixBugEvent",
+  "ixAttachment",
+  "sFileName",
+  "sPart",
+]);
+const FILE_ATTACHMENT_PG_TYPES = new Set(["pgFile", "pgDBAttachment", "pgWikiAttachment"]);
+
+function parsePositiveInt32(raw: string | undefined): number | undefined {
+  if (!raw || !POSITIVE_INT32_PATTERN.test(raw)) return undefined;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 0x7fff_ffff ? parsed : undefined;
+}
+
+export interface NormalizedFogBugzAttachmentUrl {
+  readonly url: string;
+  readonly attachmentId?: number;
+  readonly fileName?: string;
+}
+
+export type FogBugzAttachmentFetchResult =
+  | {
+      readonly ok: true;
+      readonly bytes: Uint8Array;
+      readonly contentType: string;
+      readonly contentDisposition: string;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: "invalid_url" | "unauthorized" | "not_found" | "too_large" | "network";
+    };
+
+/**
+ * Decodes residual HTML `&amp;` separators emitted by FogBugz `<sURL>` (`CAttachment.was` wraps
+ * literal `&amp;` inside `EncXML`), strips caller/public tokens, and restricts the URL to the
+ * authenticated `default.asp?pg=pgDownload` endpoint on the configured instance.
+ */
+export function normalizeFogBugzAttachmentUrl(
+  baseUrl: string,
+  rawUrl: string,
+): NormalizedFogBugzAttachmentUrl | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  let base: URL;
+  let parsed: URL;
+  try {
+    base = new URL(baseUrl);
+    if (base.protocol !== "http:" && base.protocol !== "https:") return null;
+    const decoded = trimmed.replaceAll("&amp;", "&");
+    parsed = new URL(decoded, base);
+  } catch {
+    return null;
+  }
+  const downloadPath = new URL("default.asp", base).pathname;
+  if (
+    parsed.origin !== base.origin ||
+    parsed.pathname !== downloadPath ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.hash !== ""
+  ) {
+    return null;
+  }
+  const params = new Map<string, string>();
+  for (const [name, paramValue] of parsed.searchParams.entries()) {
+    if (name === "token" || name === "sTicket") continue;
+    if (!ALLOWED_ATTACHMENT_QUERY_PARAMS.has(name) || params.has(name)) {
+      return null;
+    }
+    params.set(name, paramValue);
+  }
+  if (params.get("pg") !== "pgDownload") return null;
+  const pgType = params.get("pgType");
+  let attachmentId: number | undefined;
+  if (pgType && FILE_ATTACHMENT_PG_TYPES.has(pgType)) {
+    attachmentId = parsePositiveInt32(params.get("ixAttachment"));
+    if (attachmentId === undefined) return null;
+  } else if (pgType === "pgAttachment") {
+    const bugEventId = parsePositiveInt32(params.get("ixBugEvent"));
+    const part = params.get("sPart");
+    if (bugEventId === undefined || !part) return null;
+    attachmentId = parsePositiveInt32(params.get("ixAttachment"));
+  } else {
+    return null;
+  }
+  const canonical = new URL("default.asp", base);
+  for (const key of [...params.keys()].toSorted()) {
+    canonical.searchParams.set(key, params.get(key)!);
+  }
+  const rawFileName = params.get("sFileName")?.trim();
+  return {
+    url: canonical.href,
+    ...(attachmentId !== undefined ? { attachmentId } : {}),
+    ...(rawFileName ? { fileName: rawFileName } : {}),
+  };
+}
+
+function parseEventAttachmentUrl(
+  baseUrl: string,
+  rawUrl: string,
+): NormalizedFogBugzAttachmentUrl | null {
+  const strict = normalizeFogBugzAttachmentUrl(baseUrl, rawUrl);
+  if (strict) return strict;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const base = new URL(baseUrl);
+    if (base.protocol !== "http:" && base.protocol !== "https:") return null;
+    const parsed = new URL(trimmed.replaceAll("&amp;", "&"), base);
+    const downloadPath = new URL("default.asp", base).pathname;
+    if (
+      parsed.origin !== base.origin ||
+      parsed.pathname !== downloadPath ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.hash !== "" ||
+      parsed.searchParams.get("pg") !== "pgDownload"
+    ) {
+      return null;
+    }
+    parsed.searchParams.delete("token");
+    parsed.searchParams.delete("sTicket");
+    const attachmentId = parsePositiveInt32(parsed.searchParams.get("ixAttachment") ?? undefined);
+    return {
+      url: parsed.href,
+      ...(attachmentId !== undefined ? { attachmentId } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
 const CASE_WRITE_COMMANDS = new Set([
   "edit",
   "assign",
@@ -644,6 +779,88 @@ export class FogBugzApi {
     if (id(value(child(response, "session"), "ixPerson")) !== personId || !sessionCookie)
       throw new FogBugzError({ code: "authentication" });
     return sessionCookie;
+  }
+
+  async downloadAttachment(
+    sessionCookie: string,
+    rawUrl: string,
+  ): Promise<FogBugzAttachmentFetchResult> {
+    const normalized = normalizeFogBugzAttachmentUrl(this.baseUrl, rawUrl);
+    if (!normalized) return { ok: false, reason: "invalid_url" };
+    let response: Response;
+    try {
+      // Never follow redirects when sending the browser session cookie.
+      response = await this.fetch(new URL(normalized.url), {
+        method: "GET",
+        headers: { Cookie: `fbToken=${sessionCookie}` },
+        redirect: "manual",
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch {
+      return { ok: false, reason: "network" };
+    }
+    if (
+      response.status === 401 ||
+      response.status === 403 ||
+      (response.status >= 300 && response.status < 400)
+    ) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, reason: "unauthorized" };
+    }
+    if (response.status === 404 || response.status === 415) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, reason: "not_found" };
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, reason: "network" };
+    }
+    // FogBugz answers denied or missing native downloads with HTTP 200 and no Content-Disposition.
+    const contentDisposition = response.headers.get("content-disposition")?.trim() ?? "";
+    if (!contentDisposition) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, reason: "not_found" };
+    }
+    const contentLengthHeader = response.headers.get("content-length");
+    if (contentLengthHeader !== null) {
+      const declared = Number(contentLengthHeader);
+      if (Number.isFinite(declared) && declared > MAX_FOGBUGZ_ATTACHMENT_DOWNLOAD_BYTES) {
+        await response.body?.cancel().catch(() => {});
+        return { ok: false, reason: "too_large" };
+      }
+    }
+    const reader = response.body?.getReader();
+    if (!reader) {
+      return {
+        ok: true,
+        bytes: new Uint8Array(0),
+        contentType: response.headers.get("content-type") ?? "",
+        contentDisposition,
+      };
+    }
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        size += chunk.value.byteLength;
+        if (size > MAX_FOGBUGZ_ATTACHMENT_DOWNLOAD_BYTES) {
+          await reader.cancel().catch(() => {});
+          return { ok: false, reason: "too_large" };
+        }
+        chunks.push(chunk.value);
+      }
+    } catch {
+      await reader.cancel().catch(() => {});
+      return { ok: false, reason: "network" };
+    }
+    return {
+      ok: true,
+      bytes: new Uint8Array(Buffer.concat(chunks, size)),
+      contentType: response.headers.get("content-type") ?? "",
+      contentDisposition,
+    };
   }
 
   async person(token: string) {
@@ -1267,13 +1484,17 @@ export class FogBugzApi {
             const fileName = feld(att, "sFileName") ?? "";
             const rawUrl = feld(att, "sURL") ?? "";
             if (!fileName || !rawUrl) return null;
-            try {
-              return { fileName, url: new URL(rawUrl, this.baseUrl).href };
-            } catch {
-              return null;
-            }
+            const parsed = parseEventAttachmentUrl(this.baseUrl, rawUrl);
+            if (!parsed) return null;
+            return {
+              fileName,
+              url: parsed.url,
+              ...(parsed.attachmentId !== undefined ? { attachmentId: parsed.attachmentId } : {}),
+            };
           })
-          .filter((att): att is { fileName: string; url: string } => att !== null);
+          .filter(
+            (att): att is { fileName: string; url: string; attachmentId?: number } => att !== null,
+          );
         const rawReactions = meta && Array.isArray(meta.reactions) ? meta.reactions : undefined;
         const reactions = rawReactions?.flatMap((entry) => {
           const obj = asRecord(entry);

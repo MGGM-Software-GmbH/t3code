@@ -56,7 +56,9 @@ export type FogBugzLabel = typeof FogBugzLabel.Type;
 export const FogBugzCaseEventAttachment = Schema.Struct({
   fileName: Schema.String,
   url: Schema.String,
+  attachmentId: Schema.optionalKey(FogBugzId),
 });
+export type FogBugzCaseEventAttachment = typeof FogBugzCaseEventAttachment.Type;
 export const FogBugzReactionUser = Schema.Struct({
   id: FogBugzId,
   name: Schema.String,

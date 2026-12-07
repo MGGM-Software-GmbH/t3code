@@ -28,6 +28,8 @@ import type {
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
+import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
 import { WorkspaceFileDropOverlay } from "../chat/TimelineOverlays";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { RefreshIcon } from "../ui/refresh-icon";
@@ -449,6 +451,7 @@ function ConnectedCase({
   const [commentInternal, setCommentInternal] = useState(false);
   const [commentNoEmail, setCommentNoEmail] = useState(false);
   const [isFileDragActive, setIsFileDragActive] = useState(false);
+  const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [highlightedEventId, setHighlightedEventId] = useState<number | null>(
     initialEventId ?? null,
   );
@@ -464,6 +467,9 @@ function ConnectedCase({
     fogbugzEnvironment.issueDetail({ environmentId, input: target }),
   );
   const context = detail.data;
+  const allCaseAttachments = context
+    ? context.events.flatMap((event) => event.attachments ?? [])
+    : [];
   const editing = context?.case.editing;
   const operations = canWrite ? (editing?.operations ?? []) : [];
   const canEdit =
@@ -1957,6 +1963,7 @@ function ConnectedCase({
                       key={`pinned-${event.id}`}
                       domId={eventDomId(event.id, true)}
                       event={event}
+                      caseAttachments={allCaseAttachments}
                       caseUrl={context.url}
                       baseUrl={target.baseUrl}
                       environmentId={environmentId}
@@ -1968,6 +1975,7 @@ function ConnectedCase({
                       notification={notificationByEventId.get(event.id)}
                       disabled={locked}
                       onOpenCase={openLinkedCase}
+                      onImageExpand={setExpandedImage}
                       onEditEvent={(body, ohneMail) =>
                         runDirectAction(
                           {
@@ -2069,6 +2077,7 @@ function ConnectedCase({
                       key={event.id}
                       domId={eventDomId(event.id, false)}
                       event={event}
+                      caseAttachments={allCaseAttachments}
                       caseUrl={context.url}
                       baseUrl={target.baseUrl}
                       environmentId={environmentId}
@@ -2079,6 +2088,7 @@ function ConnectedCase({
                       notification={notificationByEventId.get(event.id)}
                       disabled={locked}
                       onOpenCase={openLinkedCase}
+                      onImageExpand={setExpandedImage}
                       onEditEvent={(body, ohneMail) =>
                         runDirectAction(
                           {
@@ -2152,6 +2162,7 @@ function ConnectedCase({
             target={target}
             latestEventId={editing.latestEventId}
             baseUrl={target.baseUrl}
+            caseAttachments={allCaseAttachments}
             ownerKey={`fogbugz-comment:${environmentId}:${JSON.stringify(target)}`}
             blocked={locked ? gt`Refreshing case…` : null}
             mggmView={mggmView}
@@ -2165,6 +2176,7 @@ function ConnectedCase({
             onInternalChange={handleInternalChange}
             noEmailChecked={commentNoEmail}
             onNoEmailChange={handleNoEmailChange}
+            onImageExpand={setExpandedImage}
             post={async ({ body, attachments }) => {
               const effectiveInternal = commentInternal && internalDisabledReason === null;
               const notifyPersonIds =
@@ -2211,6 +2223,9 @@ function ConnectedCase({
           />
         </div>
       )}
+      {expandedImage ? (
+        <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
+      ) : null}
     </div>
   );
 }

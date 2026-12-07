@@ -23,6 +23,7 @@ import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   SOURCE_CONTROL_MEDIA_ASSET,
+  type AssetResource,
 } from "@t3tools/contracts";
 import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
 import { useAtomValue } from "@effect/atom-react";
@@ -455,7 +456,12 @@ function safeUrl(value: string): string {
     : "";
 }
 
-function markdownUrlTransform(href: string) {
+const FOGBUGZ_ATTACHMENT_IMAGE_HREF = /^attachment:[1-9]\d{0,9}$/i;
+
+function markdownUrlTransform(href: string, key?: string, node?: HastElement) {
+  if (key === "src" && node?.tagName === "img" && FOGBUGZ_ATTACHMENT_IMAGE_HREF.test(href)) {
+    return href;
+  }
   if (parseAssistantCitationHref(href)) return href;
   if (parseComposerContextHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;
@@ -1198,6 +1204,29 @@ const ChatMarkdownRendererContext = React.createContext<
   ReturnType<typeof useChatMarkdownState>["componentState"]
 >(null!);
 
+export type MarkdownResolvedImage =
+  | {
+      readonly kind: "asset";
+      readonly environmentId: EnvironmentId;
+      readonly resource: Extract<AssetResource, { readonly _tag: "fogbugz-attachment" }>;
+      readonly fileName: string;
+    }
+  | {
+      readonly kind: "direct";
+      readonly src: string;
+      readonly fileName: string;
+    }
+  | {
+      readonly kind: "download";
+      readonly environmentId: EnvironmentId;
+      readonly resource: Extract<AssetResource, { readonly _tag: "fogbugz-attachment" }>;
+      readonly fileName: string;
+    };
+
+export const MarkdownImageResolverContext = React.createContext<
+  ((src: string) => MarkdownResolvedImage | null) | null
+>(null);
+
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
 
@@ -1754,6 +1783,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       resolvedTheme,
     } = use(ChatMarkdownRendererContext);
     const imageExpand = use(MarkdownLinkContext) ? undefined : expandMedia;
+    const resolveCustomImage = use(MarkdownImageResolverContext);
     const contextReference = typeof src === "string" ? parseComposerContextHref(src) : null;
     if (contextReference) {
       const label = alt || contextReference.contextId;
@@ -1772,6 +1802,59 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const copyMarkdown = markdownImageCopy(altText, srcString, authoredTitle);
     const { className, style: _style, width, height, ...imageProps } = props;
     const authoredSizeStyle = authoredImageSizeStyle(width, height);
+    const customImage = resolveCustomImage ? resolveCustomImage(srcString || classifiedSrc) : null;
+    if (customImage !== null) {
+      const displayAlt = altText || customImage.fileName;
+      if (customImage.kind === "asset") {
+        return (
+          <ChatMarkdownAssetImage
+            environmentId={customImage.environmentId}
+            resource={customImage.resource}
+            alt={displayAlt}
+            kind="image"
+            copyMarkdown={copyMarkdown}
+            standalone={standalone}
+            className={className}
+            style={authoredSizeStyle}
+            imageProps={imageProps}
+            framed={false}
+            onImageExpand={imageExpand}
+          />
+        );
+      }
+      if (customImage.kind === "direct") {
+        return (
+          <ChatMarkdownImage
+            key={customImage.src}
+            src={customImage.src}
+            alt={displayAlt}
+            copyMarkdown={copyMarkdown}
+            standalone={standalone}
+            className={className}
+            style={authoredSizeStyle}
+            imageProps={imageProps}
+            actionsSource={{ kind: "image", name: customImage.fileName, src: customImage.src }}
+            onImageExpand={imageExpand}
+          />
+        );
+      }
+      return (
+        <ChatMarkdownImageFallback
+          alt={displayAlt}
+          copyMarkdown={copyMarkdown}
+          kind="image"
+          actionsSource={{
+            kind: "image",
+            name: customImage.fileName,
+            src: null,
+            asset: {
+              environmentId: customImage.environmentId,
+              resource: customImage.resource,
+            },
+          }}
+        />
+      );
+    }
     const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
     const mediaKind = mediaKindFromPath(classifiedSrc);
     if (mediaKind === "audio") {

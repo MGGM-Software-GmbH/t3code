@@ -1,8 +1,11 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
+  FOGBUGZ_ATTACHMENT_ASSET,
   FogBugzError,
   ProjectId,
   WS_METHODS,
+  type AssetCreateUrlInput,
+  type AssetCreateUrlResult,
   type FogBugzCase,
   type FogBugzCaseContext,
   type FogBugzCaseContextInput,
@@ -62,6 +65,7 @@ function parityFixture(
     threads?: FakeThread[];
     omitHinweise?: boolean;
     extraContext?: Partial<FogBugzCaseContext>;
+    onAssetCreateUrl?: (input: AssetCreateUrlInput) => Effect.Effect<AssetCreateUrlResult, unknown>;
   } = {},
 ) {
   const projectId = ProjectId.make("project-render");
@@ -541,6 +545,7 @@ function parityFixture(
         ...options.extraContext,
       });
     },
+    ...(options.onAssetCreateUrl ? { [WS_METHODS.assetsCreateUrl]: options.onAssetCreateUrl } : {}),
     [WS_METHODS.issuesList]: (_input: IssueListInput) =>
       Effect.succeed({
         viewers: {},
@@ -1995,5 +2000,229 @@ it("stages files dropped onto the FogBugz panel and inserts pasted images at the
       "spec.txt",
       "screenshot-1733529600000.png",
     ]);
+  }
+});
+
+async function makeCanvasPngBlob(
+  width: number,
+  height: number,
+  background: string,
+  accent: string,
+  label: string,
+): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, width, 28);
+  ctx.strokeStyle = "rgba(255,255,255,0.25)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(12, 42, width - 24, height - 56);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "600 14px sans-serif";
+  ctx.fillText(label, 20, 20);
+  ctx.font = "500 13px sans-serif";
+  ctx.fillText(`${width}x${height} PNG`, 24, 72);
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("Canvas PNG failed"))),
+      "image/png",
+    );
+  });
+}
+
+it("renders inline markdown images, standalone image thumbnails, signed non-image downloads, and pending pasted image previews", async () => {
+  const inlineBlob = await makeCanvasPngBlob(360, 140, "#1d3557", "#2a9d8f", "Inline screenshot");
+  const refBlob = await makeCanvasPngBlob(260, 110, "#3d2c5e", "#7c3aed", "attachment:42 ref");
+  const standaloneBlob = await makeCanvasPngBlob(
+    320,
+    160,
+    "#1f2937",
+    "#2563eb",
+    "Standalone diagram",
+  );
+  const pastedBlob = await makeCanvasPngBlob(240, 120, "#3b1d2a", "#e11d48", "Pasted preview");
+  const inlineUrl = URL.createObjectURL(inlineBlob);
+  const refUrl = URL.createObjectURL(refBlob);
+  const standaloneUrl = URL.createObjectURL(standaloneBlob);
+  const createdAssets: Array<AssetCreateUrlInput["resource"]> = [];
+
+  try {
+    const baseUrl = "https://fogbugz.example/FogBugz/";
+    const inlineAttachmentUrl = `${baseUrl}default.asp?ixAttachment=41&pg=pgDownload&pgType=pgFile&sFileName=screenshot-inline.png`;
+    const refAttachmentUrl = `${baseUrl}default.asp?ixAttachment=42&pg=pgDownload&pgType=pgFile&sFileName=legacy-shot.png`;
+    const standaloneImageUrl = `${baseUrl}default.asp?ixAttachment=43&pg=pgDownload&pgType=pgFile&sFileName=diagram.png`;
+    const pdfUrl = `${baseUrl}default.asp?ixAttachment=44&pg=pgDownload&pgType=pgFile&sFileName=report.pdf`;
+    const svgUrl = `${baseUrl}default.asp?ixAttachment=45&pg=pgDownload&pgType=pgFile&sFileName=vector.svg`;
+    const codeMentionedUrl = `${baseUrl}default.asp?ixAttachment=46&pg=pgDownload&pgType=pgFile&sFileName=code-only.png`;
+
+    const imageEvents: FogBugzCaseEvent[] = [
+      {
+        id: 951,
+        author: "Manuel Stolte",
+        createdAt: "2026-12-07T02:11:00Z",
+        verb: "Edited",
+        evtDescription: "Bearbeitet von Manuel Stolte",
+        text: [
+          "Inline image by filename:",
+          "![screenshot-inline](screenshot-inline.png)",
+          "Text after inline image.",
+          "",
+          "Referenced image by attachment ID:",
+          "",
+          "![legacy-shot](attachment:42)",
+          "",
+          "Code mention must not suppress standalone card: `![ignored](code-only.png)`",
+          "```md",
+          "![fenced](diagram.png)",
+          "```",
+        ].join("\n"),
+        attachments: [
+          { fileName: "screenshot-inline.png", url: inlineAttachmentUrl, attachmentId: 41 },
+          { fileName: "diagram.png", url: standaloneImageUrl, attachmentId: 43 },
+          { fileName: "code-only.png", url: codeMentionedUrl, attachmentId: 46 },
+          { fileName: "report.pdf", url: pdfUrl, attachmentId: 44 },
+          { fileName: "vector.svg", url: svgUrl, attachmentId: 45 },
+        ],
+      },
+      {
+        id: 950,
+        author: "Alex Developer",
+        createdAt: "2026-12-06T12:00:00Z",
+        verb: "Opened",
+        evtDescription: "Opened by Alex Developer",
+        text: "Earlier attachment referenced from follow-up entry.",
+        attachments: [{ fileName: "legacy-shot.png", url: refAttachmentUrl, attachmentId: 42 }],
+      },
+    ];
+
+    const { environment } = parityFixture({
+      omitHinweise: true,
+      extraContext: { events: imageEvents },
+      onAssetCreateUrl: (input) => {
+        createdAssets.push(input.resource);
+        if (input.resource._tag !== FOGBUGZ_ATTACHMENT_ASSET) {
+          return Effect.succeed({
+            relativeUrl: "/api/assets/other/file.bin",
+            expiresAt: 4_102_444_800_000,
+          });
+        }
+        const name = input.resource.fileName ?? "attachment";
+        if (input.resource.disposition === "inline") {
+          const blobHref =
+            name === "screenshot-inline.png"
+              ? inlineUrl
+              : name === "legacy-shot.png"
+                ? refUrl
+                : standaloneUrl;
+          return Effect.succeed({ relativeUrl: blobHref, expiresAt: 4_102_444_800_000 });
+        }
+        return Effect.succeed({
+          relativeUrl: `/api/assets/signed-fogbugz/${encodeURIComponent(name)}`,
+          expiresAt: 4_102_444_800_000,
+        });
+      },
+    });
+    using _env = environment;
+    await using screen = await mountRoute("/issues");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "#100 External ticket without XT project" }),
+    );
+    await expect.element(screen.getByText(/Inline image by filename:/)).toBeVisible();
+
+    // Inline markdown images load via fogbugz-attachment proxy with naturalWidth > 0 (not Image unavailable).
+    await vi.waitFor(
+      () => {
+        const inlineImg = document.querySelector<HTMLImageElement>('img[alt="screenshot-inline"]');
+        const refImg = document.querySelector<HTMLImageElement>('img[alt="legacy-shot"]');
+        expect(inlineImg?.complete && inlineImg.naturalWidth > 0).toBe(true);
+        expect(refImg?.complete && refImg.naturalWidth > 0).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+    const standaloneImgEl = document.querySelector<HTMLImageElement>('img[alt="diagram.png"]');
+    standaloneImgEl?.scrollIntoView({ block: "center" });
+    await vi.waitFor(
+      () => {
+        const standaloneImg = document.querySelector<HTMLImageElement>('img[alt="diagram.png"]');
+        const codeOnlyImg = document.querySelector<HTMLImageElement>('img[alt="code-only.png"]');
+        expect(standaloneImg?.complete && standaloneImg.naturalWidth > 0).toBe(true);
+        expect(codeOnlyImg?.complete && codeOnlyImg.naturalWidth > 0).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+    expect(document.body.textContent).not.toContain("Image unavailable");
+
+    // Inline-referenced raster image is suppressed from its event's bottom attachment strip.
+    expect(document.querySelector('a[download="screenshot-inline.png"]')).toBeNull();
+    expect(document.querySelector('figure img[alt="screenshot-inline.png"]')).toBeNull();
+
+    // Standalone images expose download links and open T3's lightbox when clicked.
+    expect(document.querySelector('a[download="diagram.png"]')).not.toBeNull();
+    expect(document.querySelector('a[download="code-only.png"]')).not.toBeNull();
+
+    // Non-image PDF and SVG stay signed /api/assets download links (never raw unauthenticated default.asp).
+    const pdfLink = document.querySelector<HTMLAnchorElement>('a[download="report.pdf"]');
+    const svgLink = document.querySelector<HTMLAnchorElement>('a[download="vector.svg"]');
+    expect(pdfLink?.getAttribute("href")).toContain("/api/assets/signed-fogbugz/report.pdf");
+    expect(svgLink?.getAttribute("href")).toContain("/api/assets/signed-fogbugz/vector.svg");
+    expect(document.querySelector('a[href*="default.asp?pg=pgDownload"]')).toBeNull();
+    expect(
+      createdAssets.some(
+        (res) =>
+          res._tag === FOGBUGZ_ATTACHMENT_ASSET &&
+          res.fileName === "report.pdf" &&
+          res.disposition === "attachment",
+      ),
+    ).toBe(true);
+    expect(
+      createdAssets.some(
+        (res) =>
+          res._tag === FOGBUGZ_ATTACHMENT_ASSET &&
+          res.fileName === "screenshot-inline.png" &&
+          res.disposition === "inline",
+      ),
+    ).toBe(true);
+
+    // Pasting a PNG shows a live thumbnail in the composer chip bar AND renders in Markdown Preview.
+    const textarea = screen
+      .getByRole("textbox", { name: "Add a comment" })
+      .element() as HTMLTextAreaElement;
+    textarea.focus();
+    const dt = new DataTransfer();
+    dt.items.add(new File([pastedBlob], "pasted-shot.png", { type: "image/png" }));
+    textarea.dispatchEvent(
+      new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }),
+    );
+    await vi.waitFor(() => {
+      const chipImg = document.querySelector<HTMLImageElement>(
+        '[data-testid="fogbugz-composer-chips"] img[alt="pasted-shot.png"]',
+      );
+      expect(chipImg?.complete && chipImg.naturalWidth > 0).toBe(true);
+    });
+
+    // Enable Markdown toolbar + Preview mode to verify pending inline image rendering before submit.
+    await userEvent.click(screen.getByRole("button", { name: "Toggle formatting toolbar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await vi.waitFor(() => {
+      const previewImg = document.querySelector<HTMLImageElement>('img[alt="pasted-shot"]');
+      expect(previewImg?.complete && previewImg.naturalWidth > 0).toBe(true);
+    });
+
+    // Clicking standalone image opens ExpandedImageDialog lightbox in a portal and Escape closes it.
+    await userEvent.click(screen.getByRole("button", { name: "Preview diagram.png" }));
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+  } finally {
+    URL.revokeObjectURL(inlineUrl);
+    URL.revokeObjectURL(refUrl);
+    URL.revokeObjectURL(standaloneUrl);
   }
 });

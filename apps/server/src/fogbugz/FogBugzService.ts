@@ -24,6 +24,7 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -38,9 +39,21 @@ import type { ServerSettingsService } from "../serverSettings.ts";
 import {
   decodeFogBugzAttachments,
   FogBugzApi,
+  normalizeFogBugzAttachmentUrl,
   normalizeFogBugzUrl,
   type FogBugzCaseState,
 } from "./FogBugzApi.ts";
+
+export type FogBugzAttachmentDownloadResult =
+  | {
+      readonly kind: "ok";
+      readonly bytes: Uint8Array;
+      readonly contentType: string;
+      readonly fileName?: string;
+    }
+  | { readonly kind: "invalid" | "not_found" | "too_large" | "upstream_error" };
+
+const BROWSER_SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
 
 export class FogBugzService extends Context.Service<
   FogBugzService,
@@ -73,6 +86,10 @@ export class FogBugzService extends Context.Service<
     browserSession: (
       threadId: ThreadId,
     ) => Effect.Effect<{ url: string; baseUrl: string; cookie: string }, FogBugzError>;
+    attachmentBaseUrl: () => Effect.Effect<string | null, FogBugzError>;
+    downloadAttachment: (
+      url: string,
+    ) => Effect.Effect<FogBugzAttachmentDownloadResult, FogBugzError>;
     caseGitRepository: (threadId: ThreadId) => Effect.Effect<
       {
         connectionId: string;
@@ -188,6 +205,14 @@ export const layer = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const lock = yield* Semaphore.make(1);
+    const browserSessionLock = yield* Semaphore.make(1);
+    let cachedBrowserSession: {
+      readonly connectionId: string;
+      readonly baseUrl: string;
+      readonly personId: number;
+      readonly cookie: string;
+      readonly expiresAt: number;
+    } | null = null;
     const crypto = yield* SecureRandom.SecureRandom;
     const decodeConnection = Schema.decodeEffect(Schema.fromJsonString(FogBugzConnection));
     const encodeConnection = Schema.encodeEffect(Schema.fromJsonString(FogBugzConnection));
@@ -198,9 +223,15 @@ export const layer = Layer.effect(
       return rows[0] ? yield* decodeConnection(rows[0].payload) : null;
     }, Effect.mapError(storageError));
     const saveConnection = (value: FogBugzConnection, mcpRegistration: string) =>
-      sql`INSERT INTO fogbugz_connection (id, payload) VALUES (1, ${JSON.stringify({ ...value, mcpRegistration })}) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload`.pipe(
-        Effect.asVoid,
-        Effect.mapError(storageError),
+      Effect.sync(() => {
+        cachedBrowserSession = null;
+      }).pipe(
+        Effect.andThen(
+          sql`INSERT INTO fogbugz_connection (id, payload) VALUES (1, ${JSON.stringify({ ...value, mcpRegistration })}) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload`.pipe(
+            Effect.asVoid,
+            Effect.mapError(storageError),
+          ),
+        ),
       );
     const authenticated = Effect.fn("FogBugz.authenticated")(function* () {
       const current = yield* connection();
@@ -225,9 +256,15 @@ export const layer = Layer.effect(
       }).pipe(
         Effect.tapError((error) =>
           error.code === "authentication"
-            ? sql`UPDATE fogbugz_connection SET payload = json_set(payload, '$.authenticated', json('false')) WHERE id = 1 AND json_extract(payload, '$.id') = ${current.id} AND json_extract(payload, '$.baseUrl') = ${current.baseUrl} AND json_extract(payload, '$.authenticated') = 1`.pipe(
-                Effect.asVoid,
-                Effect.mapError(storageError),
+            ? Effect.sync(() => {
+                cachedBrowserSession = null;
+              }).pipe(
+                Effect.andThen(
+                  sql`UPDATE fogbugz_connection SET payload = json_set(payload, '$.authenticated', json('false')) WHERE id = 1 AND json_extract(payload, '$.id') = ${current.id} AND json_extract(payload, '$.baseUrl') = ${current.baseUrl} AND json_extract(payload, '$.authenticated') = 1`.pipe(
+                    Effect.asVoid,
+                    Effect.mapError(storageError),
+                  ),
+                ),
               )
             : error.code === "project_groups_unsupported" ||
                 (invalidateUnsupported && error.code === "unsupported")
@@ -738,6 +775,7 @@ export const layer = Layer.effect(
               .pipe(Effect.mapError(storageError));
             if (previous)
               yield* secrets.remove(`fogbugz-${previous.id}`).pipe(Effect.mapError(storageError));
+            cachedBrowserSession = null;
           }),
         );
       }),
@@ -1360,6 +1398,86 @@ export const layer = Layer.effect(
             );
           }),
         );
+      }),
+      attachmentBaseUrl: Effect.fn("FogBugz.attachmentBaseUrl")(function* () {
+        const current = yield* connection();
+        return current && current.authenticated ? current.baseUrl : null;
+      }),
+      downloadAttachment: Effect.fn("FogBugz.downloadAttachment")(function* (rawUrl) {
+        const { current, api } = yield* authenticated();
+        const normalized = normalizeFogBugzAttachmentUrl(current.baseUrl, rawUrl);
+        if (!normalized) return { kind: "invalid" } as const;
+
+        const acquireCookie = (forceRefresh: boolean) =>
+          browserSessionLock.withPermit(
+            Effect.gen(function* () {
+              const now = yield* Clock.currentTimeMillis;
+              if (
+                !forceRefresh &&
+                cachedBrowserSession !== null &&
+                cachedBrowserSession.connectionId === current.id &&
+                cachedBrowserSession.baseUrl === current.baseUrl &&
+                cachedBrowserSession.personId === current.personId &&
+                cachedBrowserSession.expiresAt > now
+              ) {
+                return { cookie: cachedBrowserSession.cookie, fromCache: true as const };
+              }
+              const fresh = yield* call(
+                async (freshApi, freshToken, freshConnection) => ({
+                  connection: freshConnection,
+                  cookie: await freshApi.browserSession(freshToken, freshConnection.personId),
+                }),
+                true,
+              );
+              const refreshedAt = yield* Clock.currentTimeMillis;
+              cachedBrowserSession = {
+                connectionId: fresh.connection.id,
+                baseUrl: fresh.connection.baseUrl,
+                personId: fresh.connection.personId,
+                cookie: fresh.cookie,
+                expiresAt: refreshedAt + BROWSER_SESSION_CACHE_TTL_MS,
+              };
+              if (
+                fresh.connection.id !== current.id ||
+                fresh.connection.baseUrl !== current.baseUrl
+              ) {
+                return yield* new FogBugzError({ code: "access" });
+              }
+              return { cookie: fresh.cookie, fromCache: false as const };
+            }),
+          );
+
+        const initial = yield* acquireCookie(false);
+        let fetched = yield* Effect.promise(() =>
+          api.downloadAttachment(initial.cookie, normalized.url),
+        );
+        // Retry once with a fresh session cookie because FogBugz returns blank 200 or redirect on expiry.
+        if (
+          !fetched.ok &&
+          initial.fromCache &&
+          (fetched.reason === "unauthorized" || fetched.reason === "not_found")
+        ) {
+          const refreshed = yield* acquireCookie(true);
+          fetched = yield* Effect.promise(() =>
+            api.downloadAttachment(refreshed.cookie, normalized.url),
+          );
+        }
+        if (!fetched.ok) {
+          if (fetched.reason === "unauthorized") {
+            cachedBrowserSession = null;
+            return { kind: "not_found" } as const;
+          }
+          if (fetched.reason === "invalid_url") return { kind: "invalid" } as const;
+          if (fetched.reason === "too_large") return { kind: "too_large" } as const;
+          if (fetched.reason === "not_found") return { kind: "not_found" } as const;
+          return { kind: "upstream_error" } as const;
+        }
+        return {
+          kind: "ok" as const,
+          bytes: fetched.bytes,
+          contentType: fetched.contentType,
+          ...(normalized.fileName !== undefined ? { fileName: normalized.fileName } : {}),
+        };
       }),
       linkThread: Effect.fn("FogBugz.linkThread")(function* (input) {
         return yield* lock.withPermit(

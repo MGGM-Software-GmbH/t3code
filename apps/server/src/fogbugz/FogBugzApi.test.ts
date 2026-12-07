@@ -1092,4 +1092,130 @@ describe("FogBugz API", () => {
     expect(details.events[0]?.eventType).toBe(2);
     expect(details.events[1]?.eventType).toBeUndefined();
   });
+
+  it("decodes double-encoded attachment URLs, extracts attachmentId, and enforces safe authenticated downloads", async () => {
+    const pngBytes = Uint8Array.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const calls: Array<{
+      url: string;
+      cookie: string | null;
+      redirect: string | undefined;
+    }> = [];
+    let downloadMode: "ok" | "blank200" | "redirect" | "oversizeHeader" | "status403" = "ok";
+
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      const target = String(input);
+      if (target.endsWith("/api.asp")) {
+        return new Response(
+          `<response><cases><case><ixBug>42</ixBug><events><event><ixBugEvent>601</ixBugEvent><sPerson>Dev</sPerson><dt>2026-12-07T02:11:00Z</dt><s>![shot](shot.png)</s><rgAttachments><attachment><sFileName>shot.png</sFileName><sURL>default.asp?pg=pgDownload&amp;amp;pgType=pgFile&amp;amp;ixBugEvent=601&amp;amp;ixAttachment=77&amp;amp;sFileName=shot.png&amp;amp;sTicket=secret-ticket&amp;amp;token=leaked-token</sURL></attachment><attachment><sFileName>evil.png</sFileName><sURL>https://evil.example/default.asp?pg=pgDownload&amp;pgType=pgFile&amp;ixAttachment=88</sURL></attachment></rgAttachments></event></events></case></cases></response>`,
+        );
+      }
+      const headers = new Headers(init?.headers);
+      calls.push({ url: target, cookie: headers.get("cookie"), redirect: init?.redirect });
+      if (downloadMode === "blank200") {
+        return new Response(" ", { status: 200, headers: { "content-type": "text/html" } });
+      }
+      if (downloadMode === "redirect") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://evil.example/steal" },
+        });
+      }
+      if (downloadMode === "oversizeHeader") {
+        return new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-disposition": 'attachment; filename="huge.bin"',
+            "content-length": String(60 * 1024 * 1024),
+          },
+        });
+      }
+      if (downloadMode === "status403") {
+        return new Response("denied", { status: 403 });
+      }
+      return new Response(pngBytes, {
+        status: 200,
+        headers: {
+          "content-type": "image/png",
+          "content-disposition": 'inline; filename="shot.png"',
+        },
+      });
+    });
+
+    const api = new FogBugzApi("https://fogbugz.example/", fetch);
+    const details = await api.caseDetails("tok", 42, false);
+    expect(details.events[0]?.attachments).toEqual([
+      {
+        fileName: "shot.png",
+        attachmentId: 77,
+        url: "https://fogbugz.example/default.asp?ixAttachment=77&ixBugEvent=601&pg=pgDownload&pgType=pgFile&sFileName=shot.png",
+      },
+    ]);
+
+    const okResult = await api.downloadAttachment(
+      "session-cookie-value",
+      "default.asp?pg=pgDownload&amp;pgType=pgFile&amp;ixAttachment=77&amp;sFileName=shot.png&amp;token=caller-token&amp;sTicket=caller-ticket",
+    );
+    expect(okResult).toMatchObject({ ok: true, contentType: "image/png" });
+    if (okResult.ok) expect(Array.from(okResult.bytes)).toEqual(Array.from(pngBytes));
+    expect(calls.at(-1)).toEqual({
+      url: "https://fogbugz.example/default.asp?ixAttachment=77&pg=pgDownload&pgType=pgFile&sFileName=shot.png",
+      cookie: "fbToken=session-cookie-value",
+      redirect: "manual",
+    });
+
+    // Reject SSRF, disallowed pgType, unknown/duplicate params, and bad references before fetch.
+    const countBeforeRejects = calls.length;
+    for (const badUrl of [
+      "https://foreign.example/default.asp?pg=pgDownload&pgType=pgFile&ixAttachment=77",
+      "https://fogbugz.example/api.asp?pg=pgDownload&pgType=pgFile&ixAttachment=77",
+      "https://fogbugz.example/default.asp?pg=pgDownload&pgType=pgSourceControlScript&ixAttachment=77",
+      "https://fogbugz.example/default.asp?pg=pgDownload&pgType=pgFile&ixAttachment=abc",
+      "https://fogbugz.example/default.asp?pg=pgDownload&pgType=pgFile&ixAttachment=77&cmd=edit",
+      "https://fogbugz.example/default.asp?pg=pgDownload&pg=pgAdmin&pgType=pgFile&ixAttachment=77",
+      "https://fogbugz.example/default.asp?pg=pgDownload&pgType=pgAttachment&ixBugEvent=601",
+    ]) {
+      expect(await api.downloadAttachment("session-cookie-value", badUrl)).toEqual({
+        ok: false,
+        reason: "invalid_url",
+      });
+    }
+    expect(calls.length).toBe(countBeforeRejects);
+
+    // Denied/missing downloads return HTTP 200 without Content-Disposition in FogBugz.
+    downloadMode = "blank200";
+    expect(
+      await api.downloadAttachment("session-cookie-value", details.events[0]!.attachments![0]!.url),
+    ).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+
+    // Redirects are never followed and map to unauthorized for single cookie refresh.
+    downloadMode = "redirect";
+    expect(
+      await api.downloadAttachment("session-cookie-value", details.events[0]!.attachments![0]!.url),
+    ).toEqual({
+      ok: false,
+      reason: "unauthorized",
+    });
+
+    downloadMode = "status403";
+    expect(
+      await api.downloadAttachment("session-cookie-value", details.events[0]!.attachments![0]!.url),
+    ).toEqual({
+      ok: false,
+      reason: "unauthorized",
+    });
+
+    downloadMode = "oversizeHeader";
+    expect(
+      await api.downloadAttachment("session-cookie-value", details.events[0]!.attachments![0]!.url),
+    ).toEqual({
+      ok: false,
+      reason: "too_large",
+    });
+  });
 });

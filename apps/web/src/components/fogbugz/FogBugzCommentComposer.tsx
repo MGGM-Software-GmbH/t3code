@@ -5,6 +5,7 @@ import {
 import type {
   EnvironmentId,
   FogBugzAttachmentUpload,
+  FogBugzCaseEventAttachment,
   FogBugzEditTarget,
   ProjectId,
 } from "@t3tools/contracts";
@@ -20,11 +21,19 @@ import {
   PenLineIcon,
   XIcon,
 } from "lucide-react";
-import { useImperativeHandle, useRef, useState, type ClipboardEvent, type Ref } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type Ref,
+} from "react";
 import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 import { ComposerSurface } from "../chat/ComposerSurface";
+import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
 import { splitTransferredFiles } from "../chat/workspaceFileDrop";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
 import { readableFailure } from "../pullRequest/pullRequestDetail.logic";
@@ -33,6 +42,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
+import { createPendingImagePreviewUrl } from "./fogbugzAttachments";
 import { FogBugzMarkdownBody } from "./FogBugzMarkdownBody";
 import { FogBugzMarkdownToolbar } from "./FogBugzMarkdownToolbar";
 import { FogBugzNotifyPicker, type SelectedNotifyPerson } from "./FogBugzNotifyPicker";
@@ -123,6 +133,7 @@ export interface PendingFogBugzAttachment extends FogBugzAttachmentUpload {
   readonly id: string;
   readonly size: number;
   readonly inlineImage?: boolean | undefined;
+  readonly previewUrl?: string | undefined;
 }
 
 function formatFileSize(bytes: number): string {
@@ -151,6 +162,7 @@ export function FogBugzCommentComposer({
   target,
   latestEventId,
   baseUrl,
+  caseAttachments,
   ownerKey,
   blocked,
   mggmView,
@@ -164,6 +176,7 @@ export function FogBugzCommentComposer({
   onInternalChange,
   noEmailChecked,
   onNoEmailChange,
+  onImageExpand,
   post,
 }: {
   ref?: Ref<FogBugzCommentComposerHandle> | undefined;
@@ -172,6 +185,7 @@ export function FogBugzCommentComposer({
   target: typeof FogBugzEditTarget.Type;
   latestEventId: number;
   baseUrl: string;
+  caseAttachments?: ReadonlyArray<FogBugzCaseEventAttachment> | undefined;
   ownerKey: string;
   blocked: string | null;
   mggmView: boolean;
@@ -185,6 +199,7 @@ export function FogBugzCommentComposer({
   onInternalChange: (checked: boolean) => void;
   noEmailChecked: boolean;
   onNoEmailChange: (checked: boolean) => void;
+  onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   post: (input: {
     body: string;
     attachments: ReadonlyArray<FogBugzAttachmentUpload>;
@@ -206,6 +221,28 @@ export function FogBugzCommentComposer({
   const inFlightNamesRef = useRef<Set<string>>(new Set());
   const inFlightSlotsRef = useRef(0);
   const inFlightBytesRef = useRef(0);
+  const ownedPreviewUrlsRef = useRef<Set<string>>(new Set());
+
+  const revokePreviewUrl = (url: string | undefined) => {
+    if (!url || !ownedPreviewUrlsRef.current.has(url)) return;
+    ownedPreviewUrlsRef.current.delete(url);
+    if (typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Revokes owned browser blob object URLs when the composer unmounts.
+  useEffect(() => {
+    const owned = ownedPreviewUrlsRef.current;
+    return () => {
+      for (const url of owned) {
+        if (typeof URL.revokeObjectURL === "function") {
+          URL.revokeObjectURL(url);
+        }
+      }
+      owned.clear();
+    };
+  }, [ownedPreviewUrlsRef]);
 
   const updateBody = (next: string) => {
     latestBodyRef.current = next;
@@ -213,6 +250,14 @@ export function FogBugzCommentComposer({
   };
 
   const updateAttachments = (next: ReadonlyArray<PendingFogBugzAttachment>) => {
+    const keptUrls = new Set(
+      next.map((item) => item.previewUrl).filter((url): url is string => url !== undefined),
+    );
+    for (const previous of latestAttachmentsRef.current) {
+      if (previous.previewUrl && !keptUrls.has(previous.previewUrl)) {
+        revokePreviewUrl(previous.previewUrl);
+      }
+    }
     latestAttachmentsRef.current = next;
     setAttachments(next);
   };
@@ -353,6 +398,7 @@ export function FogBugzCommentComposer({
     for (const { file, trimmedName } of accepted) {
       const contentBase64 = await readFileAsBase64(file).catch(() => null);
       if (uploadGenerationRef.current !== generation) {
+        for (const pending of next) revokePreviewUrl(pending.previewUrl);
         releaseReservation();
         return;
       }
@@ -367,12 +413,15 @@ export function FogBugzCommentComposer({
       const rawMime = file.type.trim();
       const mimeType =
         rawMime.length > 0 && rawMime.length <= 255 ? rawMime : "application/octet-stream";
+      const previewUrl = createPendingImagePreviewUrl(file, trimmedName);
+      if (previewUrl) ownedPreviewUrlsRef.current.add(previewUrl);
       next.push({
         id: `att-${++attachmentSeq.current}`,
         name: trimmedName,
         mimeType,
         contentBase64,
         size: file.size,
+        ...(previewUrl ? { previewUrl } : {}),
       });
     }
     releaseReservation();
@@ -385,6 +434,7 @@ export function FogBugzCommentComposer({
           merged.length >= MAX_ATTACHMENTS ||
           currentTotalBytes + candidate.size > MAX_TOTAL_ATTACHMENT_BYTES
         ) {
+          revokePreviewUrl(candidate.previewUrl);
           skippedByConcurrentLimit = true;
           continue;
         }
@@ -593,6 +643,8 @@ export function FogBugzCommentComposer({
       const rawMime = item.file.type.trim();
       const mimeType =
         rawMime.length > 0 && rawMime.length <= 255 ? rawMime : "application/octet-stream";
+      const previewUrl = createPendingImagePreviewUrl(item.file, item.fileName);
+      if (previewUrl) ownedPreviewUrlsRef.current.add(previewUrl);
       replaceToken(item.placeholderToken, item.markdown);
       updateAttachments([
         ...merged,
@@ -603,6 +655,7 @@ export function FogBugzCommentComposer({
           contentBase64,
           size: item.file.size,
           inlineImage: true,
+          ...(previewUrl ? { previewUrl } : {}),
         },
       ]);
     }
@@ -737,6 +790,74 @@ export function FogBugzCommentComposer({
                 ))}
                 {visibleAttachments.map((attachment) => {
                   const attachmentLabel = `${attachment.name} (${formatFileSize(attachment.size)})`;
+                  const removeAttachment = () => {
+                    updateAttachments(
+                      latestAttachmentsRef.current.filter((item) => item.id !== attachment.id),
+                    );
+                    if (attachment.inlineImage) {
+                      updateBody(stripInlineImageMarkdown(latestBodyRef.current, attachment.name));
+                    }
+                  };
+                  if (attachment.previewUrl) {
+                    const previewSrc = attachment.previewUrl;
+                    return (
+                      <SharedTooltipTrigger
+                        key={attachment.id}
+                        label={attachmentLabel}
+                        render={
+                          <span className="inline-flex h-11 max-w-full items-center gap-2 rounded-md border border-border/75 bg-muted/45 py-1 pr-2 pl-1" />
+                        }
+                      >
+                        {onImageExpand ? (
+                          <button
+                            type="button"
+                            aria-label={gt`Preview ${{ name: attachment.name }}`}
+                            onClick={() =>
+                              onImageExpand({
+                                images: [
+                                  {
+                                    src: previewSrc,
+                                    name: attachment.name,
+                                    mimeType: attachment.mimeType,
+                                  },
+                                ],
+                                index: 0,
+                              })
+                            }
+                            className="size-8 shrink-0 cursor-zoom-in overflow-hidden rounded-xs border border-border/60 bg-background focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            <img
+                              src={previewSrc}
+                              alt={attachment.name}
+                              draggable={false}
+                              className="size-full object-cover"
+                            />
+                          </button>
+                        ) : (
+                          <span className="size-8 shrink-0 overflow-hidden rounded-xs border border-border/60 bg-background">
+                            <img
+                              src={previewSrc}
+                              alt={attachment.name}
+                              draggable={false}
+                              className="size-full object-cover"
+                            />
+                          </span>
+                        )}
+                        <span className="max-w-44 min-w-0 truncate text-xs text-foreground">
+                          {attachmentLabel}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={locked}
+                          aria-label={gt`Remove attachment ${{ name: attachment.name }}`}
+                          onClick={removeAttachment}
+                          className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                        >
+                          <XIcon aria-hidden className="size-3" />
+                        </button>
+                      </SharedTooltipTrigger>
+                    );
+                  }
                   return (
                     <SharedTooltipTrigger
                       key={attachment.id}
@@ -753,18 +874,7 @@ export function FogBugzCommentComposer({
                         <ContextChipAction
                           disabled={locked}
                           aria-label={gt`Remove attachment ${{ name: attachment.name }}`}
-                          onClick={() => {
-                            updateAttachments(
-                              latestAttachmentsRef.current.filter(
-                                (item) => item.id !== attachment.id,
-                              ),
-                            );
-                            if (attachment.inlineImage) {
-                              updateBody(
-                                stripInlineImageMarkdown(latestBodyRef.current, attachment.name),
-                              );
-                            }
-                          }}
+                          onClick={removeAttachment}
                         >
                           <XIcon aria-hidden />
                         </ContextChipAction>
@@ -793,6 +903,9 @@ export function FogBugzCommentComposer({
                     text={body}
                     baseUrl={baseUrl}
                     environmentId={environmentId}
+                    caseAttachments={caseAttachments}
+                    pendingAttachments={visibleAttachments}
+                    onImageExpand={onImageExpand}
                   />
                 ) : (
                   <p className="text-muted-foreground">

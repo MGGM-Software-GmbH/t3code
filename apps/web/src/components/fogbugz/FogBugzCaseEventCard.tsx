@@ -1,6 +1,7 @@
 import type {
   EnvironmentId,
   FogBugzCaseEvent,
+  FogBugzCaseEventAttachment,
   FogBugzCaseNotificationEvent,
 } from "@t3tools/contracts";
 import { decodeHTML } from "entities";
@@ -9,18 +10,23 @@ import {
   BellIcon,
   CheckIcon,
   CopyIcon,
+  DownloadIcon,
+  ImageIcon,
   LockIcon,
   LockOpenIcon,
   PaperclipIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
+  RotateCwIcon,
   SmilePlusIcon,
   Undo2Icon,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { formatGermanTimestamp } from "~/timestampFormat";
+import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -33,6 +39,11 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
+import {
+  fogbugzAttachmentAssetResource,
+  isAttachmentReferencedInline,
+  isInlineDisplayableImageFileName,
+} from "./fogbugzAttachments";
 import { FogBugzMarkdownBody } from "./FogBugzMarkdownBody";
 import { FogBugzMarkdownToolbar } from "./FogBugzMarkdownToolbar";
 
@@ -51,8 +62,201 @@ const REACTION_EMOJI_BY_KEY = new Map<string, string>(
   FOGBUGZ_REACTIONS.map((item) => [item.key, item.emoji]),
 );
 
+function FogBugzDownloadAttachmentLink({
+  attachment,
+  environmentId,
+}: {
+  readonly attachment: FogBugzCaseEventAttachment;
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const resource = fogbugzAttachmentAssetResource(attachment, "attachment");
+  const assetUrl = useAssetUrlState(environmentId, resource);
+  const refreshAssetUrl = useAssetUrlRefresh(environmentId, resource);
+
+  if (assetUrl._tag === "Success") {
+    return (
+      <a
+        href={assetUrl.url}
+        download={attachment.fileName}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex h-6 max-w-full items-center gap-1 rounded-sm border border-border/80 bg-background px-2 text-foreground leading-none hover:bg-accent"
+      >
+        <PaperclipIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]">
+          {attachment.fileName}
+        </span>
+      </a>
+    );
+  }
+  if (assetUrl._tag === "Failure") {
+    return (
+      <SharedTooltipTrigger
+        label={gt`Could not prepare download. Click to retry.`}
+        render={
+          <button
+            type="button"
+            onClick={refreshAssetUrl}
+            className="inline-flex h-6 max-w-full cursor-pointer items-center gap-1 rounded-sm border border-destructive/45 bg-background px-2 text-muted-foreground leading-none hover:bg-accent hover:text-foreground"
+          />
+        }
+      >
+        <RotateCwIcon aria-hidden className="size-3 shrink-0" />
+        <span className="min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]">
+          {attachment.fileName}
+        </span>
+      </SharedTooltipTrigger>
+    );
+  }
+  return (
+    <span
+      role="status"
+      aria-label={gt`Preparing ${{ name: attachment.fileName }}`}
+      className="inline-flex h-6 max-w-full items-center gap-1 rounded-sm border border-border/60 bg-background/70 px-2 text-muted-foreground leading-none"
+    >
+      <PaperclipIcon aria-hidden className="size-3 shrink-0" />
+      <span className="min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]">
+        {attachment.fileName}
+      </span>
+    </span>
+  );
+}
+
+function FogBugzStandaloneImageAttachment({
+  attachment,
+  environmentId,
+  onImageExpand,
+}: {
+  readonly attachment: FogBugzCaseEventAttachment;
+  readonly environmentId: EnvironmentId;
+  readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
+}) {
+  const gt = useGT();
+  const inlineResource = fogbugzAttachmentAssetResource(attachment, "inline");
+  const downloadResource = fogbugzAttachmentAssetResource(attachment, "attachment");
+  const inlineUrlState = useAssetUrlState(environmentId, inlineResource);
+  const refreshInlineUrl = useAssetUrlRefresh(environmentId, inlineResource);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  const src = inlineUrlState._tag === "Success" ? inlineUrlState.url : null;
+  const failed = inlineUrlState._tag === "Failure" || (src !== null && failedSrc === src);
+
+  if (failed) {
+    return (
+      <div className="inline-flex max-w-full items-center gap-1">
+        <FogBugzDownloadAttachmentLink attachment={attachment} environmentId={environmentId} />
+        <SharedTooltipTrigger
+          label={gt`Retry image preview`}
+          render={
+            <button
+              type="button"
+              aria-label={gt`Retry image preview for ${{ name: attachment.fileName }}`}
+              onClick={() => {
+                setFailedSrc(null);
+                refreshInlineUrl();
+              }}
+              className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-border/80 bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+            />
+          }
+        >
+          <RotateCwIcon aria-hidden className="size-3" />
+        </SharedTooltipTrigger>
+      </div>
+    );
+  }
+
+  const openExpanded = () => {
+    if (!src || !onImageExpand) return;
+    onImageExpand({
+      images: [
+        {
+          src,
+          name: attachment.fileName,
+          actionsSource: {
+            kind: "image",
+            name: attachment.fileName,
+            src,
+            asset: { environmentId, resource: downloadResource },
+          },
+        },
+      ],
+      index: 0,
+    });
+  };
+
+  return (
+    <figure className="inline-flex max-w-full flex-col overflow-hidden rounded-sm border border-border/80 bg-background/90">
+      {src !== null ? (
+        onImageExpand ? (
+          <button
+            type="button"
+            onClick={openExpanded}
+            aria-label={gt`Preview ${{ name: attachment.fileName }}`}
+            className="block max-w-full cursor-zoom-in bg-muted/20 text-left focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <img
+              src={src}
+              alt={attachment.fileName}
+              decoding="async"
+              loading="lazy"
+              draggable={false}
+              className="block max-h-72 max-w-full object-contain"
+              onError={() => setFailedSrc(src)}
+            />
+          </button>
+        ) : (
+          <a
+            href={src}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block max-w-full bg-muted/20"
+          >
+            <img
+              src={src}
+              alt={attachment.fileName}
+              decoding="async"
+              loading="lazy"
+              draggable={false}
+              className="block max-h-72 max-w-full object-contain"
+              onError={() => setFailedSrc(src)}
+            />
+          </a>
+        )
+      ) : (
+        <div
+          role="status"
+          aria-label={gt`Loading image`}
+          className="flex h-24 w-44 items-center justify-center bg-muted/30 text-muted-foreground"
+        >
+          <ImageIcon aria-hidden className="size-5 opacity-60" />
+        </div>
+      )}
+      <figcaption className="flex min-w-0 items-center justify-between gap-2 border-t border-border/60 bg-muted/35 px-2 py-1 text-2xs text-muted-foreground">
+        <span className="min-w-0 truncate">{attachment.fileName}</span>
+        {src !== null && (
+          <SharedTooltipTrigger
+            label={gt`Download ${{ name: attachment.fileName }}`}
+            render={
+              <a
+                href={src}
+                download={attachment.fileName}
+                aria-label={gt`Download ${{ name: attachment.fileName }}`}
+                className="inline-flex size-4 shrink-0 items-center justify-center rounded-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+              />
+            }
+          >
+            <DownloadIcon aria-hidden className="size-3" />
+          </SharedTooltipTrigger>
+        )}
+      </figcaption>
+    </figure>
+  );
+}
+
 export function FogBugzCaseEventCard({
   event,
+  caseAttachments,
   caseUrl,
   baseUrl,
   environmentId,
@@ -65,6 +269,7 @@ export function FogBugzCaseEventCard({
   disabled,
   domId,
   onOpenCase,
+  onImageExpand,
   onJumpToPinned,
   onEditEvent,
   onToggleReaction,
@@ -74,6 +279,7 @@ export function FogBugzCaseEventCard({
   onRestoreNotification,
 }: {
   event: FogBugzCaseEvent;
+  caseAttachments?: ReadonlyArray<FogBugzCaseEventAttachment> | undefined;
   caseUrl: string;
   baseUrl: string;
   environmentId?: EnvironmentId | undefined;
@@ -86,6 +292,7 @@ export function FogBugzCaseEventCard({
   disabled: boolean;
   domId?: string | undefined;
   onOpenCase?: ((caseId: number, eventId?: number) => void) | undefined;
+  onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   onJumpToPinned?: (() => void) | undefined;
   onEditEvent: (body: string, ohneMail: boolean) => Promise<boolean>;
   onToggleReaction: (reactionKey: string) => void;
@@ -481,6 +688,9 @@ export function FogBugzCaseEventCard({
                     text={draft}
                     baseUrl={baseUrl}
                     environmentId={environmentId}
+                    eventAttachments={event.attachments}
+                    caseAttachments={caseAttachments}
+                    onImageExpand={onImageExpand}
                   />
                 ) : (
                   <p className="text-muted-foreground">
@@ -543,30 +753,67 @@ export function FogBugzCaseEventCard({
               text={event.text}
               baseUrl={baseUrl}
               environmentId={environmentId}
+              eventAttachments={event.attachments}
+              caseAttachments={caseAttachments}
               onOpenCase={onOpenCase}
+              onImageExpand={onImageExpand}
             />
           </div>
         )
       )}
 
-      {event.attachments && event.attachments.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-dotted border-fogbugz-event-border bg-fogbugz-event-body/75 px-3 py-1.5 text-xs">
-          {event.attachments.map((attachment) => (
-            <a
-              key={attachment.url}
-              href={attachment.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-6 max-w-full items-center gap-1 rounded-sm border bg-background px-2 text-foreground leading-none hover:bg-accent"
-            >
-              <PaperclipIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]">
-                {attachment.fileName}
-              </span>
-            </a>
-          ))}
-        </div>
-      )}
+      {(() => {
+        const rawAttachments = event.attachments ?? [];
+        const visibleAttachments = rawAttachments.filter(
+          (attachment) => !isAttachmentReferencedInline(event.text, attachment, baseUrl),
+        );
+        if (visibleAttachments.length === 0) return null;
+        const standaloneImages = visibleAttachments.filter((attachment) =>
+          isInlineDisplayableImageFileName(attachment.fileName),
+        );
+        const fileAttachments = visibleAttachments.filter(
+          (attachment) => !isInlineDisplayableImageFileName(attachment.fileName),
+        );
+        return (
+          <div className="space-y-2 rounded-b-sm border-t border-dotted border-fogbugz-event-border bg-fogbugz-event-body/75 px-3 py-2 text-xs">
+            {standaloneImages.length > 0 && environmentId && (
+              <div className="flex flex-wrap items-start gap-2.5">
+                {standaloneImages.map((attachment) => (
+                  <FogBugzStandaloneImageAttachment
+                    key={attachment.url}
+                    attachment={attachment}
+                    environmentId={environmentId}
+                    onImageExpand={onImageExpand}
+                  />
+                ))}
+              </div>
+            )}
+            {(fileAttachments.length > 0 || (standaloneImages.length > 0 && !environmentId)) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(environmentId ? fileAttachments : visibleAttachments).map((attachment) =>
+                  environmentId ? (
+                    <FogBugzDownloadAttachmentLink
+                      key={attachment.url}
+                      attachment={attachment}
+                      environmentId={environmentId}
+                    />
+                  ) : (
+                    <span
+                      key={attachment.url}
+                      className="inline-flex h-6 max-w-full items-center gap-1 rounded-sm border border-border/60 bg-background/70 px-2 text-muted-foreground leading-none"
+                    >
+                      <PaperclipIcon aria-hidden className="size-3 shrink-0" />
+                      <span className="min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]">
+                        {attachment.fileName}
+                      </span>
+                    </span>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {internalConfirmOpen && (
         <Dialog open onOpenChange={setInternalConfirmOpen}>

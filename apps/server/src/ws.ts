@@ -114,6 +114,7 @@ import {
   FilesystemBrowseError,
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
+  FOGBUGZ_ATTACHMENT_ASSET,
   SOURCE_CONTROL_MEDIA_ASSET,
   ChatAttachmentId,
   PersistChatAttachmentsError,
@@ -3529,6 +3530,15 @@ export const layerWsRpc = (
                 !isNetworkPath(input.resource.path))
             ) {
               return yield* issueAssetUrl({ resource: input.resource });
+            }
+            if (input.resource._tag === FOGBUGZ_ATTACHMENT_ASSET) {
+              const fogbugzBaseUrl = yield* fogbugz
+                .attachmentBaseUrl()
+                .pipe(Effect.orElseSucceed(() => null));
+              return yield* issueAssetUrl({
+                resource: input.resource,
+                ...(fogbugzBaseUrl ? { fogbugzBaseUrl } : {}),
+              });
             }
             if (input.resource._tag === "draft-workspace-file") {
               return yield* issueAssetUrl({
