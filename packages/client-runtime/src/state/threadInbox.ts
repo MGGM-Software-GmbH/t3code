@@ -61,7 +61,7 @@ export function asLaunchingThread<T extends EnvironmentThreadShell>(thread: T): 
 
 type InboxThreadInput = Pick<
   EnvironmentThreadShell,
-  "id" | "environmentId" | "createdAt" | "unsettledAt" | "latestRun"
+  "id" | "environmentId" | "createdAt" | "unsettledAt" | "latestRun" | "latestChildActivityAt"
 >;
 
 export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
@@ -76,6 +76,7 @@ export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
         toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0,
         toSortableTimestamp(thread.latestRun?.requestedAt ?? undefined) ?? 0,
         toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0,
+        toSortableTimestamp(thread.latestChildActivityAt ?? undefined) ?? 0,
         observedReturnAt?.(thread) ?? 0,
       ),
     ]),
@@ -85,8 +86,15 @@ export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
 
 type WorkingSortInput = Pick<
   EnvironmentThreadShell,
-  "id" | "environmentId" | "createdAt" | "latestRun" | "latestUserAuthoredMessageAt"
->;
+  | "id"
+  | "environmentId"
+  | "createdAt"
+  | "latestRun"
+  | "latestUserAuthoredMessageAt"
+  | "latestChildActivityAt"
+> & {
+  readonly runtime?: EnvironmentThreadShell["runtime"] | undefined;
+};
 
 export function sortWorkingThreadsBySend<T extends WorkingSortInput>(threads: readonly T[]): T[] {
   const timestamps = new Map(
@@ -99,6 +107,9 @@ export function sortWorkingThreadsBySend<T extends WorkingSortInput>(threads: re
             ? thread.latestRun?.requestedAt
             : thread.latestUserAuthoredMessageAt) ?? undefined,
         ) ?? 0,
+        threadRuntimeIsActive(thread.runtime ?? null)
+          ? 0
+          : (toSortableTimestamp(thread.latestChildActivityAt ?? undefined) ?? 0),
       ),
     ]),
   );

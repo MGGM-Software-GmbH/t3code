@@ -13,6 +13,7 @@ import {
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { sameData } from "./sameData.ts";
 
@@ -197,6 +198,46 @@ function childThreadParent(
   return thread.delegatedFrom;
 }
 
+function childThreadActivityMs(thread: OrchestrationV2ThreadShell): number | null {
+  // Excludes updatedAt so streaming ticks and metadata sweeps do not churn parent shells.
+  let latestMs: number | null = null;
+  for (const candidate of [
+    thread.createdAt,
+    thread.latestUserMessageAt,
+    thread.latestRunRequestedAt,
+    thread.latestRunStartedAt,
+    thread.latestRunCompletedAt,
+    thread.latestSubagentActivityAt,
+  ]) {
+    if (candidate == null) continue;
+    const ms = DateTime.toEpochMillis(candidate);
+    if (Number.isFinite(ms) && (latestMs === null || ms > latestMs)) {
+      latestMs = ms;
+    }
+  }
+  return latestMs;
+}
+
+function resolveLatestChildActivityIso(
+  serverSubagentActivity: DateTime.Utc | null | undefined,
+  rolledUpChildActivityMs: number | undefined,
+): string | null {
+  const serverMs =
+    serverSubagentActivity == null ? null : DateTime.toEpochMillis(serverSubagentActivity);
+  const validServerMs = serverMs !== null && Number.isFinite(serverMs) ? serverMs : null;
+  const validRolledUpMs =
+    rolledUpChildActivityMs !== undefined && Number.isFinite(rolledUpChildActivityMs)
+      ? rolledUpChildActivityMs
+      : null;
+  const latestMs =
+    validServerMs === null
+      ? validRolledUpMs
+      : validRolledUpMs === null
+        ? validServerMs
+        : Math.max(validServerMs, validRolledUpMs);
+  return latestMs === null ? null : DateTime.formatIso(DateTime.makeUnsafe(latestMs));
+}
+
 /**
  * The threads to flag for a subagent's live approval, up its
  * subagent chain and through a side chat to its parent. `delegated` are tasks this
@@ -332,6 +373,7 @@ function sameApartFromStreaming(
     previous.pendingSubagentRequest !== next.pendingSubagentRequest ||
     previous.remoteWorking !== next.remoteWorking ||
     previous.hasWorkingChild !== next.hasWorkingChild ||
+    previous.latestChildActivityAt !== next.latestChildActivityAt ||
     !threadRuntimeIsActive(next.runtime)
   ) {
     return false;
@@ -380,6 +422,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     hasWorkingChild = false,
     connectionPhase?: EnvironmentConnectionPhase,
     remoteWork?: ReadonlySet<string>,
+    rolledUpChildActivityMs?: number,
   ) => {
     let byEnvironment = scopedThreads.get(thread);
     if (byEnvironment === undefined) {
@@ -388,10 +431,20 @@ export function createEnvironmentThreadShellAtoms(input: {
     }
     const request = subagentRequests.get(thread.id) ?? null;
     const remote = remoteWork?.has(threadKey({ environmentId, threadId: thread.id })) === true;
-    const key = `${environmentId}:${request ?? ""}:${connectionPhase ?? ""}:${remote}:${hasWorkingChild}`;
+    const latestChildActivityAt = resolveLatestChildActivityIso(
+      thread.latestSubagentActivityAt,
+      rolledUpChildActivityMs,
+    );
+    const key = `${environmentId}:${request ?? ""}:${connectionPhase ?? ""}:${remote}:${hasWorkingChild}:${latestChildActivityAt ?? ""}`;
     let value = byEnvironment.get(key);
     if (value === undefined) {
-      const shell = presentThreadShell(environmentId, thread, request, hasWorkingChild);
+      const shell = presentThreadShell(
+        environmentId,
+        thread,
+        request,
+        hasWorkingChild,
+        latestChildActivityAt,
+      );
       // Its own run, background wait or failure outranks work it delegated elsewhere.
       const ownState =
         threadRuntimeIsActive(shell.runtime) ||
@@ -578,19 +631,66 @@ export function createEnvironmentThreadShellAtoms(input: {
     return parents;
   }).pipe(Atom.withLabel("working-child-parents"));
 
+  let previousChildActivity: ReadonlyMap<string, number> = new Map();
+  const childActivityByThreadAtom = Atom.make((get) => {
+    const environments = new Set(enabledEnvironmentIds(get(input.catalogValueAtom)));
+    const next = new Map<string, number>();
+    for (const environmentId of environments) {
+      for (const child of get(environmentThreadsAtom(environmentId))) {
+        if (child.archivedAt !== null || child.deletedAt !== null) continue;
+        let parent = childThreadParent(environmentId, child);
+        if (parent === undefined) continue;
+        const activityMs = childThreadActivityMs(child);
+        if (activityMs === null) continue;
+        const seen = new Set<string>([threadKey({ environmentId, threadId: child.id })]);
+        while (parent !== undefined && environments.has(parent.environmentId)) {
+          const key = threadKey(parent);
+          if (seen.has(key)) break;
+          seen.add(key);
+          const ancestor = get(environmentThreadIndexAtom(parent.environmentId)).get(
+            parent.threadId,
+          );
+          if (!ancestor || ancestor.archivedAt !== null || ancestor.deletedAt !== null) break;
+          const current = next.get(key);
+          if (current === undefined || activityMs > current) {
+            next.set(key, activityMs);
+          }
+          parent = childThreadParent(parent.environmentId, ancestor);
+        }
+      }
+    }
+    if (
+      next.size === previousChildActivity.size &&
+      [...next].every(([key, value]) => previousChildActivity.get(key) === value)
+    ) {
+      return previousChildActivity;
+    }
+    previousChildActivity = next;
+    return next;
+  }).pipe(Atom.withLabel("child-activity-by-thread"));
+
   const presentThreadAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const requests = get(pendingSubagentRequestsAtom(environmentId));
       const parents = get(workingParentsAtom);
-      return (thread: OrchestrationV2ThreadShell) =>
-        scopedThread(
+      const childActivity = get(childActivityByThreadAtom);
+      const connectionPhase = get(input.connectionPhaseAtom(environmentId));
+      const remoteWork = get(remoteWorkAtom);
+      return (thread: OrchestrationV2ThreadShell) => {
+        const key =
+          parents.size > 0 || childActivity.size > 0
+            ? threadKey({ environmentId, threadId: thread.id })
+            : "";
+        return scopedThread(
           environmentId,
           thread,
           requests,
-          parents.size > 0 && parents.has(threadKey({ environmentId, threadId: thread.id })),
-          get(input.connectionPhaseAtom(environmentId)),
-          get(remoteWorkAtom),
+          parents.size > 0 && parents.has(key),
+          connectionPhase,
+          remoteWork,
+          childActivity.size > 0 ? childActivity.get(key) : undefined,
         );
+      };
     }),
   );
 

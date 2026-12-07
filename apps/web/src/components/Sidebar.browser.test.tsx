@@ -420,6 +420,123 @@ describe("sidebar render isolation", () => {
         .toHaveAttribute("aria-expanded", "false");
     }
   });
+
+  it("places old parents into Working, Idle 24h, and Idle Projects using rolled-up child activity", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: true,
+      sidebarWorkingShelfEnabled: true,
+    });
+    vi.mocked(useNowMinute).mockReturnValue("2026-12-07T08:40");
+    stack.defer(() => vi.mocked(useNowMinute).mockReset());
+    const storageKeys = [
+      "t3code:sidebar:working-expanded",
+      "t3code:sidebar:idle-recent-expanded",
+      "t3code:sidebar:idle-projects-expanded",
+      "t3code:sidebar:idle-project-expanded",
+    ];
+    for (const key of storageKeys) {
+      const previous = localStorage.getItem(key);
+      stack.defer(() =>
+        previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous),
+      );
+      localStorage.removeItem(key);
+    }
+
+    const osiProject = { ...project("osi-rest-api"), title: "osi-rest-api" };
+    const workingChildParent = {
+      ...threadShell(osiProject.id, 1),
+      title: "Side chat currently running",
+      branch: "arbeitskreis-plattform",
+      createdAt: "2026-12-01T08:40:00.000Z",
+      updatedAt: "2026-12-01T08:40:00.000Z",
+      latestUserMessageAt: "2026-12-01T08:40:00.000Z",
+      latestChildActivityAt: "2026-12-07T08:39:00.000Z",
+      hasWorkingChild: true,
+      latestRun: null,
+      runtime: null,
+    };
+    const recentChildParent = {
+      ...threadShell(osiProject.id, 2),
+      title: "Kommentar-Detailpanel",
+      branch: "arbeitskreis-plattform",
+      createdAt: "2026-12-01T08:40:00.000Z",
+      updatedAt: "2026-12-01T08:40:00.000Z",
+      latestUserMessageAt: "2026-12-05T08:40:00.000Z",
+      latestChildActivityAt: "2026-12-07T08:25:00.000Z",
+      latestRun: null,
+      runtime: null,
+    };
+    const olderChildParent = {
+      ...threadShell(osiProject.id, 3),
+      title: "Older subagent thread",
+      branch: "arbeitskreis-plattform",
+      createdAt: "2026-12-01T08:40:00.000Z",
+      updatedAt: "2026-12-01T08:40:00.000Z",
+      latestUserMessageAt: "2026-12-02T08:40:00.000Z",
+      latestChildActivityAt: "2026-12-05T08:40:00.000Z",
+      latestRun: null,
+      runtime: null,
+    };
+    vi.mocked(useProjects).mockReturnValue([osiProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      workingChildParent,
+      recentChildParent,
+      olderChildParent,
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: osiProject.environmentId, projectId: osiProject.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="w-80">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    const expand = async (selector: string) => {
+      const toggle = screen.container.querySelector<HTMLButtonElement>(selector);
+      expect(toggle).not.toBeNull();
+      if (toggle?.getAttribute("aria-expanded") === "false") await userEvent.click(toggle);
+    };
+    await expand('[data-sidebar-row="shelf:working"]');
+    await expand('[data-sidebar-row="shelf:idle-recent"]');
+    await expand('[data-sidebar-row="shelf:idle-projects"]');
+
+    const idleProjectToggle = screen.getByTestId("sidebar-idle-project-toggle");
+    await expect.element(idleProjectToggle).toBeVisible();
+    expect(idleProjectToggle.element().textContent).toContain("osi-rest-api");
+    expect(idleProjectToggle.element().textContent).toContain("2d");
+    await expand('[data-testid="sidebar-idle-project-toggle"]');
+
+    const rowFor = (title: string) =>
+      Array.from(screen.container.querySelectorAll<HTMLElement>("[data-sidebar-row]")).find((row) =>
+        row.textContent?.includes(title),
+      );
+    await expect
+      .poll(() => rowFor("Side chat currently running")?.getAttribute("data-sidebar-parent"))
+      .toBe("shelf:working");
+    expect(rowFor("Kommentar-Detailpanel")?.getAttribute("data-sidebar-parent")).toBe(
+      "shelf:idle-recent",
+    );
+    expect(rowFor("Kommentar-Detailpanel")?.textContent).toContain("15m");
+    expect(rowFor("Older subagent thread")?.getAttribute("data-sidebar-parent")).toMatch(
+      /^idle-project:/,
+    );
+    expect(rowFor("Older subagent thread")?.textContent).toContain("2d");
+  });
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads
   it("does not re-render thread rows when a quick Mod shortcut opens and focuses the terminal", async () => {
     using stack = new DisposableStack();

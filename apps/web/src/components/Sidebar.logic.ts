@@ -1151,6 +1151,7 @@ type SidebarThreadActivity = Pick<
   | "createdAt"
   | "updatedAt"
   | "latestUserMessageAt"
+  | "latestChildActivityAt"
   | "latestRun"
   | "snoozedUntil"
   | "lastSnoozeWakeAt"
@@ -1162,6 +1163,7 @@ export function resolveSidebarThreadActivityTimestamp(
 ): string {
   const activity = [
     thread.latestUserMessageAt,
+    thread.latestChildActivityAt,
     thread.latestRun?.requestedAt,
     thread.latestRun?.startedAt,
     thread.latestRun?.completedAt,
@@ -1404,6 +1406,15 @@ export function resolveThreadStatusPill(input: {
       colorClass: "text-violet-600 dark:text-violet-300/90",
       dotClass: "bg-violet-500 dark:bg-violet-300/90",
       pulse: false,
+    };
+  }
+
+  if (thread.hasWorkingChild && isThreadWorking(thread)) {
+    return {
+      label: msg("Working"),
+      colorClass: "text-sky-600 dark:text-sky-300/80",
+      dotClass: "bg-sky-500 dark:bg-sky-300/80",
+      pulse: true,
     };
   }
 

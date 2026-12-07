@@ -11415,4 +11415,303 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }
     }),
   );
+
+  it.effect(
+    "rolls latestSubagentActivityAt up through nested subagents and records without crossing forks or side chats",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const projectId = ProjectId.make("project:subagent-activity");
+        const tBase = DateTime.makeUnsafe("2026-12-01T10:00:00.000Z");
+        const tChildCompleted = DateTime.makeUnsafe("2026-12-02T10:00:00.000Z");
+        const tGrandchildCompleted = DateTime.makeUnsafe("2026-12-03T12:00:00.000Z");
+        const tNativeStarted = DateTime.makeUnsafe("2026-12-04T09:00:00.000Z");
+        const tNativeCompleted = DateTime.makeUnsafe("2026-12-04T09:15:00.000Z");
+        const tForkSubagent = DateTime.makeUnsafe("2026-12-05T11:00:00.000Z");
+        const tMetadataSweep = DateTime.makeUnsafe("2026-12-06T08:43:10.000Z");
+        const tRemoteCompleted = DateTime.makeUnsafe("2026-12-04T15:30:00.000Z");
+
+        const rootId = ThreadId.make("thread:subagent-activity:root");
+        const childId = ThreadId.make("thread:subagent-activity:child");
+        const grandchildId = ThreadId.make("thread:subagent-activity:grandchild");
+        const sideChatId = ThreadId.make("thread:subagent-activity:side-chat");
+        const nativeSubagentId = ThreadId.make("thread:subagent-activity:native");
+        const forkId = ThreadId.make("thread:subagent-activity:fork");
+        const forkSubagentId = ThreadId.make("thread:subagent-activity:fork-sub");
+
+        const createThread = (input: {
+          readonly id: ThreadId;
+          readonly title: string;
+          readonly parentThreadId: ThreadId | null;
+          readonly relationshipToParent: "fork" | "subagent" | null;
+          readonly sideChat?: boolean;
+          readonly createdAt: DateTime.Utc;
+          readonly updatedAt?: DateTime.Utc;
+        }) =>
+          store.apply({
+            id: EventId.make(`event:subagent-activity:create:${input.id}`),
+            type: "thread.created",
+            threadId: input.id,
+            occurredAt: input.createdAt,
+            payload: {
+              createdBy: "user",
+              creationSource: "web",
+              id: input.id,
+              projectId,
+              title: input.title,
+              providerInstanceId,
+              modelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              activeProviderThreadId: null,
+              lineage: {
+                parentThreadId: input.parentThreadId,
+                relationshipToParent: input.relationshipToParent,
+                rootThreadId: rootId,
+                ...(input.sideChat === true ? { sideChat: true } : {}),
+              },
+              forkedFrom: null,
+              createdAt: input.createdAt,
+              updatedAt: input.updatedAt ?? input.createdAt,
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+              deletedAt: null,
+            },
+          });
+
+        const addCompletedRun = (
+          threadId: ThreadId,
+          runSuffix: string,
+          completedAt: DateTime.Utc,
+        ) =>
+          store.apply({
+            id: EventId.make(`event:subagent-activity:run:${runSuffix}`),
+            type: "run.created",
+            threadId,
+            runId: RunId.make(`run:subagent-activity:${runSuffix}`),
+            driver,
+            providerInstanceId,
+            occurredAt: completedAt,
+            payload: {
+              id: RunId.make(`run:subagent-activity:${runSuffix}`),
+              threadId,
+              ordinal: 1,
+              providerInstanceId,
+              modelSelection,
+              providerThreadId: ProviderThreadId.make(
+                `provider-thread:subagent-activity:${runSuffix}`,
+              ),
+              userMessageId: MessageId.make(`message:subagent-activity:${runSuffix}`),
+              rootNodeId: NodeId.make(`node:subagent-activity:${runSuffix}`),
+              activeAttemptId: null,
+              status: "completed",
+              requestedAt: tBase,
+              startedAt: tBase,
+              completedAt,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          });
+
+        yield* createThread({
+          id: rootId,
+          title: "Root",
+          parentThreadId: null,
+          relationshipToParent: null,
+          createdAt: tBase,
+        });
+        yield* addCompletedRun(rootId, "root", tBase);
+
+        yield* createThread({
+          id: childId,
+          title: "Direct Subagent",
+          parentThreadId: rootId,
+          relationshipToParent: "subagent",
+          createdAt: tBase,
+          updatedAt: tMetadataSweep,
+        });
+        yield* addCompletedRun(childId, "child", tChildCompleted);
+
+        yield* createThread({
+          id: grandchildId,
+          title: "Nested Subagent",
+          parentThreadId: childId,
+          relationshipToParent: "subagent",
+          createdAt: tBase,
+          updatedAt: tMetadataSweep,
+        });
+        yield* addCompletedRun(grandchildId, "grandchild", tGrandchildCompleted);
+
+        yield* createThread({
+          id: sideChatId,
+          title: "Side Chat",
+          parentThreadId: rootId,
+          relationshipToParent: "fork",
+          sideChat: true,
+          createdAt: tBase,
+        });
+        yield* addCompletedRun(sideChatId, "side-chat", tBase);
+
+        // Provider-native subagent under side chat without its own run row.
+        yield* createThread({
+          id: nativeSubagentId,
+          title: "Native Subagent",
+          parentThreadId: sideChatId,
+          relationshipToParent: "subagent",
+          createdAt: tNativeStarted,
+          updatedAt: tMetadataSweep,
+        });
+        yield* store.apply({
+          id: EventId.make("event:subagent-activity:native-record"),
+          type: "subagent.updated",
+          threadId: sideChatId,
+          runId: RunId.make("run:subagent-activity:side-chat"),
+          nodeId: NodeId.make("node:subagent-activity:native"),
+          driver,
+          providerInstanceId,
+          occurredAt: tNativeCompleted,
+          payload: {
+            id: NodeId.make("node:subagent-activity:native"),
+            threadId: sideChatId,
+            runId: RunId.make("run:subagent-activity:side-chat"),
+            parentNodeId: NodeId.make("node:subagent-activity:side-chat"),
+            origin: "provider_native",
+            createdBy: "agent",
+            driver,
+            providerInstanceId,
+            providerThreadId: ProviderThreadId.make("provider-thread:subagent-activity:native"),
+            childThreadId: nativeSubagentId,
+            nativeTaskRef: null,
+            prompt: "Inspect files",
+            title: "Native Subagent",
+            model: null,
+            status: "completed",
+            result: null,
+            startedAt: tNativeStarted,
+            completedAt: tNativeCompleted,
+            updatedAt: tMetadataSweep,
+          },
+        });
+
+        yield* createThread({
+          id: forkId,
+          title: "Listed Fork",
+          parentThreadId: rootId,
+          relationshipToParent: "fork",
+          createdAt: tBase,
+        });
+        yield* createThread({
+          id: forkSubagentId,
+          title: "Fork Subagent",
+          parentThreadId: forkId,
+          relationshipToParent: "subagent",
+          createdAt: tBase,
+        });
+        yield* addCompletedRun(forkSubagentId, "fork-sub", tForkSubagent);
+
+        // Simulate omitIdleSubagents by requesting only root, side chat, and listed fork shells.
+        const trimmedSnapshot = yield* store.getShellSnapshot({
+          threadIds: [rootId, sideChatId, forkId],
+        });
+        const byId = new Map(trimmedSnapshot.threads.map((thread) => [thread.id, thread] as const));
+        assert.equal(
+          byId.get(rootId)?.latestSubagentActivityAt
+            ? DateTime.formatIso(byId.get(rootId)!.latestSubagentActivityAt!)
+            : null,
+          DateTime.formatIso(tGrandchildCompleted),
+        );
+        assert.equal(
+          byId.get(sideChatId)?.latestSubagentActivityAt
+            ? DateTime.formatIso(byId.get(sideChatId)!.latestSubagentActivityAt!)
+            : null,
+          DateTime.formatIso(tNativeCompleted),
+        );
+        assert.equal(
+          byId.get(forkId)?.latestSubagentActivityAt
+            ? DateTime.formatIso(byId.get(forkId)!.latestSubagentActivityAt!)
+            : null,
+          DateTime.formatIso(tForkSubagent),
+        );
+
+        // Single-thread getThreadShell matches snapshot rollup.
+        const rootShell = yield* store.getThreadShell(rootId);
+        assert.equal(
+          rootShell?.latestSubagentActivityAt
+            ? DateTime.formatIso(rootShell.latestSubagentActivityAt)
+            : null,
+          DateTime.formatIso(tGrandchildCompleted),
+        );
+
+        // Soft-deleting the grandchild falls back to direct child completion, and deleting the
+        // native subagent drops its subagent projection record timestamp as well.
+        yield* store.apply({
+          id: EventId.make("event:subagent-activity:delete-grandchild"),
+          type: "thread.deleted",
+          threadId: grandchildId,
+          occurredAt: tMetadataSweep,
+          payload: {
+            ...(yield* store.getThreadProjection(grandchildId)).thread,
+            deletedAt: tMetadataSweep,
+            updatedAt: tMetadataSweep,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:subagent-activity:delete-native"),
+          type: "thread.deleted",
+          threadId: nativeSubagentId,
+          occurredAt: tMetadataSweep,
+          payload: {
+            ...(yield* store.getThreadProjection(nativeSubagentId)).thread,
+            deletedAt: tMetadataSweep,
+            updatedAt: tMetadataSweep,
+          },
+        });
+        assert.equal(
+          DateTime.formatIso((yield* store.getThreadShell(rootId))!.latestSubagentActivityAt!),
+          DateTime.formatIso(tChildCompleted),
+        );
+        assert.isUndefined((yield* store.getThreadShell(sideChatId))?.latestSubagentActivityAt);
+
+        // Remote delegated task record without a local child thread still contributes activity.
+        yield* store.apply({
+          id: EventId.make("event:subagent-activity:remote-record"),
+          type: "subagent.updated",
+          threadId: rootId,
+          runId: RunId.make("run:subagent-activity:root"),
+          nodeId: NodeId.make("node:subagent-activity:remote"),
+          driver,
+          providerInstanceId,
+          occurredAt: tRemoteCompleted,
+          payload: {
+            id: NodeId.make("node:subagent-activity:remote"),
+            threadId: rootId,
+            runId: RunId.make("run:subagent-activity:root"),
+            parentNodeId: NodeId.make("node:subagent-activity:root"),
+            origin: "app_owned",
+            createdBy: "agent",
+            driver,
+            providerInstanceId,
+            providerThreadId: null,
+            childThreadId: null,
+            nativeTaskRef: null,
+            prompt: "Run remotely",
+            title: "Remote Task",
+            model: null,
+            status: "completed",
+            result: null,
+            startedAt: tChildCompleted,
+            completedAt: tRemoteCompleted,
+            updatedAt: tMetadataSweep,
+          },
+        });
+        assert.equal(
+          DateTime.formatIso((yield* store.getThreadShell(rootId))!.latestSubagentActivityAt!),
+          DateTime.formatIso(tRemoteCompleted),
+        );
+      }),
+  );
 });

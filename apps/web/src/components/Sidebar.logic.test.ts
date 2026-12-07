@@ -335,6 +335,39 @@ describe("groupIdleSidebarThreads", () => {
     );
   });
 
+  it("moves old parents into Idle 24h and updates idle project timestamps from child activity", () => {
+    const result = groupIdleSidebarThreads(
+      [
+        {
+          ...thread("recent-child", "2026-03-02T00:00:00.000Z"),
+          latestUserMessageAt: "2026-03-02T00:00:00.000Z",
+          latestChildActivityAt: "2026-03-10T11:45:00.000Z",
+        },
+        {
+          ...thread("zebra-stale", "2026-03-07T00:00:00.000Z", "project-2"),
+          latestUserMessageAt: "2026-03-07T00:00:00.000Z",
+        },
+        {
+          ...thread("alpha-child", "2026-03-02T00:00:00.000Z", "project-1"),
+          latestUserMessageAt: "2026-03-02T00:00:00.000Z",
+          latestChildActivityAt: "2026-03-08T12:00:00.000Z",
+        },
+      ],
+      projects,
+      now,
+    );
+    expect(result.recent.map((entry) => entry.id)).toEqual(["recent-child"]);
+    expect(resolveSidebarThreadActivityTimestamp(result.recent[0]!, now)).toBe(
+      "2026-03-10T11:45:00.000Z",
+    );
+    expect(
+      result.projectGroups.map((group) => [group.displayName, group.latestActivityAt]),
+    ).toEqual([
+      ["Alpha", "2026-03-08T12:00:00.000Z"],
+      ["Zebra", "2026-03-07T00:00:00.000Z"],
+    ]);
+  });
+
   it("ignores metadata updates when ordering conversation activity", () => {
     const result = groupIdleSidebarThreads(
       [
@@ -706,10 +739,16 @@ describe("Working shelf (beta)", () => {
     expect(isSidebarThreadWorking(idle)).toBe(false);
     const parent = { ...idle, hasWorkingChild: true };
     expect(resolveSidebarRowStatus(parent)).toBe("working");
+    expect(resolveThreadStatusPill({ thread: parent })).toMatchObject({ label: "Working" });
     expect(isSidebarThreadWorking({ ...parent, pendingGuestMessageCount: 1 })).toBe(false);
     expect(isSidebarThreadWorking({ ...parent, runtime: { ...runtime, status: "failed" } })).toBe(
       false,
     );
+    expect(
+      resolveThreadStatusPill({
+        thread: { ...parent, runtime: { ...runtime, status: "failed" } },
+      }),
+    ).toBeNull();
     expect(isSidebarThreadWorking({ ...idle, runtime, hasPendingApprovals: true })).toBe(false);
     expect(isSidebarThreadWorking({ ...idle, runtime, hasPendingUserInput: true })).toBe(false);
     expect(

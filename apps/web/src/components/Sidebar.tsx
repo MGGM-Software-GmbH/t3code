@@ -586,7 +586,7 @@ function useSidebarThreads(input: {
         : activeThreads.filter((thread) => !isThreadWorking(thread))
       : EMPTY_THREADS,
     input.projectGroups,
-    Math.max(Date.parse(`${nowMinute}Z`), snoozeWakeClock),
+    Math.max(Date.parse(`${nowMinute}:00.000Z`), snoozeWakeClock),
   );
   const visibleIdleRecent = idleRecentExpanded
     ? idle.recent

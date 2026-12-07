@@ -225,9 +225,19 @@ function useThreadTimeTimestamp(thread: SidebarThreadSummary): string {
   const mggmThreadSidebarEnabled = useClientSettings(
     (settings) => settings.mggmThreadSidebarEnabled,
   );
-  return mggmThreadSidebarEnabled
-    ? resolveSidebarThreadActivityTimestamp(thread)
-    : (thread.latestUserMessageAt ?? thread.updatedAt);
+  if (mggmThreadSidebarEnabled) {
+    return resolveSidebarThreadActivityTimestamp(thread);
+  }
+  const childAt = thread.latestChildActivityAt;
+  if (childAt != null) {
+    const childMs = Date.parse(childAt);
+    const userMs =
+      thread.latestUserMessageAt != null ? Date.parse(thread.latestUserMessageAt) : Number.NaN;
+    if (Number.isFinite(childMs) && (!Number.isFinite(userMs) || childMs > userMs)) {
+      return childAt;
+    }
+  }
+  return thread.latestUserMessageAt ?? thread.updatedAt;
 }
 export function JumpHintBadge(props: { label: string }) {
   return (
