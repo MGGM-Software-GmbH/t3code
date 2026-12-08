@@ -32,6 +32,7 @@ function layout(
   over: string,
   scale = 1,
   cardHeight = 82,
+  pinnedHeaderHeight = 24,
 ) {
   let top = 100;
   const rects = items.map((item) => {
@@ -40,9 +41,11 @@ function layout(
       (item.marker === "pinned-header" || item.marker === "pinned-divider");
     const height =
       item.kind === "thread"
-        ? (item.section === "pinned" || item.section === "active" ? cardHeight : 36) * scale
+        ? (item.section === "pinned" || item.section === "active" || item.section === "working"
+            ? cardHeight
+            : 36) * scale
         : boundary
-          ? 24 * scale
+          ? (item.marker === "pinned-header" ? pinnedHeaderHeight : 24) * scale
           : (item.marker.endsWith("placeholder") ? 0 : 32) * scale;
     const rect = { top, height, bottom: top + height, left: 0, right: 260, width: 260 };
     top += height + (boundary || height === 0 ? 0 : 1);
@@ -362,6 +365,21 @@ describe("sidebar drag projection", () => {
     expect(result.get("a1")).toEqual(stationary);
   });
 
+  it("uses the measured Pinned heading when reordering pins in the MGGM layout", () => {
+    const strategy = createSidebarSortingStrategy({
+      items: pinned,
+      pinningOnly: true,
+      settledOrder: [],
+      settledExpanded: true,
+    });
+    for (const height of [16, 32]) {
+      const args = layout(pinned, "p2", sidebarMarkerId("pinned-header"), 1, 82, height);
+      expect(strategy({ ...args, index: 0 })).toEqual(stationary);
+      expect(strategy({ ...args, index: 1 })).toEqual({ ...stationary, y: 83 });
+      expect(strategy({ ...args, index: 3 })).toEqual(stationary);
+    }
+  });
+
   it.each([["a1", -83, 0]] as const)(
     "opens the active pointer slot over %s without adding an empty pinned row",
     (over, a1Offset, a2Offset) => {
@@ -433,6 +451,41 @@ describe("sidebar drag projection", () => {
     expect(strategy({ ...args, index: 2, overIndex: 4 })?.y).toBe(-83);
     const smaller = layout(pinned, "p1", "a1", 0.75);
     expect(strategy({ ...smaller, index: 2 })?.y).toBe(-62.5);
+  });
+
+  it("keeps Working above the inbox while lower shelves retain their bottom spacing", () => {
+    const items = [
+      pinnedHeader,
+      marker("working-header"),
+      thread("working", "working"),
+      divider,
+      thread("first", "active"),
+      thread("second", "active"),
+      marker("snoozed-header"),
+      thread("snoozed", "snoozed"),
+      settledHeader,
+      thread("settled", "settled"),
+    ];
+    const args = layout(items, "first", "second");
+    const indexOf = (key: string) => items.findIndex((item) => sidebarListItemId(item) === key);
+    for (const rect of args.rects.slice(indexOf(sidebarMarkerId("snoozed-header")))) {
+      rect.top += 400;
+      rect.bottom += 400;
+    }
+    const strategy = createSidebarSortingStrategy({
+      items,
+      settledOrder: ["settled"],
+      settledExpanded: true,
+    });
+    expect(strategy({ ...args, index: indexOf("second") })?.y).toBe(-83);
+    for (const key of [
+      sidebarMarkerId("working-header"),
+      "working",
+      sidebarMarkerId("snoozed-header"),
+      sidebarMarkerId("settled-header"),
+    ]) {
+      expect(strategy({ ...args, index: indexOf(key) })).toEqual(stationary);
+    }
   });
 
   it("accepts unpinning onto a collapsed idle shelf without treating it as a settled drop", () => {
