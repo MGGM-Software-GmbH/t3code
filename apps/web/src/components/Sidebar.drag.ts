@@ -44,7 +44,14 @@ export function createSidebarCollisionDetection(
   const { items, activationY } = options;
   const dividerId = sidebarMarkerId("pinned-divider");
   const divider = items?.findIndex((item) => sidebarListItemId(item) === dividerId) ?? -1;
-  const shelf = items?.findIndex(isShelfHeader) ?? -1;
+  // Working sits between pins and the inbox. Its rows cannot receive a drop.
+  const endOfPins =
+    items?.findIndex(
+      (item) =>
+        item.kind === "marker" &&
+        (item.marker === "working-header" || item.marker === "pinned-divider"),
+    ) ?? -1;
+  const shelf = items?.findIndex(isBottomShelfHeader) ?? -1;
   const shelfId = items && shelf >= 0 ? sidebarListItemId(items[shelf]!) : null;
   let previousY = activationY;
   let previousTop: number | undefined;
@@ -78,7 +85,10 @@ export function createSidebarCollisionDetection(
       const firstActive = divider + (source.section === "pinned" ? 0 : 1);
       const from = section === "pinned" ? 0 : firstActive;
       const fromShelf = source.section === "settled" || source.section === "snoozed";
-      const to = section === "pinned" ? firstActive : shelf + (fromShelf ? 1 : 0);
+      const to =
+        section === "pinned"
+          ? endOfPins + (source.section === "pinned" ? 0 : 1)
+          : shelf + (fromShelf ? 1 : 0);
       if (section === "pinned" || (shelfTop !== undefined && pointer.y < shelfTop)) {
         const y = collisionRect.top + collisionRect.height / 2;
         let distance = Infinity;

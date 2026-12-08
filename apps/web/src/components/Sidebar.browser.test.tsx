@@ -431,8 +431,8 @@ describe("sidebar render isolation", () => {
       mggmThreadSidebarEnabled: true,
       sidebarWorkingShelfEnabled: true,
     });
-    vi.mocked(useNowMinute).mockReturnValue("2026-12-07T08:40");
-    stack.defer(() => vi.mocked(useNowMinute).mockReset());
+    vi.setSystemTime(new Date("2026-12-07T08:40:00.000Z"));
+    stack.defer(() => vi.useRealTimers());
     const storageKeys = [
       "t3code:sidebar:working-expanded",
       "t3code:sidebar:idle-recent-expanded",

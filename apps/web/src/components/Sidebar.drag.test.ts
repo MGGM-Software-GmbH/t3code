@@ -132,20 +132,23 @@ describe("sidebar collision detection", () => {
       { sourceSection: "pinned", pins: 1 },
       { sourceSection: "settled", pins: 1 },
     ].flatMap((entry) => [
-      { ...entry, pinningOnly: false },
-      { ...entry, pinningOnly: true },
+      { ...entry, pinningOnly: false, working: false },
+      { ...entry, pinningOnly: true, working: false },
+      { ...entry, pinningOnly: true, working: true },
     ]) as ReadonlyArray<{
       sourceSection: "active" | "pinned" | "settled";
       pins: number;
       pinningOnly: boolean;
+      working: boolean;
     }>,
   )(
-    "switches on crossing the divider row from $sourceSection with $pins pins (pinning only: $pinningOnly)",
-    ({ sourceSection, pins, pinningOnly }) => {
+    "switches on crossing the divider row from $sourceSection with $pins pins (pinning only: $pinningOnly, Working visible: $working)",
+    ({ sourceSection, pins, pinningOnly, working }) => {
       const items = [
         pinnedHeader,
         ...(pins ? [thread("p", "pinned")] : []),
         ...(sourceSection === "pinned" ? [thread("source", "pinned")] : []),
+        ...(working ? [marker("working-header"), thread("worker", "working")] : []),
         divider,
         thread("a", "active"),
         ...(sourceSection === "active" ? [thread("source", "active")] : []),
@@ -197,9 +200,10 @@ describe("sidebar collision detection", () => {
               current:
                 item === divider
                   ? boundaryNode
-                  : item === settledHeader
-                    ? ({ getBoundingClientRect: () => ({ top: 600 }) } as unknown as HTMLElement)
-                    : null,
+                  : ({
+                      getBoundingClientRect: () =>
+                        item === settledHeader ? { top: 600 } : rects[index],
+                    } as unknown as HTMLElement),
             },
             rect: { current: rects[index]! },
           })),
