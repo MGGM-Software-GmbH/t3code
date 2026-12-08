@@ -1,3 +1,5 @@
+import { asKnownContextRecord } from "./composerContextRecords";
+import { terminalContextDraftFromRecord } from "./composerContextRecords";
 import {
   EnvironmentId,
   MessageId,
@@ -16,6 +18,7 @@ import {
   resolveUserMessageContext,
   selectedMessageContextFragment,
   reviewCommentContextRecord,
+  reviewCommentFromRecord,
   terminalContextRecord,
   uploadedAttachmentContextRecord,
 } from "./composerContextRecords";
@@ -102,6 +105,77 @@ describe("composerContextRecords", () => {
       ),
     ).toMatchObject({ attachmentId: "persisted-file", contextId: "file_local-file" });
   });
+  it("does not bind an annotation screenshot to a same-ID file", () => {
+    const context = buildMessageContext({
+      terminalContexts: [],
+      reviewComments: [],
+      previewAnnotations: [annotation],
+      attachments: [
+        {
+          attachment: {
+            type: "file",
+            id: annotation.id,
+            name: "notes.txt",
+            mimeType: "text/plain",
+            sizeBytes: 1,
+            file: null,
+          },
+          attachmentId: "uploaded-file",
+        },
+      ],
+    })!;
+    expect(context.records.map((record) => record.kind)).toEqual(["preview-annotation", "file"]);
+    expect(context.records[0]).not.toHaveProperty("screenshotContextId");
+  });
+  it.each(["x", "terminal_x"])(
+    "preserves canonical terminal IDs across repeated imports: %s",
+    (id) => {
+      const threadId = ThreadId.make("t1");
+      const record = terminalContextRecord({
+        id,
+        threadId,
+        terminalId: "default",
+        terminalLabel: "Terminal",
+        lineStart: 1,
+        lineEnd: 1,
+        text: "output",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+      const restored = terminalContextRecord(terminalContextDraftFromRecord(record, threadId));
+      expect(restored).toEqual(record);
+      expect(terminalContextRecord(terminalContextDraftFromRecord(restored, threadId))).toEqual(
+        record,
+      );
+    },
+  );
+
+  it.each(["current", "removed", "unresolved"] as const)(
+    "preserves review anchors and %s status through the wire schema and import",
+    (sourceStatus) => {
+      const comment = {
+        id: "review-comment_snapshot",
+        sectionId: "file:a.ts",
+        sectionTitle: "File",
+        filePath: "a.ts",
+        startIndex: 1,
+        endIndex: 1,
+        rangeLabel: "L2",
+        text: "Keep this context",
+        diff: "const value = 1;",
+        sourceAnchor: { before: "header", after: "footer" },
+        sourceStatus,
+      };
+      const context = decodeMessageContext({
+        version: 1,
+        records: [reviewCommentContextRecord(comment)],
+      });
+      const record = asKnownContextRecord(context.records[0]!);
+      expect(record?.kind).toBe("review-comment");
+      if (record?.kind !== "review-comment") throw new Error("Review context was lost");
+      expect(reviewCommentFromRecord(record)).toEqual(comment);
+    },
+  );
+
   it("scopes colliding producer ids and links the annotation to its screenshot record", () => {
     const id = "same.id:1";
     const context = buildMessageContext({

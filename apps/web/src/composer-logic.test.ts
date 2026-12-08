@@ -1,3 +1,6 @@
+import { extendReplacementRangeForTrailingSpace } from "./composer-logic";
+import { replaceTextRange } from "./composer-logic";
+import { slashCommandItemsForPromptPosition } from "./components/chat/composerSlashCommandSearch";
 import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
@@ -314,8 +317,10 @@ describe("assistant citation cursor offsets", () => {
     const prefix = "👋(";
     const between = "),雪";
     const after = " @AGENTS.md $review ";
-    const text = `${prefix}${citationSource}${between}${citationSource}${after}${terminalReference}!`;
-    const collapsedLength = `${prefix}□${between}□ □ □ □!`.length;
+    const caseReference =
+      '[FogBugz #42](https://fogbugz.example/default.asp?42 "Read this case through the FogBugz MCP.")';
+    const text = `${prefix}${citationSource}${between}${citationSource}${after}${terminalReference}${caseReference}!`;
+    const collapsedLength = `${prefix}□${between}□ □ □ □□!`.length;
     const boundaries = [
       [prefix.length, prefix.length],
       [prefix.length + 1, prefix.length + citationSource.length],
@@ -337,5 +342,87 @@ describe("assistant citation cursor offsets", () => {
       ).toBe(cursor);
     }
     expect(clampCollapsedComposerCursor(text, Number.POSITIVE_INFINITY)).toBe(collapsedLength);
+  });
+
+  it("snaps serialized offsets inside a citation to the end of its chip", () => {
+    const prefix = "前👋";
+    const text = `${prefix}${citationSource}.`;
+
+    for (const offset of [1, citationSource.length - 1, citationSource.length]) {
+      expect(collapseExpandedComposerCursor(text, prefix.length + offset)).toBe(prefix.length + 1);
+    }
+  });
+
+  it.each([
+    citationSource,
+    '[FogBugz #42](https://fogbugz.example/default.asp?42 "Read this case through the FogBugz MCP.")',
+  ])(
+    "deletes a collapsed reference and its instructions without changing its neighbor: %s",
+    (source) => {
+      const text = `(${source}),${source}!`;
+      const result = replaceTextRange(
+        text,
+        expandCollapsedComposerCursor(text, 1),
+        expandCollapsedComposerCursor(text, 2),
+        "",
+      );
+
+      expect(result).toEqual({ text: `(),${source}!`, cursor: 1 });
+      expect(collapseExpandedComposerCursor(result.text, result.text.length)).toBe("(),□!".length);
+    },
+  );
+});
+
+describe("literal editor answer cursor state", () => {
+  const prefill = "- [X] done $my-skill ";
+
+  it("keeps character positions after token-like text for inserted lines and replacements", () => {
+    for (const replacement of ["\n", "\t", "edited\n  "]) {
+      const next = replaceTextRange(prefill, prefill.length, prefill.length, replacement);
+      const cursor = collapseExpandedComposerCursor(next.text, next.cursor, true);
+      expect(next.text).toBe(prefill + replacement);
+      expect(cursor).toBe(next.text.length);
+      expect(expandCollapsedComposerCursor(next.text, cursor, true)).toBe(next.cursor);
+      expect(clampCollapsedComposerCursor(next.text, cursor, true)).toBe(next.cursor);
+    }
+    const replaced = replaceTextRange(prefill, 11, 20, "$another-skill");
+    const cursor = collapseExpandedComposerCursor(replaced.text, replaced.cursor, true);
+    expect(replaced.text).toBe("- [X] done $another-skill ");
+    expect(cursor).toBe(25);
+    expect(expandCollapsedComposerCursor(replaced.text, cursor, true)).toBe(25);
+  });
+
+  it("does not open a skill or path menu when restoring an editor answer", () => {
+    for (const value of ["- [X] done $my-skill", "Use @README", ""]) {
+      expect(composerStateAtPromptEnd(value, true)).toEqual({
+        cursor: value.length,
+        trigger: null,
+      });
+    }
+    expect(composerStateAtPromptEnd("Use $my").trigger?.kind).toBe("skill");
+  });
+});
+
+describe("extendReplacementRangeForTrailingSpace", () => {
+  it("swallows one existing space after the range when the replacement ends with one", () => {
+    expect(extendReplacementRangeForTrailingSpace("@fi rest", 3, "@file ")).toBe(4);
+    expect(extendReplacementRangeForTrailingSpace("@firest", 3, "@file ")).toBe(3);
+    expect(extendReplacementRangeForTrailingSpace("@fi rest", 3, "@file")).toBe(3);
+    expect(extendReplacementRangeForTrailingSpace("@fi", 3, "@file ")).toBe(3);
+  });
+});
+
+describe("side chat slash commands", () => {
+  it("are not offered after the start of a message", () => {
+    const items = (["side", "btw", "clear", "model"] as const).map((command) => ({
+      id: `slash:${command}`,
+      type: "slash-command" as const,
+      command,
+      label: `/${command}`,
+      description: "",
+    }));
+    expect(slashCommandItemsForPromptPosition(items, false).map((item) => item.id)).toEqual([
+      "slash:model",
+    ]);
   });
 });

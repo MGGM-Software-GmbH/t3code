@@ -285,9 +285,9 @@ export function groupIssues(
       const host = kind
         ? sourceControlClients.changeRequestHost(project?.repositoryIdentity, kind)
         : null;
-      const group =
-        (host ? byTracker.get(`${kind} ${host.toLowerCase()}`) : undefined) ??
-        [...byTracker.values()][0];
+      const group = host
+        ? byTracker.get(`${kind} ${host.toLowerCase()}`)
+        : [...byTracker.values()][0];
       const repository = project?.repositoryIdentity?.canonicalKey ?? error.projectTitle;
       const reportedKey = `${repository}\n${error.message}`;
       const reportedBy = reported.get(reportedKey) ?? environmentId;

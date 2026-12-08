@@ -12,6 +12,11 @@ import {
   KEYBINDINGS_DEFAULTS_DIGEST,
   extractKeybindingOverrides,
 } from "@t3tools/shared/keybindings";
+import { FogBugzService } from "./fogbugz/FogBugzService.ts";
+import { FogBugzCaseGit } from "./fogbugz/FogBugzCaseGit.ts";
+import { FogBugzError } from "@t3tools/contracts";
+import * as FogBugzThreads from "./fogbugz/FogBugzThreads.ts";
+import * as FogBugzBrowser from "./fogbugz/FogBugzBrowser.ts";
 import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -126,6 +131,7 @@ import {
   FilesystemBrowseError,
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
+  FOGBUGZ_ATTACHMENT_ASSET,
   SOURCE_CONTROL_MEDIA_ASSET,
   ChatAttachmentId,
   PersistChatAttachmentsError,
@@ -231,6 +237,7 @@ import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/s
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
+import * as PdSecrets from "./environment/PdSecrets.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
@@ -301,6 +308,7 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as CodexResetForecast from "./usage/CodexResetForecast.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -349,6 +357,7 @@ const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 const isOrchestratorThreadAlreadyExistsError = Schema.is(
   Orchestrator.OrchestratorThreadAlreadyExistsError,
 );
+const isFogBugzError = Schema.is(FogBugzError);
 
 const resolveDiscoveryForConfig = <A, E, R>(
   discovery: Effect.Effect<A, E, R>,
@@ -2080,6 +2089,7 @@ export const layerWsRpc = (
               Effect.orElseSucceed(() => null),
             );
       const usage = yield* UsageService.UsageService;
+      const codexResetForecast = yield* CodexResetForecast.CodexResetForecast;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -2114,6 +2124,9 @@ export const layerWsRpc = (
       const acpRegistrySessions = yield* AcpRegistrySessions.AcpRegistrySessions;
       const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
       const providerAuth = yield* ProviderAuthService.ProviderAuthService;
+      const pdSecrets = yield* PdSecrets.PdSecrets;
+      const fogbugz = yield* FogBugzService;
+      const fogbugzCaseGit = yield* FogBugzCaseGit;
       const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
       const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
       const npmRelease = yield* NpmRelease.NpmRelease;
@@ -3524,6 +3537,60 @@ export const layerWsRpc = (
             return { outcome };
           }),
         [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),
+        [WS_METHODS.pdSecretsStatus]: () => pdSecrets.status(),
+        [WS_METHODS.fogbugzStatus]: () => fogbugz.status(),
+        [WS_METHODS.fogbugzEnsureCaseGit]: (input) => fogbugzCaseGit.ensure(input.threadId),
+        [WS_METHODS.fogbugzManageCaseGit]: (input) => fogbugzCaseGit.manage(input),
+        [WS_METHODS.fogbugzMutateCaseFiles]: (input) => fogbugzCaseGit.mutateFiles(input),
+        [WS_METHODS.fogbugzThreadCases]: () => fogbugz.threadCases(),
+        [WS_METHODS.fogbugzOpenCase]: (input) =>
+          FogBugzBrowser.openCase(input).pipe(
+            Effect.provideService(FogBugzService, fogbugz),
+            Effect.provideService(ServerBrowser.ServerBrowser, serverBrowser),
+          ),
+        [WS_METHODS.fogbugzConnect]: (input) =>
+          fogbugz.connect(
+            input,
+            currentSession.scopes.includes(AuthProvidersManageScope)
+              ? serverSettings.ensureHttpMcpServer
+              : undefined,
+          ),
+        [WS_METHODS.fogbugzDisconnect]: () => fogbugz.disconnect(),
+        [WS_METHODS.fogbugzTest]: () => fogbugz.test(),
+        [WS_METHODS.fogbugzProjects]: () => fogbugz.projects(),
+        [WS_METHODS.fogbugzAreas]: (input) => fogbugz.areas(input.fogbugzProjectId),
+        [WS_METHODS.fogbugzLinkProject]: (input) => fogbugz.linkProject(input),
+        [WS_METHODS.fogbugzCases]: (input) => fogbugz.cases(input),
+        [WS_METHODS.fogbugzIssueCandidates]: (input) =>
+          fogbugz.issueCandidates(input.projectId, input.field, input.additionalProjectIds),
+        [WS_METHODS.fogbugzCaseOptions]: (input) => fogbugz.caseOptions(input),
+        [WS_METHODS.fogbugzUpdateCase]: (input) => fogbugz.updateCase(input),
+        [WS_METHODS.fogbugzCaseContext]: (input) => fogbugz.caseContext(input),
+        [WS_METHODS.fogbugzActiveXtTimer]: () => fogbugz.activeXtTimer(),
+        [WS_METHODS.fogbugzStartXtTimer]: (input) => fogbugz.startXtTimer(input),
+        [WS_METHODS.fogbugzStopXtTimer]: (input) => fogbugz.stopXtTimer(input),
+        [WS_METHODS.fogbugzThread]: (input) =>
+          fogbugz.thread(input.threadId, { includeAufwand: input.includeAufwand === true }),
+        [WS_METHODS.fogbugzLinkThread]: (input) => fogbugz.linkThread(input),
+        [WS_METHODS.fogbugzCreateThread]: (input) =>
+          startup
+            .enqueueCommand(
+              FogBugzThreads.createThread(input).pipe(
+                Effect.provideService(FogBugzService, fogbugz),
+                Effect.provideService(
+                  ThreadManagementService.ThreadManagementService,
+                  threadManagement,
+                ),
+              ),
+            )
+            .pipe(
+              Effect.mapError((error) =>
+                isFogBugzError(error) ? error : new FogBugzError({ code: "thread" }),
+              ),
+            ),
+        [WS_METHODS.pdSecretsLogin]: (input) => pdSecrets.login(input, currentSessionId),
+        [WS_METHODS.pdSecretsRespond]: (input) => pdSecrets.respond(input, currentSessionId),
+        [WS_METHODS.pdSecretsCancel]: () => pdSecrets.cancel(currentSessionId),
         [WS_METHODS.providerAuthRespond]: (input) =>
           Effect.annotateCurrentSpan({ instanceId: input.instanceId }).pipe(
             Effect.andThen(providerAuth.respond(input, currentSessionId)),
@@ -3695,6 +3762,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
           resourceTelemetry.readHistory(input),
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
+        [WS_METHODS.serverGetCodexResetForecast]: () => codexResetForecast.read,
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
@@ -4061,6 +4129,15 @@ export const layerWsRpc = (
                 !isNetworkPath(input.resource.path))
             ) {
               return yield* issueAssetUrl({ resource: input.resource });
+            }
+            if (input.resource._tag === FOGBUGZ_ATTACHMENT_ASSET) {
+              const fogbugzBaseUrl = yield* fogbugz
+                .attachmentBaseUrl()
+                .pipe(Effect.orElseSucceed(() => null));
+              return yield* issueAssetUrl({
+                resource: input.resource,
+                ...(fogbugzBaseUrl ? { fogbugzBaseUrl } : {}),
+              });
             }
             if (input.resource._tag === "draft-workspace-file") {
               return yield* issueAssetUrl({

@@ -25,6 +25,7 @@ import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
+import { FogBugzThreadContext } from "../fogbugz/FogBugzThreadContext";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
@@ -326,6 +327,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           <>
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
+              {props.isServerThread && !props.draftId ? (
+                <FogBugzThreadContext
+                  key={props.threadId}
+                  threadRef={activeThreadRef}
+                  display="details"
+                />
+              ) : null}
 
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}
               <div className="p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden">

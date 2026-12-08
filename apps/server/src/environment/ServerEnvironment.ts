@@ -28,6 +28,7 @@ import * as ServerConfig from "../config.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { checkoutProbe } from "./ClaudeSvnUpdate.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
@@ -196,6 +197,7 @@ export const make = Effect.gen(function* () {
   const identity = yield* ServerEnvironmentIdentity;
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
+  const hasCheckout = yield* checkoutProbe;
   const hostLibc = hostPlatform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
   const environmentId = yield* identity.getEnvironmentId;
   const cwdBaseName = path.basename(serverConfig.cwd).trim();
@@ -236,6 +238,8 @@ export const make = Effect.gen(function* () {
       pullRequests: true,
       pullRequestChecks: true,
       issues: true,
+      fogbugzIssues: true,
+      fogbugzIssueCandidateBatch: true,
       linkedThreadRefreshes: true,
       issueLinkedThreads: true,
       issueTrackerAccounts: true,
@@ -265,6 +269,7 @@ export const make = Effect.gen(function* () {
       usageLimitSources: true,
       providerWorkspaceSnapshotsOnDemand: true,
       modelCatalogRefresh: true,
+      pdSecrets: true,
       usagePriceOverrides: true,
       usageModelAliases: true,
       threadPinning: true,
@@ -292,6 +297,7 @@ export const make = Effect.gen(function* () {
       ignoredFileSearch: true,
       triage: true,
       oneTimeSchedules: true,
+      monthlyWeekdaySchedules: true,
       freshContext: true,
       scheduledTaskThreadModes: true,
       npmReleaseLookup: true,
@@ -375,10 +381,17 @@ export const make = Effect.gen(function* () {
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
     getDescriptor: Effect.gen(function* () {
-      const [{ label: machineLabel, machine }, { agentActivityPublishing, alwaysOn }, name] =
-        yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, environmentName], {
+      const [
+        { label: machineLabel, machine },
+        { agentActivityPublishing, alwaysOn },
+        name,
+        mggmClaudeSvnCheckout,
+      ] = yield* Effect.all(
+        [Fiber.join(hostMetadataFiber), runtimeFields, environmentName, hasCheckout],
+        {
           concurrency: "unbounded",
-        });
+        },
+      );
       return {
         ...baseDescriptor,
         label: name || machineLabel,
@@ -388,7 +401,11 @@ export const make = Effect.gen(function* () {
           ...(machine === null ? {} : { machine }),
         },
         ...(alwaysOn === undefined ? {} : { alwaysOn }),
-        capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing },
+        capabilities: {
+          ...baseDescriptor.capabilities,
+          agentActivityPublishing,
+          mggmClaudeSvnCheckout,
+        },
       };
     }),
   });

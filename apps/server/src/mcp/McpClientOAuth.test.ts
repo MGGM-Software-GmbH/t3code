@@ -7,6 +7,7 @@ import { assert, it } from "@effect/vitest";
 import type { ResolvedMcpServer } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -29,6 +30,8 @@ const oauthServer = (
     readonly issuer?: string;
     readonly basicOnly?: boolean;
     readonly tokenError?: string;
+    readonly initialExpiresIn?: number;
+    readonly refreshExpiresIn?: number;
     /** Where the metadata lives: the usual well-knowns, only under an issuer's path (OpenID
      * Connect), or only in the challenge to an unauthenticated request. */
     readonly discovery?: "standard" | "oidc-appended" | "challenge";
@@ -44,13 +47,26 @@ const oauthServer = (
           readonly url: string;
           readonly grants: Array<string>;
           readonly tokenRequests: Array<TokenRequest>;
+          readonly refreshTokensSeen: Array<string>;
           /** What the next refresh answers; a normal grant when unset. */
           refresh: { readonly status: number; readonly body: unknown } | undefined;
+          readonly waitForRefreshCount: (count: number) => Promise<void>;
           readonly close: () => void;
         }>((resolve) => {
           const discovery = options.discovery ?? "standard";
           const grants: Array<string> = [];
           const tokenRequests: Array<TokenRequest> = [];
+          const refreshTokensSeen: Array<string> = [];
+          const waiters: Array<{ readonly count: number; readonly done: () => void }> = [];
+          const notifyRefresh = () => {
+            for (let index = waiters.length - 1; index >= 0; index -= 1) {
+              const waiter = waiters[index]!;
+              if (refreshTokensSeen.length >= waiter.count) {
+                waiters.splice(index, 1);
+                waiter.done();
+              }
+            }
+          };
           const server = NodeHttp.createServer((request, response) => {
             let body = "";
             request.on("data", (chunk) => (body += chunk));
@@ -108,12 +124,28 @@ const oauthServer = (
                 if (options.tokenError !== undefined) {
                   return json(400, { error: options.tokenError });
                 }
-                if (form.get("grant_type") === "refresh_token" && mock.refresh !== undefined) {
-                  return json(mock.refresh.status, mock.refresh.body);
+                if (form.get("grant_type") === "refresh_token") {
+                  refreshTokensSeen.push(form.get("refresh_token") ?? "");
+                  if (mock.refresh !== undefined) {
+                    const reply = mock.refresh;
+                    json(reply.status, reply.body);
+                    notifyRefresh();
+                    return;
+                  }
+                  const count = refreshTokensSeen.length;
+                  json(200, {
+                    access_token: count === 1 ? "second" : `refreshed-${count}`,
+                    expires_in: options.refreshExpiresIn ?? 3600,
+                    refresh_token: `r-${count}`,
+                  });
+                  notifyRefresh();
+                  return;
                 }
-                return form.get("grant_type") === "refresh_token"
-                  ? json(200, { access_token: "second", expires_in: 3600 })
-                  : json(200, { access_token: "first", expires_in: 60, refresh_token: "r" });
+                return json(200, {
+                  access_token: "first",
+                  expires_in: options.initialExpiresIn ?? 60,
+                  refresh_token: "r",
+                });
               }
               return json(404, {});
             });
@@ -123,7 +155,12 @@ const oauthServer = (
             url: "",
             grants,
             tokenRequests,
+            refreshTokensSeen,
             refresh: undefined as { readonly status: number; readonly body: unknown } | undefined,
+            waitForRefreshCount: (count: number) =>
+              refreshTokensSeen.length >= count
+                ? Promise.resolve()
+                : new Promise<void>((done) => waiters.push({ count, done })),
             close: () => server.close(),
           };
           server.listen(0, "127.0.0.1", () => {
@@ -161,15 +198,19 @@ it.effect("signs a server in, hands sessions its token and refreshes it before i
     };
     assert.strictEqual(yield* oauth.status(server), "signedOut");
 
-    const { authorizationUrl } = yield* oauth.start(server);
+    const origin = "http://localhost:3773";
+    const { authorizationUrl } = yield* oauth.start(server, origin);
     const approved = new URL(authorizationUrl);
     assert.strictEqual(approved.searchParams.get("client_id"), "registered");
     const callback = new URL(approved.searchParams.get("redirect_uri")!);
+    assert.strictEqual(callback.href, `${origin}/oauth/mcp-client/callback`);
     callback.searchParams.set("code", "c");
     callback.searchParams.set("state", approved.searchParams.get("state")!);
-    // A pasted address from another sign-in, or another page with this state, is refused.
-    const stale = yield* Effect.flip(oauth.complete(server, `${callback.origin}/?code=c&state=x`));
-    assert.include(stale.detail, "isn't from this sign-in");
+    // A return from another sign-in, or another page with this state, is refused.
+    const stale = new URL(callback);
+    stale.searchParams.set("state", "expired");
+    const staleError = yield* Effect.flip(oauth.complete(server, stale.href));
+    assert.include(staleError.detail, "isn't from this sign-in");
     const elsewhere = new URL(callback);
     elsewhere.pathname = "/elsewhere";
     const misrouted = yield* Effect.flip(oauth.complete(server, elsewhere.toString()));
@@ -188,6 +229,31 @@ it.effect("signs a server in, hands sessions its token and refreshes it before i
     };
     assert.isUndefined(yield* oauth.accessToken(moved));
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "only registers browser returns on loopback and keeps a pre-registered client's redirect path",
+  () =>
+    Effect.gen(function* () {
+      const mock = yield* oauthServer();
+      const oauth = yield* McpClientOAuth.McpClientOAuth;
+      const server: ResolvedMcpServer = {
+        name: "local",
+        transport: { type: "http", url: mock.url, headers: [] },
+      };
+      const refused = yield* Effect.flip(oauth.start(server, "https://example.com"));
+      assert.include(refused.detail, "local T3 Code URL");
+      const registered: ResolvedMcpServer = {
+        ...server,
+        transport: { type: "http", url: mock.url, headers: [], oauth: { clientId: "existing" } },
+      };
+      const approval = new URL(
+        (yield* oauth.start(registered, "http://localhost:3773")).authorizationUrl,
+      );
+      const redirect = new URL(approval.searchParams.get("redirect_uri")!);
+      assert.strictEqual(redirect.hostname, "127.0.0.1");
+      assert.strictEqual(redirect.pathname, "/callback");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("refuses a sign-in whose token endpoint is plain HTTP off this machine", () =>
@@ -449,4 +515,103 @@ it.effect("authenticates a confidential client with Basic when the server lists 
       { grant: "authorization_code", basic: true, secretInBody: false },
     ]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+// Once the mock receives the refresh POST, the background fiber already holds `refreshLock`.
+// Querying `status` waits behind that lock until persistence and rescheduling finish, without
+// recording foreground `accessToken` activity.
+const awaitBackgroundRefresh = (
+  oauth: McpClientOAuth.McpClientOAuth["Service"],
+  server: ResolvedMcpServer,
+  waitForRequest: () => Promise<void>,
+) => Effect.promise(waitForRequest).pipe(Effect.andThen(oauth.status(server)), Effect.asVoid);
+
+it.effect(
+  "refreshes long-lived tokens proactively 1 hour before expiry with retries on transient outages",
+  () =>
+    Effect.gen(function* () {
+      const mock = yield* oauthServer({
+        initialExpiresIn: 12 * 3600,
+        refreshExpiresIn: 12 * 3600,
+      });
+      const server: ResolvedMcpServer = {
+        name: "fogbugz",
+        transport: { type: "http", url: mock.url, headers: [] },
+      };
+      const oauth = yield* signedIn(server);
+
+      // Well outside the 1-hour proactive window: stays on the first token without refreshing.
+      yield* TestClock.adjust("10 hours");
+      assert.strictEqual(yield* oauth.accessToken(server), "first");
+      assert.deepStrictEqual(mock.refreshTokensSeen, []);
+
+      // Entering the final hour while the token endpoint is down triggers attempt 1 and keeps "first".
+      mock.refresh = { status: 503, body: { error: "temporarily_unavailable" } };
+      yield* TestClock.adjust("1 hour");
+      yield* awaitBackgroundRefresh(oauth, server, () => mock.waitForRefreshCount(1));
+      assert.strictEqual(mock.refreshTokensSeen.length, 1);
+      assert.strictEqual(yield* oauth.accessToken(server), "first");
+      // Foreground read inside the 15-second retry cooldown does not hammer the failing endpoint.
+      assert.strictEqual(mock.refreshTokensSeen.length, 1);
+      assert.isTrue(yield* oauth.holdsToken(server));
+
+      // Backoff retry at +15 seconds still sees 503, schedules +30 seconds, keeps valid token.
+      yield* TestClock.adjust("15 seconds");
+      yield* awaitBackgroundRefresh(oauth, server, () => mock.waitForRefreshCount(2));
+      assert.strictEqual(mock.refreshTokensSeen.length, 2);
+      assert.strictEqual(yield* oauth.accessToken(server), "first");
+
+      // Endpoint recovers before the +30-second retry: refreshes silently and rotates refresh token.
+      mock.refresh = undefined;
+      yield* TestClock.adjust("30 seconds");
+      yield* awaitBackgroundRefresh(oauth, server, () => mock.waitForRefreshCount(3));
+      assert.strictEqual(yield* oauth.accessToken(server), "refreshed-3");
+      assert.deepStrictEqual(mock.refreshTokensSeen, ["r", "r", "r"]);
+
+      // Next proactive refresh uses the rotated refresh token "r-3".
+      yield* TestClock.adjust("11 hours");
+      yield* awaitBackgroundRefresh(oauth, server, () => mock.waitForRefreshCount(4));
+      assert.strictEqual(yield* oauth.accessToken(server), "refreshed-4");
+      assert.strictEqual(mock.refreshTokensSeen[3], "r-3");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "stops background refreshes when idle past 24 hours and stops retrying on terminal invalid_grant",
+  () =>
+    Effect.gen(function* () {
+      const mock = yield* oauthServer({
+        initialExpiresIn: 12 * 3600,
+        refreshExpiresIn: 12 * 3600,
+      });
+      const server: ResolvedMcpServer = {
+        name: "fogbugz-idle",
+        transport: { type: "http", url: mock.url, headers: [] },
+      };
+      const oauth = yield* signedIn(server);
+
+      // First proactive refresh at 11h runs (within 24h of sign-in).
+      yield* TestClock.adjust("11 hours");
+      yield* awaitBackgroundRefresh(oauth, server, () => mock.waitForRefreshCount(1));
+      // Second proactive refresh at 22h runs (still within 24h of sign-in).
+      yield* TestClock.adjust("11 hours");
+      yield* awaitBackgroundRefresh(oauth, server, () => mock.waitForRefreshCount(2));
+      // No foreground accessToken calls occurred: at 33h the idle window elapsed, no background refresh.
+      yield* TestClock.adjust("12 hours");
+      yield* Effect.yieldNow;
+      assert.strictEqual(mock.refreshTokensSeen.length, 2);
+      // Grant is still kept so the next active request can renew with the server's sliding refresh token.
+      assert.isTrue(yield* oauth.holdsToken(server));
+
+      // Terminal invalid_grant inside the final hour stops retrying while letting the valid token finish.
+      assert.strictEqual(yield* oauth.accessToken(server), "refreshed-3");
+      mock.refresh = { status: 400, body: { error: "invalid_grant" } };
+      yield* TestClock.adjust("11 hours");
+      yield* awaitBackgroundRefresh(oauth, server, () => mock.waitForRefreshCount(4));
+      assert.strictEqual(yield* oauth.accessToken(server), "refreshed-3");
+      // Once expired, invalid_grant retires the stored grant.
+      yield* TestClock.adjust("2 hours");
+      assert.isUndefined(yield* oauth.accessToken(server));
+      assert.isFalse(yield* oauth.holdsToken(server));
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );

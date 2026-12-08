@@ -39,6 +39,7 @@ import { ThreadDetailsPrRow } from "./ThreadDetailsPrRow";
 function ThreadDetailsPrLinkRow({
   environmentId,
   projectId,
+  threadProject,
   link,
   onOpen,
   onActed,
@@ -47,6 +48,7 @@ function ThreadDetailsPrLinkRow({
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId | null;
+  threadProject: EnvironmentProject | null;
   link: ThreadPullRequestLink;
   onOpen: (event: ReactMouseEvent<HTMLElement>) => void;
   onActed?: (() => void) | undefined;
@@ -73,6 +75,7 @@ function ThreadDetailsPrLinkRow({
       reference={link}
       status={prStatusIndicator(pr, linked?.sourceControlProvider, m)}
       project={project}
+      threadProject={threadProject}
       label={`#${link.number}${pr?.title ? `: ${pr.title}` : ""}`}
       onOpen={onOpen}
       onStopWatching={onStopWatching}
@@ -131,6 +134,7 @@ function ThreadDetailsPrRows({
               key={threadPullRequestKeyOf(link)}
               environmentId={row.environmentId}
               projectId={projectId}
+              threadProject={row.threadProject}
               link={link}
               onOpen={(event) => onOpenLink(event, link.url)}
               onActed={row.onActed}
@@ -201,6 +205,7 @@ export function ThreadDetailsThreadPrRows({
       reference={currentLink}
       status={displayed.status}
       project={rowProject}
+      threadProject={project}
       label={`#${number}${pr?.title.trim() ? `: ${pr.title}` : ""}`}
       onOpen={(event) => openPrLink(event, url)}
       composerTarget={composerTarget}

@@ -5,14 +5,16 @@ import {
   finishIssueCommentPost,
   issueCommentDraftAtom,
 } from "@t3tools/client-runtime/state/issues";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, IssueCommentAudience, IssueRef } from "@t3tools/contracts";
-import { msg, useGT } from "gt-react";
+import {
+  type AtomCommandResult,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, IssueCommentAudience, IssueRef, ProjectId } from "@t3tools/contracts";
+import { msg, useGT, useMessages } from "gt-react";
 import { ArrowUpIcon, ChevronDownIcon } from "lucide-react";
 import { useContext, useRef } from "react";
 import { flushSync } from "react-dom";
 
-import { m } from "~/i18n/messages";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 import { cn } from "~/lib/utils";
 import { issueEnvironment, refreshIssueLists } from "~/state/issues";
@@ -41,18 +43,58 @@ export function IssueCommentComposer({
   /** Each comment is an internal note unless the viewer picks a reply to the customer. */
   audiences: boolean;
 }) {
+  const post = useAtomCommand(issueEnvironment.comment, { reportFailure: false });
+  return (
+    <IssueCommentForm
+      environmentId={environmentId}
+      projectId={reference.projectId}
+      ownerKey={JSON.stringify(["issue-comment", environmentId, reference])}
+      blocked={blocked}
+      floating
+      issueUrl={issueUrl}
+      audiences={audiences}
+      post={(body, audience) =>
+        post({ environmentId, input: { ...reference, body, ...(audiences ? { audience } : {}) } })
+      }
+    />
+  );
+}
+
+function IssueCommentForm({
+  environmentId,
+  projectId,
+  ownerKey,
+  blocked,
+  post,
+  floating = false,
+  issueUrl = ownerKey,
+  audiences = false,
+}: {
+  environmentId: EnvironmentId;
+  projectId?: ProjectId | undefined;
+  ownerKey: string;
+  blocked: string | null;
+  floating?: boolean;
+  issueUrl?: string;
+  audiences?: boolean;
+  post: (
+    body: string,
+    audience: IssueCommentAudience,
+  ) => Promise<AtomCommandResult<unknown, unknown>>;
+}) {
   const gt = useGT();
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const draftAtom = issueCommentDraftAtom(environmentId, issueUrl);
   const { audience, body, posting: submitting } = useAtomValue(draftAtom);
   const setBody = (body: string) => editIssueCommentDraft(registry, draftAtom, { body });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const comment = useAtomCommand(issueEnvironment.comment, { reportFailure: false });
+
   const locked = blocked !== null || submitting;
   const speech = useTextFieldSpeech({
     environmentId,
-    projectId: reference.projectId,
-    ownerKey: JSON.stringify(["issue-comment", environmentId, reference]),
+    projectId,
+    ownerKey,
     text: body,
     textareaRef,
     onTextChange: setBody,
@@ -65,14 +107,7 @@ export function IssueCommentComposer({
     if (pending === null) return;
     const form = textareaRef.current?.form;
     if (form?.contains(document.activeElement)) form.focus({ preventScroll: true });
-    const result = await comment({
-      environmentId,
-      input: {
-        ...reference,
-        body: pending.body,
-        ...(audiences ? { audience: pending.audience } : {}),
-      },
-    });
+    const result = await post(pending.body, pending.audience);
     flushSync(() =>
       finishIssueCommentPost(registry, draftAtom, pending, result._tag === "Success"),
     );
@@ -94,7 +129,11 @@ export function IssueCommentComposer({
     speech.preparing || (body.trim().length === 0 && !speech.blocksSubmission) || locked;
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-3">
+    <div
+      className={
+        floating ? "pointer-events-none absolute inset-x-0 bottom-0 z-10 px-3" : "shrink-0 px-3"
+      }
+    >
       <ComposerSurface.Shell className="pointer-events-auto">
         <ComposerSurface.Host
           className={audiences && audience === "internal" ? "bg-warning-surface" : undefined}

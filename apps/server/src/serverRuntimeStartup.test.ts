@@ -30,6 +30,7 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as Keybindings from "./keybindings.ts";
+import { FogBugzService } from "./fogbugz/FogBugzService.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -68,6 +69,7 @@ it.effect.each([
       requeuedEffects: 0,
     };
     const imports = { importedThreadCount: 0, importedMessageCount: 0 };
+    let fogbugzBackfillCalls = 0;
     const dependencies = Layer.mergeAll(
       NodeCrypto.layer,
       Path.layer,
@@ -211,6 +213,13 @@ it.effect.each([
       }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(AnalyticsService.AnalyticsService)({}),
+      Layer.mock(FogBugzService)({
+        ensureExistingMcpServer: () =>
+          Effect.sync(() => {
+            fogbugzBackfillCalls += 1;
+            return false;
+          }),
+      }),
       // No provider logins or Connect link, so startup records no owners.
       FileSystem.layerNoop({}),
       Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone }),
@@ -225,6 +234,7 @@ it.effect.each([
       yield* startup.markHttpListening;
       const ready = yield* Effect.exit(startup.awaitCommandReady);
       assert.equal(Exit.isSuccess(ready), scenario !== "project-failure");
+      assert.equal(fogbugzBackfillCalls, 1);
       const welcome = events.find((event) => event.type === "welcome");
       if (scenario === "project-failure") {
         assert.isUndefined(welcome);

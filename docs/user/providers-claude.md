@@ -45,7 +45,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 ## Skills and MCP sign-in
 
 - **Skills**: Loaded from `<CLAUDE_CONFIG_DIR>/skills`, the project's `.claude/skills` (config dir wins on name collisions), and enabled Claude plugins (e.g. `plugin:review`). Invoke via `$`. Send `disable-model-invocation` skills one per message.
-- **MCP OAuth**: When a Claude MCP server needs sign-in, click **Sign in** on the thread notice, approve in your browser, and paste the final redirect URL into T3 Code (**Finish sign-in**). Connectors added on `claude.ai` authenticate there instead.
+- **MCP OAuth**: Click **Sign in** on the thread notice and approve access in your browser. The local web app can complete a [T3-managed sign-in](./tools.md#mcp-servers) automatically. If Claude handles the sign-in, paste the return URL into **Finish sign-in**. Connectors added on `claude.ai` authenticate there.
 
 ## Claude in Chrome
 

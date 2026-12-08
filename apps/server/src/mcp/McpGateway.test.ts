@@ -55,6 +55,8 @@ const mockUpstream = Effect.acquireRelease(
         readonly hits: Array<UpstreamHit>;
         /** Access tokens /mcp refuses as if the upstream revoked them. */
         readonly refused: Set<string>;
+        /** Optional override for refresh_token calls at /token. */
+        refreshStatus: number | undefined;
         /** Resolves when a held stream's caller disconnects. */
         readonly heldClosed: Promise<void>;
         /** Resolves when a stalled call reached the upstream. */
@@ -64,6 +66,7 @@ const mockUpstream = Effect.acquireRelease(
       }>((resolve) => {
         const hits: Array<UpstreamHit> = [];
         const refused = new Set<string>();
+        const mockState = { refreshStatus: undefined as number | undefined };
         let held: NodeHttp.ServerResponse | undefined;
         let markClosed: () => void = () => undefined;
         const heldClosed = new Promise<void>((done) => (markClosed = done));
@@ -94,6 +97,12 @@ const mockUpstream = Effect.acquireRelease(
             if (path === "/register") return json(201, { client_id: "registered" });
             if (path === "/token") {
               const form = new URLSearchParams(body);
+              if (
+                form.get("grant_type") === "refresh_token" &&
+                mockState.refreshStatus !== undefined
+              ) {
+                return json(mockState.refreshStatus, { error: "temporarily_unavailable" });
+              }
               return form.get("grant_type") === "refresh_token"
                 ? json(200, { access_token: "second", expires_in: 3600 })
                 : json(200, { access_token: "first", expires_in: 3600, refresh_token: "r" });
@@ -189,6 +198,12 @@ const mockUpstream = Effect.acquireRelease(
             base: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
             hits,
             refused,
+            get refreshStatus() {
+              return mockState.refreshStatus;
+            },
+            set refreshStatus(value: number | undefined) {
+              mockState.refreshStatus = value;
+            },
             heldClosed,
             stallArrived,
             releaseHeld: () => held?.end(),
@@ -745,6 +760,25 @@ it.live("asks for a sign-in when a routed grant is lost, and recovers without a 
     yield* signIn(logs).pipe(Effect.provide(services));
     const recovered = yield* call(handler, "/mcp/up/logs", { bearer: "session-a" });
     assert.strictEqual(recovered.status, 200);
+    assert.isFalse(yield* gateway.signInRequired(threadA, "logs"));
+
+    // A transient token-endpoint outage returns 503 without flagging sign-in required or posting a notice.
+    written.length = 0;
+    upstream.refused.add("first");
+    upstream.refreshStatus = 503;
+    const outage = yield* call(handler, "/mcp/up/logs", {
+      bearer: "session-a",
+      body: rpc("tools/call", 6),
+      headers: { "mcp-session-id": "upstream-session" },
+    });
+    assert.strictEqual(outage.status, 503);
+    assert.isFalse(yield* gateway.signInRequired(threadA, "logs"));
+    assert.deepStrictEqual(written, []);
+
+    // Once the token endpoint recovers, the preserved grant refreshes seamlessly.
+    upstream.refreshStatus = undefined;
+    const afterOutage = yield* call(handler, "/mcp/up/logs", { bearer: "session-a" });
+    assert.strictEqual(afterOutage.status, 200);
     assert.isFalse(yield* gateway.signInRequired(threadA, "logs"));
   }).pipe(Effect.scoped),
 );

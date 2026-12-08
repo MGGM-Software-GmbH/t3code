@@ -7,6 +7,28 @@ import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
 describe("WebSocket RPC contracts", () => {
+  it("accepts FogBugz thread settings and requires the displayed account when linking from a case", () => {
+    const request = WsRpcGroup.requests.get(WS_METHODS.fogbugzLinkThread);
+    if (!request) throw new Error("fogbugz.link-thread is not registered");
+    const decode = Schema.decodeUnknownSync(request.payloadSchema);
+    const threadId = "thread-1";
+    const fall = {
+      projectId: "project-1",
+      caseId: 42,
+      connectionId: "account",
+      baseUrl: "https://fogbugz.example/",
+      personId: 7,
+    };
+    for (const payload of [
+      { threadId, caseId: null },
+      { threadId, caseId: 42 },
+      { threadId, fall },
+    ]) {
+      expect(decode(payload)).toEqual(payload);
+    }
+    expect(() => decode({ threadId, fall: { caseId: 42, projectId: "project-1" } })).toThrow();
+  });
+
   it("only accepts asset and upload URLs on their own server routes", () => {
     const decodeAsset = Schema.decodeUnknownExit(AssetCreateUrlResult);
     const decodeUpload = Schema.decodeUnknownExit(AttachmentCreateUploadUrlResult);

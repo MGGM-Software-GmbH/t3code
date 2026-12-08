@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - Measures real local HTTP, SSE, and WebSocket sockets.
 import * as NodeHttp from "node:http";
+import { FogBugzService } from "../src/fogbugz/FogBugzService.ts";
+import { FogBugzCaseGit } from "../src/fogbugz/FogBugzCaseGit.ts";
+import { PdSecrets } from "../src/environment/PdSecrets.ts";
+import { CodexResetForecast } from "../src/usage/CodexResetForecast.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -1307,6 +1311,10 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
 
       const layerUnusedServices = Layer.mergeAll(
+        Layer.mock(FogBugzService)({}),
+        Layer.mock(FogBugzCaseGit)({}),
+        Layer.mock(PdSecrets)({}),
+        Layer.mock(CodexResetForecast)({}),
         Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
         Layer.mock(DocumentText.DocumentText)({}),
         Layer.mock(ServerSecretStore.ServerSecretStore)({}),

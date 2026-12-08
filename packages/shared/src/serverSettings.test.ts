@@ -554,11 +554,51 @@ describe("worktreesDirectory", () => {
 });
 
 describe("synchronized model preferences", () => {
+  it("supports provider identifiers that match inherited object keys", () => {
+    const provider = ProviderInstanceId.make("toString");
+    const next = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      setModelsHidden: [{ provider, model: "example", hidden: true }],
+    });
+    expect(next.providerModelPreferences?.[provider]?.hiddenModels).toEqual(["example"]);
+  });
+  const unmigratedSettings = { ...DEFAULT_SERVER_SETTINGS, favorites: null };
   const provider = ProviderInstanceId.make("codex_work");
   const legacy = {
     favorites: [{ provider, model: "sol" }],
     providerModelPreferences: { [provider]: { hiddenModels: ["astra"], modelOrder: ["sol"] } },
   };
+
+  it("keeps the MGGM favorite when an older client offers its legacy lists", () => {
+    const patch = modelPreferencesMigrationPatch(DEFAULT_SERVER_SETTINGS, legacy)!;
+    const migrated = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, patch);
+    expect(migrated.favorites).toEqual(DEFAULT_SERVER_SETTINGS.favorites);
+    expect(migrated.providerModelPreferences).toEqual(legacy.providerModelPreferences);
+  });
+
+  it("retains the preset favorite while adding and removing another model", () => {
+    const added = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      setModelFavorites: [{ provider, model: "sol", favorite: true }],
+    });
+    expect(added.favorites).toEqual([
+      ...DEFAULT_SERVER_SETTINGS.favorites!,
+      { provider, model: "sol" },
+    ]);
+    expect(
+      applyServerSettingsPatch(added, {
+        setModelFavorites: [{ provider, model: "sol", favorite: false }],
+      }).favorites,
+    ).toEqual(DEFAULT_SERVER_SETTINGS.favorites);
+  });
+
+  it("keeps concurrent adds and removes of the same favorite idempotent", () => {
+    const add = { setModelFavorites: [{ provider, model: "sol", favorite: true }] };
+    const first = applyServerSettingsPatch(unmigratedSettings, add);
+    expect(applyServerSettingsPatch(first, add).favorites).toEqual([{ provider, model: "sol" }]);
+    const remove = { setModelFavorites: [{ provider, model: "sol", favorite: false }] };
+    const removed = applyServerSettingsPatch(first, remove);
+    expect(applyServerSettingsPatch(removed, remove).favorites).toEqual([]);
+    expect(first.favorites).toEqual([{ provider, model: "sol" }]);
+  });
 
   it("preserves unrelated models and providers during bulk visibility and order edits", () => {
     const otherProvider = ProviderInstanceId.make("claude_work");
@@ -596,9 +636,9 @@ describe("synchronized model preferences", () => {
   });
 
   it("migrates saved lists independently without claiming empty legacy lists", () => {
-    expect(modelPreferencesMigrationPatch(DEFAULT_SERVER_SETTINGS, {})).toBeNull();
-    const patch = modelPreferencesMigrationPatch(DEFAULT_SERVER_SETTINGS, legacy)!;
-    const migrated = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, patch);
+    expect(modelPreferencesMigrationPatch(unmigratedSettings, {})).toBeNull();
+    const patch = modelPreferencesMigrationPatch(unmigratedSettings, legacy)!;
+    const migrated = applyServerSettingsPatch(unmigratedSettings, patch);
     expect(resolveModelPreferences(migrated)).toEqual(legacy);
     expect(modelPreferencesMigrationPatch(migrated, legacy)).toBeNull();
     const favoritesOnly = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { favorites: [] });
@@ -607,8 +647,32 @@ describe("synchronized model preferences", () => {
     });
   });
 
+  it("keeps explicit clears when a delayed migration arrives from another device", () => {
+    const staleMigration = modelPreferencesMigrationPatch(DEFAULT_SERVER_SETTINGS, legacy)!;
+    const cleared = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      favorites: [],
+      providerModelPreferences: {},
+    });
+    expect(
+      resolveModelPreferences(applyServerSettingsPatch(cleared, staleMigration), legacy),
+    ).toEqual({
+      favorites: [],
+      providerModelPreferences: {},
+    });
+  });
+
+  it("replaces visibility records so showing every model clears removed entries", () => {
+    const migrated = applyServerSettingsPatch(
+      unmigratedSettings,
+      modelPreferencesMigrationPatch(unmigratedSettings, legacy)!,
+    );
+    const cleared = applyServerSettingsPatch(migrated, { providerModelPreferences: {} });
+    expect(cleared.providerModelPreferences).toEqual({});
+    expect(cleared.favorites).toEqual(legacy.favorites);
+  });
+
   it("sets favorites without losing changes from other clients", () => {
-    const first = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+    const first = applyServerSettingsPatch(unmigratedSettings, {
       setModelFavorites: [{ provider, model: "sol", favorite: true }],
     });
     const second = applyServerSettingsPatch(first, {
@@ -670,6 +734,25 @@ describe("synchronized model preferences", () => {
       }).favorites,
     ).toEqual([favorites[3], favorites[4], row]);
   });
+
+  it("keeps the same model on different provider instances as separate favorites", () => {
+    const otherProvider = ProviderInstanceId.make("codex_personal");
+    const first = applyServerSettingsPatch(unmigratedSettings, {
+      setModelFavorites: [{ provider, model: "sol", favorite: true }],
+    });
+    const second = applyServerSettingsPatch(first, {
+      setModelFavorites: [{ provider: otherProvider, model: "sol", favorite: true }],
+    });
+    expect(second.favorites).toEqual([
+      { provider, model: "sol" },
+      { provider: otherProvider, model: "sol" },
+    ]);
+    expect(
+      applyServerSettingsPatch(second, {
+        setModelFavorites: [{ provider, model: "sol", favorite: false }],
+      }).favorites,
+    ).toEqual([{ provider: otherProvider, model: "sol" }]);
+  });
 });
 
 describe("resolveSpeechPostProcessingModelSelection", () => {
@@ -678,7 +761,13 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
     const cleanup = createModelSelection(ProviderInstanceId.make("claudeAgent"), "claude-haiku", [
       { id: "effort", value: "low" },
     ]);
-    const base = { ...DEFAULT_SERVER_SETTINGS, textGenerationModelSelection: textGeneration };
+    const base = {
+      ...DEFAULT_SERVER_SETTINGS,
+      textGenerationModelSelection: textGeneration,
+      providerInstances: {
+        claudeAgent: { driver: ProviderDriverKind.make("claudeAgent"), enabled: true, config: {} },
+      },
+    };
     expect(resolveSpeechPostProcessingModelSelection(base)).toBe(textGeneration);
     const pinned = applyServerSettingsPatch(base, { speechPostProcessingModelSelection: cleanup });
     expect(resolveSpeechPostProcessingModelSelection(pinned)).toEqual(cleanup);

@@ -1,3 +1,4 @@
+import * as Deferred from "effect/Deferred";
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off
 import * as NodeStream from "node:stream";
 
@@ -30,6 +31,13 @@ function makeHarness(
     },
   });
   return { input, written, requests, bridge };
+}
+
+function pendingFetch(started: Deferred.Deferred<AbortSignal | undefined>) {
+  return (_url: string, init?: RequestInit): Promise<Response> => {
+    Deferred.doneUnsafe(started, Effect.succeed(init?.signal ?? undefined));
+    return new Promise(() => {});
+  };
 }
 
 describe("AcpMcpStdioBridge", () => {
@@ -364,6 +372,54 @@ describe("AcpMcpStdioBridge", () => {
       );
 
       expect(error.rpcError).toEqual(rpcError);
+    }),
+  );
+
+  it.effect("aborts the pending fetch when the stdio bridge is interrupted", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<AbortSignal | undefined>();
+      const input = new NodeStream.PassThrough();
+      const fiber = yield* runAcpMcpStdioBridge({
+        endpoint: "http://127.0.0.1:1/mcp",
+        authorization: "Bearer bridge-test",
+        input,
+        output: { write: () => undefined },
+        fetchImplementation: pendingFetch(started),
+      }).pipe(Effect.forkChild);
+
+      input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`);
+      const signal = yield* Deferred.await(started);
+      yield* Fiber.interrupt(fiber);
+      expect(signal?.aborted).toBe(true);
+    }),
+  );
+
+  it.effect("forwards t3-tool-exposure when toolExposure is configured on the stdio bridge", () =>
+    Effect.gen(function* () {
+      const seenHeaders: Array<string | null> = [];
+      const input = new NodeStream.PassThrough();
+      const written: Array<string> = [];
+      const bridge = runAcpMcpStdioBridge({
+        endpoint: "http://127.0.0.1:1/mcp",
+        authorization: "Bearer bridge-test",
+        toolExposure: "deferred-proxy",
+        input,
+        output: {
+          write: (chunk: string) => {
+            written.push(chunk);
+          },
+        },
+        fetchImplementation: async (_url, init) => {
+          seenHeaders.push(
+            new Request("http://127.0.0.1:1/mcp", init).headers.get("t3-tool-exposure"),
+          );
+          return Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [] } });
+        },
+      });
+      input.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`);
+      yield* bridge;
+      expect(seenHeaders).toEqual(["deferred-proxy"]);
+      expect(written).toHaveLength(1);
     }),
   );
 });

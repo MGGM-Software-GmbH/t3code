@@ -1,5 +1,10 @@
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
-import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
+import {
+  FOGBUGZ_ATTACHMENT_ASSET,
+  type AssetResource,
+  type EnvironmentId,
+  type SOURCE_CONTROL_MEDIA_ASSET,
+} from "@t3tools/contracts";
 import { msg, useGT, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import {
@@ -354,6 +359,7 @@ type ChatMarkdownAssetResource = Extract<
       | "workspace-file"
       | "draft-workspace-file"
       | "media-file"
+      | typeof FOGBUGZ_ATTACHMENT_ASSET
       | typeof SOURCE_CONTROL_MEDIA_ASSET
       | "tool-output-image";
   }
@@ -384,13 +390,17 @@ export function assetMediaActionsSource(input: {
       ? mediaUrlReference(input.originalUrl)
       : undefined;
   const relativePath = reference?.kind === "file" ? reference.relativePath : undefined;
+  const downloadResource =
+    resource._tag === FOGBUGZ_ATTACHMENT_ASSET
+      ? { ...resource, disposition: "attachment" as const }
+      : resource;
   return {
     kind: input.kind,
     name: input.name,
     src: input.src,
     ...(input.downloadable === false || input.pending
       ? {}
-      : { asset: { environmentId, resource } }),
+      : { asset: { environmentId, resource: downloadResource } }),
     ...(reference ? { reference } : {}),
     ...(relativePath &&
     !input.pending &&

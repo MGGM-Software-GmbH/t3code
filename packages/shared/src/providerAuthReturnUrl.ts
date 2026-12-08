@@ -1,5 +1,21 @@
 import { isLoopbackHost } from "./preview.ts";
 
+export const MCP_BROWSER_CALLBACK_PATH = "/oauth/mcp-client/callback";
+export const MCP_BROWSER_CHANNEL_PREFIX = "t3:mcp-return:";
+
+/** Restrict this callback to the origin of a loopback web app, without credentials, path or query. */
+export function mcpBrowserCallbackUri(origin: string): string | undefined {
+  const url = URL.parse(origin);
+  if (
+    !url ||
+    url.origin !== origin ||
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
+  )
+    return undefined;
+  return `${origin}${MCP_BROWSER_CALLBACK_PATH}`;
+}
+
 export function providerAuthReturnUrl(value: string | undefined): string | undefined {
   if (!value) return undefined;
   try {

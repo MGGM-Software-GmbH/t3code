@@ -14,6 +14,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ProjectEnrichment from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
 import * as CheckpointCapture from "./CheckpointCaptureService.ts";
@@ -37,6 +38,12 @@ const finalizationLayer = (
   return RunFinalization.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        Layer.mock(FogBugzCaseGit.FogBugzCaseGit)({
+          finishTurn: () =>
+            Effect.sync(() => {
+              steps.push("case-git");
+            }),
+        }),
         Layer.mock(CheckpointCapture.CheckpointCaptureServiceV2)({
           execute: () =>
             Effect.sync(() => {
@@ -65,6 +72,28 @@ const finalizationLayer = (
     ),
   );
 };
+
+it.effect("completes finalization when the post-checkpoint workspace refresh fails", () => {
+  const threadId = ThreadId.make("thread_refresh_failure");
+  const runId = RunId.make("run_refresh_failure");
+  const scopeId = CheckpointScopeId.make("scope_refresh_failure");
+  const captured: string[] = [];
+  const layer = finalizationLayer(scopeId, runId, captured, () =>
+    Effect.gen(function* () {
+      captured.push("refresh");
+      return yield* new RunFinalization.RunFinalizationRefreshError({
+        cwd: "/repo",
+        cause: new Error("Git command timed out"),
+      });
+    }),
+  );
+  return Effect.gen(function* () {
+    const service = yield* RunFinalization.RunFinalizationService;
+    yield* service.finalize({ threadId, runId, scopeId });
+    // Only the tracked repository this run checkpointed is refreshed.
+    assert.deepEqual(captured, ["case-git", "checkpoint", "refresh", "repositories:/api"]);
+  }).pipe(Effect.provide(layer));
+});
 
 it.effect("completes finalization without waiting for the display refresh", () => {
   const threadId = ThreadId.make("thread_slow_refresh");

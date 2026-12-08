@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import type {
   EditorId,
+  FogBugzCase,
   EnvironmentId,
   IssueTrackerKind,
   PreviewAnnotationPayload,
@@ -12,6 +13,7 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseFogBugzEventFragment } from "@t3tools/client-runtime/issue-links";
 import { lazy, Suspense } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
@@ -37,6 +39,7 @@ import {
   loadPullRequestDetailPanel,
   loadThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
+import type { FogBugzCaseAction } from "../fogbugz/fogbugzCaseActions";
 
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
@@ -49,6 +52,19 @@ const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
 const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
+const FogBugzCaseGitPanel = lazy(() =>
+  import("../fogbugz/FogBugzCaseGitPanel").then((module) => ({
+    default: module.FogBugzCaseGitPanel,
+  })),
+);
+const FogBugzCases = lazy(() =>
+  import("../fogbugz/FogBugzCasesPage").then((module) => ({ default: module.FogBugzCases })),
+);
+const FogBugzIssueDetail = lazy(() =>
+  import("../fogbugz/FogBugzIssueDetail").then((module) => ({
+    default: module.FogBugzIssueDetail,
+  })),
+);
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -81,6 +97,9 @@ export function RightPanelSurfaceContent(props: {
   readonly activeSurfaceId: string | null;
   readonly threadRef: ScopedThreadRef;
   readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly onCaseAction: (action: FogBugzCaseAction, item: FogBugzCase) => Promise<void>;
+  readonly canProcessCase: boolean;
   readonly visible: boolean;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly keybindings: ResolvedKeybindingsConfig;
@@ -202,6 +221,42 @@ export function RightPanelSurfaceContent(props: {
       );
     }
     case "issue":
+      if (surface.tracker === "fogbugz") {
+        const targetEnvironmentId =
+          (surface.environmentId as EnvironmentId | undefined) ?? props.environmentId;
+        return (
+          <Suspense fallback={null}>
+            <FogBugzIssueDetail
+              key={`${targetEnvironmentId}:${surface.id}`}
+              environmentId={targetEnvironmentId}
+              projectId={surface.projectId ? (surface.projectId as ProjectId) : undefined}
+              caseId={Number(surface.key)}
+              host={surface.host}
+              initialEventId={parseFogBugzEventFragment(surface.url)}
+              onOpenCase={(nextCaseId, nextProjectId, nextEventId) => {
+                useRightPanelStore.getState().openIssue(threadRef, {
+                  ...(surface.environmentId === undefined
+                    ? {}
+                    : { environmentId: surface.environmentId }),
+                  projectId: nextProjectId ?? "",
+                  tracker: "fogbugz",
+                  ...(surface.host ? { host: surface.host } : {}),
+                  scope: "fogbugz",
+                  key: String(nextCaseId),
+                  ...(surface.host?.startsWith("fogbugz:")
+                    ? {
+                        url: new URL(
+                          `default.asp?${nextCaseId}${nextEventId !== undefined ? `#BugEvent.${nextEventId}` : ""}`,
+                          surface.host.slice("fogbugz:".length),
+                        ).href,
+                      }
+                    : {}),
+                });
+              }}
+            />
+          </Suspense>
+        );
+      }
       if (!props.pullRequest.capabilityKnown) return <PullRequestDetailGhost />;
       if (!props.issuesSupported) {
         return (
@@ -253,6 +308,32 @@ export function RightPanelSurfaceContent(props: {
       return (
         <Suspense fallback={null}>
           <ThreadPullRequestsPanel threadRef={threadRef} />
+        </Suspense>
+      );
+    case "fogbugz-case-git":
+      return (
+        <Suspense fallback={null}>
+          <FogBugzCaseGitPanel
+            key={scopedThreadKey(threadRef)}
+            threadRef={threadRef}
+            composerDraftTarget={props.composerDraftTarget}
+            keybindings={props.keybindings}
+            availableEditors={props.files.availableEditors}
+            workspaceMutationId={props.workspaceMutationId}
+            openInShortcutEnabled={visible}
+          />
+        </Suspense>
+      );
+    case "fogbugz-cases":
+      return (
+        <Suspense fallback={null}>
+          <FogBugzCases
+            key={`${scopedThreadKey(threadRef)}:${props.projectId}`}
+            environmentId={props.environmentId}
+            projectId={props.projectId}
+            onCaseAction={props.onCaseAction}
+            canProcessCase={props.canProcessCase}
+          />
         </Suspense>
       );
     case "thread":

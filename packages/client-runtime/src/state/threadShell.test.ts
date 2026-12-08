@@ -17,9 +17,14 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { presentThreadShell } from "./models.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
-import { isThreadWorking } from "./threadInbox.ts";
+import {
+  isThreadWorking,
+  sortInboxThreadsByReturn,
+  sortWorkingThreadsBySend,
+} from "./threadInbox.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
 import { childThreadInputsTitle, createEnvironmentThreadShellAtoms } from "./threadShell.ts";
+import { resolveThreadActivityTimestamp } from "./threadSort.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
 const remoteEnvironmentId = EnvironmentId.make("remote-environment-v2");
@@ -340,6 +345,252 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  it.each([
+    { relationshipToParent: "fork", sideChat: true },
+    { relationshipToParent: "subagent", sideChat: false },
+  ] as const)(
+    "keeps the listed parent working while its $relationshipToParent child runs",
+    (lineage) => {
+      const { registry, threads, snapshotAtom } = makeHarness();
+      const root = {
+        ...v2ThreadShell,
+        latestRunId: RunId.make("parent-run"),
+        status: "completed" as const,
+      };
+      const child = {
+        ...root,
+        id: ThreadId.make("child"),
+        latestRunId: RunId.make("child-run"),
+        status: "running" as const,
+        lineage: { ...root.lineage, parentThreadId: root.id, ...lineage },
+      };
+      const fork = {
+        ...child,
+        id: ThreadId.make("independent-fork"),
+        lineage: { ...child.lineage, relationshipToParent: "fork" as const, sideChat: false },
+      };
+      const nested = {
+        ...child,
+        id: ThreadId.make("nested"),
+        lineage: {
+          ...child.lineage,
+          parentThreadId: child.id,
+          relationshipToParent: "subagent" as const,
+          sideChat: false,
+        },
+      };
+      const navigation = threads.navigationThreadShellsAtom;
+      const dispose = registry.mount(navigation);
+      const update = (children: readonly OrchestrationV2ThreadShell[]) => {
+        registry.set(snapshotAtom(environmentId), {
+          ...v2ShellSnapshot,
+          threads: [root, fork, ...children],
+        });
+        const [parent, independent] = registry.get(navigation);
+        expect(independent?.id).toBe(fork.id);
+        return isThreadWorking(parent!);
+      };
+      expect(update([child])).toBe(true);
+      const stopped = { ...child, status: "interrupted" as const };
+      expect(update([stopped, nested])).toBe(true);
+      expect(update([stopped, { ...nested, status: "completed" }])).toBe(false);
+      expect(update([{ ...child, archivedAt: v2Now }])).toBe(false);
+      expect(update([])).toBe(false);
+      dispose();
+      registry.dispose();
+    },
+  );
+
+  it("rolls latestChildActivityAt up across side chats, subagents, omitted server subagents, and linked tasks", () => {
+    const { registry, threads, snapshotAtom } = makeHarness([environmentId, remoteEnvironmentId]);
+    const tRoot = DateTime.makeUnsafe("2026-12-01T10:00:00.000Z");
+    const tRootOmittedSubagent = DateTime.makeUnsafe("2026-12-02T10:00:00.000Z");
+    const tSideChatDone = DateTime.makeUnsafe("2026-12-05T12:00:00.000Z");
+    const tSideChatNativeSubagent = DateTime.makeUnsafe("2026-12-06T03:13:45.000Z");
+    const tNestedSubagent = DateTime.makeUnsafe("2026-12-06T08:00:00.000Z");
+    const tForkSideChat = DateTime.makeUnsafe("2026-12-07T09:00:00.000Z");
+    const tRemoteTask = DateTime.makeUnsafe("2026-12-06T14:30:00.000Z");
+    const tStreamingTick = DateTime.makeUnsafe("2026-12-07T09:30:00.000Z");
+
+    const root: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      createdAt: tRoot,
+      updatedAt: tRoot,
+      latestUserMessageAt: tRoot,
+      latestRunId: RunId.make("root-run"),
+      latestRunRequestedAt: tRoot,
+      latestRunStartedAt: tRoot,
+      latestRunCompletedAt: tRoot,
+      latestSubagentActivityAt: tRootOmittedSubagent,
+      status: "completed",
+    };
+    const sideChat: OrchestrationV2ThreadShell = {
+      ...root,
+      id: ThreadId.make("side-chat"),
+      latestRunId: RunId.make("side-chat-run"),
+      latestRunCompletedAt: tSideChatDone,
+      latestSubagentActivityAt: tSideChatNativeSubagent,
+      lineage: {
+        ...root.lineage,
+        parentThreadId: root.id,
+        relationshipToParent: "fork",
+        sideChat: true,
+      },
+    };
+    const nestedSubagent: OrchestrationV2ThreadShell = {
+      ...root,
+      id: ThreadId.make("nested-subagent"),
+      latestRunId: RunId.make("nested-run"),
+      latestRunCompletedAt: tNestedSubagent,
+      latestSubagentActivityAt: null,
+      lineage: {
+        ...root.lineage,
+        parentThreadId: sideChat.id,
+        relationshipToParent: "subagent",
+      },
+    };
+    const listedFork: OrchestrationV2ThreadShell = {
+      ...root,
+      id: ThreadId.make("listed-fork"),
+      latestSubagentActivityAt: null,
+      lineage: {
+        ...root.lineage,
+        parentThreadId: root.id,
+        relationshipToParent: "fork",
+      },
+    };
+    const forkSideChat: OrchestrationV2ThreadShell = {
+      ...root,
+      id: ThreadId.make("fork-side-chat"),
+      latestRunId: RunId.make("fork-side-chat-run"),
+      latestRunCompletedAt: tForkSideChat,
+      latestSubagentActivityAt: null,
+      lineage: {
+        ...root.lineage,
+        parentThreadId: listedFork.id,
+        relationshipToParent: "fork",
+        sideChat: true,
+      },
+    };
+    const remoteTask: OrchestrationV2ThreadShell = {
+      ...root,
+      id: ThreadId.make("remote-task"),
+      latestRunId: RunId.make("remote-task-run"),
+      latestRunCompletedAt: tRoot,
+      latestSubagentActivityAt: tRemoteTask,
+      delegatedFrom: { environmentId, threadId: sideChat.id, title: sideChat.title },
+    };
+
+    const quiet = threads.quietThreadShellsAtom;
+    const parentAtom = threads.threadShellAtom({ environmentId, threadId: root.id });
+    const forkAtom = threads.threadShellAtom({ environmentId, threadId: listedFork.id });
+    const disposeQuiet = registry.mount(quiet);
+    const disposeParent = registry.mount(parentAtom);
+    const disposeFork = registry.mount(forkAtom);
+
+    // Side chat's server-computed subagent activity rolls up through side chat to root;
+    // listed fork's side chat stops at the listed fork.
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, sideChat, listedFork, forkSideChat],
+    });
+    expect(registry.get(parentAtom)?.latestChildActivityAt).toBe(
+      DateTime.formatIso(tSideChatNativeSubagent),
+    );
+    expect(resolveThreadActivityTimestamp(registry.get(parentAtom)!)).toBe(
+      DateTime.formatIso(tSideChatNativeSubagent),
+    );
+    expect(registry.get(forkAtom)?.latestChildActivityAt).toBe(DateTime.formatIso(tForkSideChat));
+
+    // Streaming updatedAt ticks on a running side chat must not inflate or churn parent activity.
+    const runningSideChat: OrchestrationV2ThreadShell = {
+      ...sideChat,
+      status: "running",
+      activityRunStatus: "running",
+    };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, runningSideChat, listedFork, forkSideChat],
+    });
+    const parentBeforeTick = registry.get(parentAtom);
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, { ...runningSideChat, updatedAt: tStreamingTick }, listedFork, forkSideChat],
+    });
+    expect(registry.get(parentAtom)).toBe(parentBeforeTick);
+    expect(registry.get(parentAtom)?.latestChildActivityAt).toBe(
+      DateTime.formatIso(tSideChatNativeSubagent),
+    );
+
+    // Nested subagent rolls up to root, and a cross-environment delegated task rolls up too.
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, sideChat, nestedSubagent, listedFork, forkSideChat],
+    });
+    expect(registry.get(parentAtom)?.latestChildActivityAt).toBe(
+      DateTime.formatIso(tNestedSubagent),
+    );
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: [remoteTask],
+    });
+    expect(registry.get(parentAtom)?.latestChildActivityAt).toBe(DateTime.formatIso(tRemoteTask));
+
+    // Removing the side chat immediately reverts root to its own omitted server subagent activity.
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, listedFork, forkSideChat],
+    });
+    expect(registry.get(parentAtom)?.latestChildActivityAt).toBe(
+      DateTime.formatIso(tRootOmittedSubagent),
+    );
+
+    // Inbox return and idle-parent Working sorts both reflect child activity without shifting active runs.
+    const parentWithChild = {
+      ...registry.get(parentAtom)!,
+      id: ThreadId.make("parent-child"),
+      latestChildActivityAt: "2026-12-07T08:00:00.000Z",
+    };
+    const newerOwn = {
+      ...registry.get(parentAtom)!,
+      id: ThreadId.make("newer-own"),
+      latestUserAuthoredMessageAt: "2026-12-06T00:00:00.000Z",
+      latestChildActivityAt: null,
+      latestRun: {
+        ...registry.get(parentAtom)!.latestRun!,
+        requestedAt: "2026-12-06T00:00:00.000Z",
+        completedAt: "2026-12-06T00:00:00.000Z",
+      },
+    };
+    expect(sortInboxThreadsByReturn([newerOwn, parentWithChild]).map((entry) => entry.id)).toEqual([
+      parentWithChild.id,
+      newerOwn.id,
+    ]);
+    expect(sortWorkingThreadsBySend([newerOwn, parentWithChild]).map((entry) => entry.id)).toEqual([
+      parentWithChild.id,
+      newerOwn.id,
+    ]);
+    const activeParentWithSubagent = {
+      ...parentWithChild,
+      runtime: {
+        status: "running" as const,
+        activeRunId: RunId.make("root-run"),
+        providerInstanceId: root.providerInstanceId,
+        providerName: null,
+        lastError: null,
+        updatedAt: DateTime.formatIso(tRoot),
+      },
+    };
+    expect(
+      sortWorkingThreadsBySend([newerOwn, activeParentWithSubagent]).map((entry) => entry.id),
+    ).toEqual([newerOwn.id, activeParentWithSubagent.id]);
+
+    disposeFork();
+    disposeParent();
+    disposeQuiet();
+    registry.dispose();
+  });
+
   it("brings a parent back from Working while a nested subagent waits for approval", () => {
     const { registry, threads, snapshotAtom } = makeHarness();
     const child = {
@@ -412,6 +663,7 @@ describe("v2 thread shell lists", () => {
     const task = {
       ...v2ThreadShell,
       id: ThreadId.make("remote-task"),
+      latestRunId: RunId.make("remote-task-run"),
       creationSource: "mcp" as const,
       status: "running" as const,
       activityRunStatus: "running" as const,
@@ -447,6 +699,7 @@ describe("v2 thread shell lists", () => {
         .get(threads.navigationThreadShellsAtom)
         .map((thread) => `${thread.environmentId}/${thread.id}`);
     expect(listed()).toEqual([`${environmentId}/${parent.id}`]);
+    expect(isThreadWorking(registry.get(threads.threadShellAtom(parentRef))!)).toBe(true);
 
     // The helper the task started there asks for approval: the parent here hears of it.
     registry.set(snapshotAtom(remoteEnvironmentId), {
@@ -456,6 +709,7 @@ describe("v2 thread shell lists", () => {
     expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBe(
       "approval",
     );
+    expect(isThreadWorking(registry.get(threads.threadShellAtom(parentRef))!)).toBe(false);
     expect(registry.get(inputs).map((thread) => `${thread.environmentId}/${thread.id}`)).toEqual([
       `${remoteEnvironmentId}/${helper.id}`,
     ]);

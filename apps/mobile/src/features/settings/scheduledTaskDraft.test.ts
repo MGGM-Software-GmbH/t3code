@@ -9,14 +9,80 @@ import {
 } from "@t3tools/contracts";
 import {
   changeDraftProject,
+  createDraft,
   editDraft,
   scheduledTaskDefaultModel,
   DEFAULT_SCHEDULE,
   scheduleDraftForTask,
   scheduleFromDraft,
+  hasScheduledTaskDraftChanges,
 } from "./scheduledTaskDraft";
 
 describe("scheduleDraftForTask", () => {
+  it("round-trips a monthly weekday and can clear its monthly restriction", () => {
+    const schedule = {
+      type: "fixed_time",
+      timeOfDay: "09:00",
+      weekdays: [3],
+      weekOfMonth: 1,
+    } as const;
+    const draft = scheduleDraftForTask({ schedule });
+    expect(scheduleFromDraft(draft)).toEqual(schedule);
+    expect(scheduleFromDraft({ ...draft, weekOfMonth: null })).toEqual({
+      ...schedule,
+      weekOfMonth: null,
+    });
+    const initial = createDraft(null, null);
+    expect(
+      hasScheduledTaskDraftChanges(initial, {
+        ...initial,
+        schedule: { ...initial.schedule, weekOfMonth: null },
+      }),
+    ).toBe(false);
+    expect(
+      hasScheduledTaskDraftChanges(initial, {
+        ...initial,
+        schedule: { ...initial.schedule, weekOfMonth: 1 },
+      }),
+    ).toBe(true);
+  });
+  it("opens legacy sub-minute schedules at the writable minimum", () => {
+    const draft = scheduleDraftForTask({ schedule: { type: "interval", everyMs: 30_000 } });
+    expect(draft.intervalMinutes).toBe("1");
+    expect(scheduleFromDraft(draft)).toEqual({ type: "interval", everyMs: 60_000 });
+  });
+
+  it("round-trips dedupe settings and rejects invalid windows", () => {
+    const dedupe = {
+      replayKey: "{{headers.delivery-id}}",
+      coalesceKey: "{{body.id}}",
+      coalesceWindowSeconds: 3600,
+    };
+    const draft = scheduleDraftForTask({ schedule: { type: "webhook", signature: null, dedupe } });
+    expect(scheduleFromDraft(draft)).toMatchObject({ dedupe });
+    expect(
+      scheduleFromDraft({
+        ...draft,
+        replayKey: " \n ",
+        coalesceKey: " \t ",
+        coalesceWindowSeconds: "",
+      }),
+    ).toMatchObject({ dedupe: {} });
+    expect(
+      scheduleFromDraft({
+        ...draft,
+        replayKey: `  ${dedupe.replayKey}  `,
+        coalesceKey: `\t${dedupe.coalesceKey}\n`,
+      }),
+    ).toMatchObject({ dedupe });
+    expect(
+      scheduleFromDraft({ ...draft, replayKey: "", coalesceKey: "", coalesceWindowSeconds: "" }),
+    ).toMatchObject({ dedupe: {} });
+    for (const coalesceWindowSeconds of ["9", "3601", "1.5", "abc"]) {
+      expect(scheduleFromDraft({ ...draft, coalesceWindowSeconds })).toBeNull();
+    }
+  });
+
   it("keeps a webhook signature on save without sending a secret", () => {
     const signature = {
       header: "x-hub-signature-256",

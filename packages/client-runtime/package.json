@@ -783,6 +783,10 @@
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"
+    },
+    "./state/fogbugz": {
+      "types": "./src/state/fogbugz.ts",
+      "default": "./src/state/fogbugz.ts"
     }
   },
   "scripts": {

@@ -3,8 +3,14 @@
 // as the upstream sent them. The session's T3 bearer stops here; the upstream's own token is
 // added here and goes nowhere else.
 import { mcpServerVariableRecord, type ThreadId } from "@t3tools/contracts";
+import {
+  MCP_BROWSER_CALLBACK_PATH,
+  MCP_BROWSER_CHANNEL_PREFIX,
+} from "@t3tools/shared/providerAuthReturnUrl";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
+import * as Digest from "effect/crypto/Digest";
+import * as Base64 from "effect/encoding/Base64";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -243,7 +249,16 @@ const makeHandler = Effect.gen(function* () {
 
     const token = yield* whileRouted(oauth.accessToken(upstream));
     if (token === undefined) return revokedResponse;
-    if (token.value === undefined) return yield* signInRequired;
+    if (token.value === undefined) {
+      if (yield* oauth.holdsToken(upstream)) {
+        return refuse(
+          503,
+          "mcp_token_refresh_unavailable",
+          `Couldn't refresh ${name}'s sign-in right now. Try again shortly.`,
+        );
+      }
+      return yield* signInRequired;
+    }
     if (!(yield* authorized)) return revokedResponse;
     const sent = yield* whileRouted(send(token.value));
     if (sent === undefined) return revokedResponse;
@@ -252,7 +267,17 @@ const makeHandler = Effect.gen(function* () {
       // The upstream may have revoked it early: refresh once, then ask for a new sign-in.
       const next = yield* whileRouted(oauth.accessToken(upstream, token.value));
       if (next === undefined) return revokedResponse;
-      if (next.value === undefined || next.value === token.value) return yield* signInRequired;
+      if (next.value === undefined) {
+        if (yield* oauth.holdsToken(upstream)) {
+          return refuse(
+            503,
+            "mcp_token_refresh_unavailable",
+            `Couldn't refresh ${name}'s sign-in right now. Try again shortly.`,
+          );
+        }
+        return yield* signInRequired;
+      }
+      if (next.value === token.value) return yield* signInRequired;
       // Anything may have changed while the refresh waited.
       if (!(yield* authorized)) return revokedResponse;
       const retried = yield* whileRouted(send(next.value));
@@ -314,7 +339,43 @@ const layerPolicyWatch = Layer.effectDiscard(
   }),
 );
 
+// The return page only relays the result. The authenticated dialog retains the original environment and thread.
+const callbackScript = `const callback = new URL(location.href);
+history.replaceState(null, "", location.pathname);
+const state = callback.searchParams.get("state");
+if (state && typeof BroadcastChannel === "function") {
+  const channel = new BroadcastChannel(${JSON.stringify(MCP_BROWSER_CHANNEL_PREFIX)} + state);
+  channel.onmessage = ({ data }) => {
+    if (data === "received") { channel.close(); window.close(); }
+  };
+  channel.postMessage(callback.href);
+}`;
+const layerBrowserCallback = Layer.unwrap(
+  Effect.gen(function* () {
+    const digest = yield* Digest.Digest;
+    const scriptHash = Base64.encode(
+      yield* digest.digest(Digest.sha256, new TextEncoder().encode(callbackScript)),
+    );
+    const page = HttpServerResponse.text(
+      `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>T3 Code</title>
+<p>Return to the T3 Code tab where you started signing in. If you closed the dialog, start a new sign-in.</p>
+<script>${callbackScript}</script></html>`,
+      {
+        contentType: "text/html",
+        headers: {
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": `default-src 'none'; script-src 'sha256-${scriptHash}'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+        },
+      },
+    );
+    return HttpRouter.add("GET", MCP_BROWSER_CALLBACK_PATH, page);
+  }),
+).pipe(Layer.provide(Digest.layerWebCrypto));
+
 export const layer = Layer.mergeAll(
+  layerBrowserCallback,
   Layer.unwrap(
     makeHandler.pipe(
       Effect.map((handler) =>

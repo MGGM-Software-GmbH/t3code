@@ -1,4 +1,7 @@
 import {
+  FogBugzId,
+  McpCapabilityUnavailableError,
+  ThreadId,
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestrationV2StopWorkflowInput,
@@ -53,6 +56,7 @@ import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import { FogBugzService } from "../../../fogbugz/FogBugzService.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -261,13 +265,31 @@ const ThreadReadTool = Tool.make("t3_thread_read", {
   success: OrchestratorMcpThreadReadResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
-  dependencies,
+  dependencies: [...dependencies, FogBugzService],
 })
   .annotate(Tool.Title, "Read a T3 thread")
   .annotate(Tool.Strict, true)
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
+
+const LinkFogBugzCaseTool = Tool.make("link_fogbugz_case", {
+  description:
+    "Link an existing FogBugz case to this T3 thread by its numeric caseId. Replaces this thread's previous FogBugz link. The case itself is unchanged.",
+  parameters: Schema.Struct({ caseId: FogBugzId }),
+  success: Schema.Struct({ threadId: ThreadId, caseId: FogBugzId }),
+  failure: Schema.Union([OrchestratorMcpFailure, McpCapabilityUnavailableError]),
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    FogBugzService,
+  ],
+})
+  .annotate(Tool.Title, "Link FogBugz case to this thread")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ThreadUpdateTool = Tool.make("t3_thread_update", {
   description:
@@ -395,6 +417,7 @@ export const OrchestratorToolkit = Toolkit.make(
   CreateThreadsTool,
   ThreadListTool,
   ThreadReadTool,
+  LinkFogBugzCaseTool,
   ThreadUpdateTool,
   ThreadSendTool,
   ThreadWaitTool,

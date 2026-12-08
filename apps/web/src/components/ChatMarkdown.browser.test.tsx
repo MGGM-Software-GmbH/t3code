@@ -636,6 +636,63 @@ describe("ChatMarkdown workspace file opens", () => {
     threadId: ThreadId.make("thread"),
   };
 
+  it("preserves escaped directory names and decodes explicit file URLs once", async () => {
+    setup();
+    using openFile = vi
+      .spyOn(useRightPanelStore.getState(), "openFile")
+      .mockImplementation(() => {});
+    await using screen = await renderText(
+      "[Artifact](/tmp/mcp%3Alaunch%3A123/PRP.md)\n\n" +
+        "[Encoded artifact](file:///tmp/mcp%253Alaunch%253A123/PRP.md)\n\n" +
+        "[Colon directory](file:///tmp/mcp%3Alaunch%3A123/PRP.md)",
+      { threadRef },
+    );
+    const links = screen.container.querySelectorAll<HTMLAnchorElement>(".chat-markdown-file-link");
+    expect([...links].map((link) => link.getAttribute("href"))).toEqual([
+      "/tmp/mcp%3Alaunch%3A123/PRP.md",
+      "/tmp/mcp%3Alaunch%3A123/PRP.md",
+      "/tmp/mcp:launch:123/PRP.md",
+    ]);
+    for (const link of links) await act(async () => link.click());
+    expect(openFile.mock.calls.map((call) => call[1])).toEqual([
+      "/tmp/mcp%3Alaunch%3A123/PRP.md",
+      "/tmp/mcp%3Alaunch%3A123/PRP.md",
+      "/tmp/mcp:launch:123/PRP.md",
+    ]);
+  });
+
+  it("keeps a newer absolute file open when an earlier repo-relative lookup finishes", async () => {
+    setup();
+    const result = AsyncResult.success({
+      entries: [{ path: "notes/a.md", kind: "file" }],
+      truncated: false,
+    });
+    let resolvePending!: (value: typeof result) => void;
+    const pending = new Promise<typeof result>((resolve) => {
+      resolvePending = resolve;
+    });
+    workspaceSearch.mockReturnValueOnce(pending);
+    using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
+    await using screen = await renderText(
+      "[Notes](physics/notes/a.md) and [Other](/elsewhere/b.md:9)",
+      {
+        cwd: "/school/physics",
+        threadRef,
+      },
+    );
+    const { container } = screen;
+    const [notes, other] = container.querySelectorAll("a");
+    await act(async () => notes!.click());
+    expect(workspaceSearch).toHaveBeenCalledOnce();
+    expect(openFile).not.toHaveBeenCalled();
+
+    await act(async () => other!.click());
+    await act(async () => resolvePending(result));
+
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(threadRef, "/elsewhere/b.md", 9);
+    expect(workspaceSearch).toHaveBeenCalledOnce();
+  });
+
   it("opens a path from markdown rendered in another checkout under that checkout", async () => {
     setup();
     const scratchThread = { ...threadRef, threadId: ThreadId.make("scratch-thread") };

@@ -1,3 +1,7 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { getThreadAutoSettlementSearchAvailability } from "./settingsSearch";
+import { movedSettingsPath } from "./settingsSearch";
+import { sourceControlHostSettingsSearchId } from "./settingsSearch";
 import { describe, expect, it } from "vite-plus/test";
 import { mFallback, type Msg } from "gt-react";
 
@@ -44,6 +48,37 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("finds MGGM thread layout and places its page directly below General", () => {
+    const results = searchSettings("MGGM idle projects", undefined);
+    expect(results.find((item) => item.id === "mggm-thread-sidebar")?.to).toBe("/settings/mggm");
+    expect(
+      searchSettings("FogBugz analysis", undefined).some(
+        (item) => item.id === "fogbugz-auto-analyze",
+      ),
+    ).toBe(true);
+    expect(
+      searchSettings("FogBugz native tab", undefined).find(
+        (item) => item.id === "mggm-fogbugz-open-case-native-tab",
+      )?.to,
+    ).toBe("/settings/mggm");
+    expect(settingsNavGroups(false, false)[0]?.paths.slice(0, 2)).toEqual([
+      "/settings/general",
+      "/settings/mggm",
+    ]);
+  });
+  it.each(["model capacity", "same model", "capacity retry minutes"])(
+    "finds the capacity retry setting for %s",
+    (query) => {
+      expect(searchSettings(query).map((item) => item.id)).toContain("model-capacity-retry-delay");
+    },
+  );
+
+  it("finds the slow request warning threshold by the warning text", () => {
+    expect(searchSettings("some requests are slow", undefined).map((item) => item.id)).toContain(
+      "slow-request-warning-threshold",
+    );
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
@@ -107,7 +142,7 @@ describe("searchSettings", () => {
       "network-access",
     ]);
     expect(
-      searchSettings("remote pairing")
+      searchSettings("remote pairing", undefined)
         .slice(0, 2)
         .map((item) => item.id),
     ).toEqual(["network-access", "connections-environment"]);
@@ -147,10 +182,10 @@ describe("searchSettings", () => {
   });
 
   it("finds keybinding commands by label, command id, and default key", () => {
-    expect(searchSettings("toggle sidebar")[0]?.id).toBe("keybinding-sidebar.toggle");
-    expect(searchSettings("sidebar.toggle")[0]?.id).toBe("keybinding-sidebar.toggle");
-    expect(searchSettings("mod+b")[0]?.id).toBe("keybinding-sidebar.toggle");
-    expect(searchSettings("copy link")[0]).toMatchObject({
+    expect(searchSettings("toggle sidebar", undefined)[0]?.id).toBe("keybinding-sidebar.toggle");
+    expect(searchSettings("sidebar.toggle", undefined)[0]?.id).toBe("keybinding-sidebar.toggle");
+    expect(searchSettings("mod+b", undefined)[0]?.id).toBe("keybinding-sidebar.toggle");
+    expect(searchSettings("copy link", undefined)[0]).toMatchObject({
       id: "keybinding-thread.copyReference",
       to: "/settings/keybindings",
     });
@@ -190,5 +225,167 @@ describe("searchSettings", () => {
       expect(isSettingsSearchScopeAvailable(scope, "project")).toBe(true);
       expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
     }
+  });
+  it("ranks keybinding commands after other settings", () => {
+    const ids = searchSettings("model", undefined).map((item) => item.id);
+    expect(ids).toContain("default-model");
+    expect(ids.indexOf("keybinding-modelPicker.toggle")).toBeGreaterThan(
+      ids.indexOf("model-capacity-retry-delay"),
+    );
+    expect(ids.indexOf("keybinding-modelPicker.toggle")).toBeGreaterThan(
+      ids.indexOf("text-generation-model"),
+    );
+  });
+
+  it("sends commands without a default binding to the section", () => {
+    expect(searchSettings("thread.stop", undefined)[0]).toMatchObject({
+      id: "keybinding-thread.stop",
+      targetId: "keybindings",
+    });
+    expect(searchSettings("sidebar.toggle", undefined)[0]?.targetId).toBeUndefined();
+  });
+
+  it("finds rows by the titles shown on their pages", () => {
+    for (const [title, id] of [
+      ["Automatic worktree cleanup", "storage-worktrees"],
+      ["Delete settled worktrees", "storage-worktrees"],
+      ["Delete old browser artifacts", "storage-artifacts"],
+      ["Delete old rotated logs", "storage-artifacts"],
+      ["Custom search URL", "browser-search-engine"],
+      ["Native sessions", "providers"],
+      ["CODEX_HOME path", "providers"],
+      ["Shadow home path", "providers"],
+    ] as const) {
+      expect(searchSettings(title)[0]?.id, title).toBe(id);
+    }
+  });
+});
+
+describe("settings search targets", () => {
+  it("requires an environment for the resolved telemetry export destination", () => {
+    const result = searchSettings("OpenTelemetry export", undefined).find(
+      (item) => item.id === "telemetry-export",
+    )!;
+    const target = getSettingsSearchTargetScope(result.targetId ?? result.id)!;
+    expect(isSettingsSearchScopeAvailable(target.scope, "all")).toBe(false);
+    expect(isSettingsSearchScopeAvailable(target.scope, "project")).toBe(false);
+    expect(isSettingsSearchScopeAvailable(target.scope, "environment")).toBe(true);
+  });
+
+  it("keeps environment-wide settings out of project scopes", () => {
+    const updates = getSettingsSearchTargetScope("provider-update-checks")!;
+    expect(updates.scope).toBe("environment-defaults");
+    expect(isSettingsSearchScopeAvailable(updates.scope, "environment")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(updates.scope, "all")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(updates.scope, "project")).toBe(false);
+    const fallback = getSettingsSearchTargetScope("fallback-model")!;
+    expect(fallback.scope).toBe("environment-defaults");
+    expect(isSettingsSearchScopeAvailable(fallback.scope, "environment")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(fallback.scope, "all")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(fallback.scope, "project")).toBe(false);
+    for (const id of ["response-streaming", "speech-project-dictionary"]) {
+      expect(getSettingsSearchTargetScope(id)?.scope).toBe("project-defaults");
+    }
+    for (const scope of ["all", "environment", "project"] as const) {
+      expect(isSettingsSearchScopeAvailable("project-defaults", scope)).toBe(true);
+    }
+    for (const id of ["tool-call-visibility", "boring-sidebar"]) {
+      expect(getSettingsSearchTargetScope(id)!.scope).toBeNull();
+    }
+  });
+});
+
+describe("auto-settlement search availability", () => {
+  function environment(id: string, { connected = true, loaded = true } = {}) {
+    return {
+      environmentId: EnvironmentId.make(id),
+      connection: { phase: connected ? ("connected" as const) : ("offline" as const) },
+      serverConfig: loaded ? { environment: { capabilities: {} } } : null,
+    };
+  }
+
+  const capable = environment("capable");
+  const offline = environment("offline", { connected: false });
+  const loading = environment("loading", { loaded: false });
+  const environments = [capable, offline, loading];
+
+  it("keeps results discoverable when one connected environment supports them", () => {
+    const availability = getThreadAutoSettlementSearchAvailability(environments);
+    expect(availability.eligibleEnvironmentIds).toEqual([capable.environmentId]);
+    const items = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: availability.eligibleEnvironmentIds.length > 0,
+    });
+    expect(searchSettings("auto-settle", items).map((item) => item.id)).toEqual([
+      "fogbugz-auto-settle",
+      "auto-settle-inactive-threads",
+      "auto-settle-merged-threads",
+      "days-before-auto-settle",
+      "keep-threads-with-pull-requests",
+    ]);
+  });
+
+  it.each([offline, loading])(
+    "does not render the target on $environmentId or silently fall back",
+    (selected) => {
+      expect(
+        getThreadAutoSettlementSearchAvailability(environments, {
+          kind: "environment",
+          environmentIds: [selected.environmentId],
+        }),
+      ).toEqual({ eligibleEnvironmentIds: [capable.environmentId], isTargetAvailable: false });
+    },
+  );
+
+  it("ignores offline and unloaded targets when all connected targets support the setting", () => {
+    const selected = [capable, offline, loading];
+    expect(
+      getThreadAutoSettlementSearchAvailability(selected, {
+        kind: "all",
+        environmentIds: selected.map((entry) => entry.environmentId),
+      }).isTargetAvailable,
+    ).toBe(true);
+  });
+});
+
+describe("source control host search items", () => {
+  it("finds the built-in hosts by their own words", () => {
+    expect(searchSettings("codeberg", undefined).map((item) => item.id)).toContain(
+      "source-control",
+    );
+    expect(searchSettings("ghes", undefined).map((item) => item.id)).toContain(
+      sourceControlHostSettingsSearchId("github"),
+    );
+  });
+});
+
+describe("movedSettingsPath", () => {
+  it("sends old links to the page their row moved to", () => {
+    expect(movedSettingsPath("/settings/general", "text-generation-model")).toBe(
+      "/settings/threads",
+    );
+    expect(movedSettingsPath("/settings/connections", "authorized-clients")).toBe(
+      "/settings/access",
+    );
+    expect(movedSettingsPath("/settings/source-control", "worktree-branch-naming")).toBe(
+      "/settings/worktrees",
+    );
+    expect(movedSettingsPath("/settings/appearance", "diff-color-scheme")).toBe("/settings/diffs");
+    expect(movedSettingsPath("/settings/connections", "network-access")).toBe("/settings/access");
+    expect(movedSettingsPath("/settings/storage", "storage-worktrees")).toBe("/settings/worktrees");
+    expect(movedSettingsPath("/settings/storage", "")).toBe("/settings/maintenance");
+    expect(movedSettingsPath("/settings/integrations", "devices")).toBe("/settings/devices");
+    expect(movedSettingsPath("/settings/beta", "")).toBe("/settings/labs");
+  });
+
+  it("leaves current pages alone", () => {
+    expect(movedSettingsPath("/settings/general", "time-format")).toBeNull();
+    expect(movedSettingsPath("/settings/projects", "project-defaults")).toBeNull();
+    expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();
+    expect(movedSettingsPath("/settings/appearance", "theme")).toBeNull();
   });
 });

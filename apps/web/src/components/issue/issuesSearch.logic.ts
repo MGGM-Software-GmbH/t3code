@@ -23,6 +23,12 @@ const labels = (raw: unknown): ReadonlyArray<string> | undefined => {
   return names.length === 0 ? undefined : names.slice(0, 20);
 };
 
+function trackerHosts(raw: unknown, legacyHost: unknown) {
+  if (Array.isArray(raw)) return [...new Set(raw.flatMap((host) => bounded(host) ?? []))];
+  const host = bounded(legacyHost);
+  return host ? [host] : undefined;
+}
+
 const projectPairs = (raw: unknown): IssuesSearch["hideProjects"] => {
   const pairs = (Array.isArray(raw) ? raw : []).flatMap((pair) => {
     const environmentId = Array.isArray(pair) ? bounded(pair[0]) : undefined;
@@ -41,7 +47,8 @@ export const issuesSearchFromUrl = (raw: Record<string, unknown>): IssuesSearch 
     raw.who === "assigned" || raw.who === "authored" || raw.who === "mentioned" ? raw.who : "all",
   status: raw.status === "closed" || raw.status === "all" ? raw.status : "open",
   hideProjects: projectPairs(raw.hideProjects),
-  host: bounded(raw.host),
+  host: undefined,
+  hosts: trackerHosts(raw.hosts, raw.host),
   q: bounded(raw.q),
   label: labels(raw.label),
   assignee: bounded(raw.assignee),

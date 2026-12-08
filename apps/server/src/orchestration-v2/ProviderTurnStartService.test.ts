@@ -1,3 +1,5 @@
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";
@@ -24,6 +26,10 @@ import {
   WORKSPACE_MISSING_ERROR_CODE,
   missingWorkspaceMessage,
   type OrchestrationV2Checkpoint,
+  EnvironmentId,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  ComposerContextId,
+  type ComposerContextRecord,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   OrchestrationV2DomainEvent,
@@ -46,6 +52,8 @@ import {
   withCheckpointRestoreReservation,
   withWorkspaceLease,
 } from "../workspace/workspaceLease.ts";
+import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
+import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import {
   layerThreadWorktreeRestore,
@@ -93,8 +101,19 @@ const normalize = (target: string) => {
   }
   return `/${parts.join("/")}`;
 };
-const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
+const layerWorktreeLocation = (
+  worktreesDir = managedWorktreesDir,
+  caseContext: { text: string; cwd: string; canWrite: boolean } | null = null,
+  onPrepareCase?: () => void,
+) =>
   Layer.mergeAll(
+    Layer.mock(FogBugzCaseGit.FogBugzCaseGit)({
+      prepareTurn: () =>
+        Effect.sync(() => {
+          onPrepareCase?.();
+          return caseContext;
+        }),
+    }),
     Path.layer,
     NodeCrypto.layer,
     Layer.mock(ServerConfig.ServerConfig)({
@@ -183,6 +202,9 @@ function startWithMissingWorktree(
           setupDone: () => Effect.void,
           runSetupOnce: (_worktreePath, setup) => setup,
         }),
+        Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({
+          refreshReviewComments: ({ records }) => Effect.succeed([...records]),
+        }),
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({}),
         Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
         IdAllocator.layer,
@@ -214,6 +236,7 @@ function startWithMissingWorktree(
           getById: () =>
             Effect.succeedSome({ workspaceRoot: "/tmp/provider-turn-start-project" } as never),
         }),
+        Layer.mock(FogBugzCaseGit.FogBugzCaseGit)({ prepareTurn: () => Effect.succeed(null) }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getForkSourceRunIds: () => Effect.succeed(projection.runs.map((run) => run.id)),
           getThreadRecords: () => {
@@ -533,6 +556,10 @@ function makeLocalCommandHarness(input: {
   readonly canForkWhileSourceRunning?: boolean;
   readonly exposesNativeTurnId?: boolean;
   readonly goalDriver?: "opencode" | "antigravity";
+  readonly caseContext?: { text: string; cwd: string; canWrite: boolean };
+  readonly onPrepareCase?: () => void;
+  readonly contextRecords?: ReadonlyArray<ComposerContextRecord>;
+  readonly refreshReviewComments?: WorkspaceFileSystem.WorkspaceFileSystem["Service"]["refreshReviewComments"];
   readonly worktreePath?: string;
   readonly worktreesDir?: string;
   readonly workspaceRoot?: string;
@@ -640,6 +667,9 @@ function makeLocalCommandHarness(input: {
     nodeId: rootNodeId,
     role: "user",
     text: input.text,
+    ...(input.contextRecords === undefined
+      ? {}
+      : { context: { version: 1, records: input.contextRecords } }),
     attachments: [],
     streaming: false,
     createdBy: input.createdBy ?? "user",
@@ -1222,6 +1252,7 @@ function makeLocalCommandHarness(input: {
     ensureThread: fallbackEnsureThread,
   };
   const startTurn = vi.fn((_turn: ProviderAdapter.ProviderAdapterV2TurnInput) => Effect.void);
+  const nativeStart = vi.fn(() => Effect.void);
   const sideChatThread = {
     ...providerThread,
     nativeThreadRef: {
@@ -1272,6 +1303,7 @@ function makeLocalCommandHarness(input: {
                 ? Effect.succeed({
                     driver: providerThread.driver,
                     providerSession,
+                    startTurn: nativeStart,
                     ensureThread: () => Effect.succeed(providerThread),
                     resumeThread: () => Effect.succeed(projection.providerThreads[0]),
                   } as never)
@@ -1425,6 +1457,10 @@ function makeLocalCommandHarness(input: {
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({
+          refreshReviewComments:
+            input.refreshReviewComments ?? (({ records }) => Effect.succeed([...records])),
+        }),
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
           prepareProviderHandoff,
         }),
@@ -1460,7 +1496,7 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir),
+        layerWorktreeLocation(input.worktreesDir, input.caseContext, input.onPrepareCase),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -1545,6 +1581,7 @@ function makeLocalCommandHarness(input: {
     setupDone,
     open,
     fallbackEnsureThread,
+    nativeStart,
     writeIfRunCurrent,
     startRootRun,
     startTurn,
@@ -2839,7 +2876,66 @@ effectIt.effect("fails the run instead of replacing a native thread another clie
   }),
 );
 
-effectIt.effect.each(["not_loaded"] as const)(
+effectIt.effect.each([false, true])(
+  "delivers resumed case instructions unless preparation is interrupted: %s",
+  (interrupted) =>
+    Effect.gen(function* () {
+      const text = "Case #42: put PRP.md in /case-files/42/repo, never in docs/prp/.";
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        previousTurn: { runStatus: "completed", turnStatus: "completed" },
+        caseContext: { text, cwd: "/case-files/42/repo", canWrite: true },
+        onPrepareCase: () => {
+          if (!interrupted) return;
+          const projection = harness.projection();
+          harness.setProjection({
+            ...projection,
+            runs: projection.runs.map((run) =>
+              run.status === "running" ? { ...run, status: "interrupted" } : run,
+            ),
+          });
+        },
+      });
+      yield* harness.start;
+      const input = harness.startRootRun.mock.calls[0]![0];
+      yield* input.session.startTurn({
+        message: input.message,
+        runtimePolicy: { runtimeMode: "auto", interactionMode: "default", cwd: "/project" },
+      } as never);
+      if (interrupted) {
+        expect(harness.nativeStart).not.toHaveBeenCalled();
+        return;
+      }
+      expect(harness.nativeStart).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.objectContaining({ text: `${text}\n\nUser message:\nContinue` }),
+          runtimePolicy: expect.objectContaining({
+            cwd: "/project",
+            sandboxPolicy: { type: "workspaceWrite", writableRoots: ["/case-files/42/repo"] },
+          }),
+        }),
+      );
+    }),
+);
+
+effectIt.effect("does not mistake a failed state read for a superseded run", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({ text: "Continue", failReadsAfterRunning: true });
+
+    yield* harness.start;
+
+    expect(harness.projection().runs.at(-1)?.status).toBe("running");
+    const controls = harness.startRootRun.mock.calls[0]?.[0];
+    expect(controls).toBeDefined();
+    if (controls === undefined) return;
+    const startCheck = yield* Effect.flip(controls.shouldStartProviderTurn!());
+    const finalizeCheck = yield* Effect.flip(controls.shouldFinalizeRun!());
+    expect(startCheck._tag).toBe("ProjectionStoreReadError");
+    expect(finalizeCheck._tag).toBe("ProjectionStoreReadError");
+  }),
+);
+
+effectIt.effect.each(["not_loaded", "error"] as const)(
   "signs out the existing native provider before opening the newly selected provider with status %s",
   (providerThreadStatus) =>
     Effect.gen(function* () {
@@ -2903,4 +2999,119 @@ effectIt.effect.each([
       expect.objectContaining({ sentByPerson: false }),
     );
   }),
+);
+
+for (const previousMessages of [[], ["/compact", " /COMPACT "]]) {
+  effectIt.effect(
+    `rejects compaction without conversation context after ${previousMessages.length} prior compactions`,
+    () =>
+      Effect.gen(function* () {
+        const harness = makeLocalCommandHarness({ text: "/compact", previousMessages });
+
+        yield* harness.start;
+
+        expect(harness.open).not.toHaveBeenCalled();
+        expect(harness.tryHandlePromptCommand).not.toHaveBeenCalled();
+        expect(harness.startRootRun).not.toHaveBeenCalled();
+        expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+        expect(harness.projection().turnItems).toMatchObject([
+          {
+            type: "error",
+            failure: {
+              class: "validation_error",
+              message: "Start a conversation before compacting this thread.",
+            },
+          },
+        ]);
+      }),
+  );
+}
+
+effectIt.effect("rejects citation expansion before opening a provider session", () =>
+  Effect.gen(function* () {
+    const marker = serializeAssistantCitation({
+      version: 1,
+      environmentId: EnvironmentId.make("env"),
+      threadId: ThreadId.make("thread"),
+      messageId: MessageId.make("assistant"),
+      text: "\u0001".repeat(8_000),
+      start: 0,
+      end: 8_000,
+      prefix: "",
+      suffix: "",
+    });
+    const text = "x".repeat(80_000) + marker;
+    expect(text.length).toBeLessThan(PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
+    expect(expandAssistantCitationsForProvider(text).length).toBeGreaterThan(
+      PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+    );
+    const harness = makeLocalCommandHarness({ text });
+    yield* harness.start;
+    expect(harness.open).not.toHaveBeenCalled();
+    expect(harness.startTurn).not.toHaveBeenCalled();
+    expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+    expect(harness.projection().turnItems).toMatchObject([
+      {
+        type: "error",
+        failure: { class: "validation_error", message: expect.stringContaining("120,000") },
+      },
+    ]);
+    expect(harness.projection().messages[0]?.text).toBe(text);
+  }),
+);
+effectIt.effect("does not open a provider when queued review context cannot be read", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      refreshReviewComments: () =>
+        Effect.fail(
+          new WorkspaceFileSystem.WorkspaceReviewCommentTruncatedError({
+            workspaceRoot: "/tmp/queued-review",
+            relativePath: "source.ts",
+          }),
+        ),
+    });
+    const error = yield* harness.start.pipe(Effect.flip);
+    expect(error.cause).toBeInstanceOf(WorkspaceFileSystem.WorkspaceReviewCommentTruncatedError);
+    expect(harness.open).not.toHaveBeenCalled();
+    expect(harness.startRootRun).not.toHaveBeenCalled();
+  }),
+);
+
+effectIt.effect(
+  "refreshes queued file context in the dispatch workspace before starting the provider",
+  () =>
+    Effect.gen(function* () {
+      const record: ComposerContextRecord = {
+        version: 1,
+        contextId: ComposerContextId.make("queued-review"),
+        label: "source.ts:L5",
+        kind: "review-comment",
+        sectionId: "file:source.ts",
+        sectionTitle: "File (current lines)",
+        filePath: "source.ts",
+        startIndex: 4,
+        endIndex: 4,
+        rangeLabel: "L5",
+        text: "Check this value",
+        diff: "const target = true;",
+      };
+      const refresh = vi.fn<
+        WorkspaceFileSystem.WorkspaceFileSystem["Service"]["refreshReviewComments"]
+      >(({ records }) => Effect.succeed(records.map((value) => ({ ...value, rangeLabel: "L6" }))));
+      const harness = makeLocalCommandHarness({
+        text: "Review [source.ts:L5](t3-context://v1/review-comment/queued-review)",
+        worktreePath: "/tmp/queued-review-worktree",
+        contextRecords: [record],
+        refreshReviewComments: refresh,
+        failReadsAfterRunning: true,
+      });
+      yield* harness.start;
+      expect(refresh).toHaveBeenCalledWith({
+        cwd: "/tmp/queued-review-worktree",
+        records: [record],
+      });
+      expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toContain("L6");
+      expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toContain(record.diff);
+    }),
 );

@@ -12,6 +12,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import { FogBugzService } from "../../../fogbugz/FogBugzService.ts";
 
 const handlers = {
   orchestrator_capabilities: McpToolAccess.reads((input) =>
@@ -165,7 +166,34 @@ const handlers = {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.readThread(scope, input);
+      const result = yield* service.readThread(scope, input);
+      const fogbugz = yield* FogBugzService;
+      const linkedCase = yield* fogbugz
+        .thread(input.threadId)
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+          ),
+        );
+      return { ...result, fogbugz: linkedCase };
+    }),
+  ),
+  link_fogbugz_case: McpToolAccess.actsAsCaller(({ caseId }) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.requireMcpCapability("orchestration");
+      const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "link_fogbugz_case");
+      const fogbugz = yield* FogBugzService;
+      const link = { threadId: thread.threadId, caseId };
+      yield* fogbugz
+        .linkThread(link)
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+          ),
+        );
+      return link;
     }),
   ),
   t3_thread_update: McpToolAccess.writesThreads(

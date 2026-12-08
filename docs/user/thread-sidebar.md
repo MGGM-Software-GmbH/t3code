@@ -41,9 +41,37 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 
 ### Working section (beta)
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
+Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running or waiting on subagents, watched PRs, or monitors collapse into a **Working** section above Active, below pinned threads, and return to the top of Active when they finish, fail, or need input.
 
 On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
+A parent stays in **Working** after its own turn ends while a side chat or subagent is still working. If it needs your approval or an answer, it returns to Active.
+
+With **MGGM thread layout** enabled on web and desktop, drag threads to pin or unpin
+them, or to arrange pinned threads. Automatically sorted sections do not accept manual
+reordering or other state changes by drag and drop. Use the thread's actions to snooze,
+wake, settle, or un-settle it.
+
+With **MGGM thread layout** disabled on web and desktop, drag a thread between sections to change its state.
+
+On web and desktop, **Settings → MGGM → MGGM thread layout** enables the grouped sidebar
+by default. Turn it off to use the standard thread list.
+With the MGGM layout enabled, idle threads with activity in the last 24 hours appear in **Idle 24h**,
+with the most recently active first. Older idle threads appear in **Idle Projects**, grouped
+in the same project order as the project filter and sorted by recent activity within each
+project. Messages and run activity determine both the order and the displayed age;
+visiting or changing thread metadata does not make an old conversation recent.
+Each project group shows its thread count and last activity and can be collapsed
+independently. Section and project collapse states are saved locally. Collapsing Working
+hides all its threads, including the currently open thread; other collapsed groups keep
+the open thread visible. Pinned, snoozed, and settled threads retain
+their separate sections. Idle sections use activity order rather than manual thread order.
+
+With the default row layout, Working and Idle 24h cards show the project and status above
+the thread title. In Idle Projects, the thread's age and available details sit below its title.
+Settled uses compact, one-line rows. You can customize the card layout in Appearance settings.
+
+On iOS and Android, enabling Working orders the active list by when each thread last came
+back to you. Turn it off to restore your saved order there.
 
 ### Group threads by project (beta)
 

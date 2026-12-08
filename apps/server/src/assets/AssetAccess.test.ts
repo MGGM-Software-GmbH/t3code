@@ -7,6 +7,7 @@ import {
   AssetAccessError,
   AssetCreateUrlInput,
   AssetPreviewTypeValidationError,
+  FOGBUGZ_ATTACHMENT_ASSET,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
   TurnItemId,
@@ -49,7 +50,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HttpClient from "effect/http/HttpClient";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import { fogbugzAttachmentResponse } from "./fogbugzAttachmentResponse.ts";
 import { sourceControlMediaResponse } from "./sourceControlMediaResponse.ts";
+import { FogBugzService, type FogBugzAttachmentDownloadResult } from "../fogbugz/FogBugzService.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -138,6 +141,7 @@ const gitHubMediaDriver = (respond: (url: string) => Response, upstreamMillis = 
   );
 
 const layerTest = Layer.mergeAll(
+  Layer.mock(FogBugzService)({}),
   NodeHttpPlatform.layer,
   gitHubMediaDriver(() => new Response(null, { status: 404 })),
   Layer.mock(Orchestrator.OrchestratorV2)({
@@ -2022,5 +2026,149 @@ describe("AssetAccess", () => {
           expect(yield* Effect.promise(() => updatedByMtime.text())).toBe("body{color:tan}");
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "signs FogBugz attachment URLs, enforces raster magic bytes for inline, and forces attachment for HTML/SVG",
+    () => {
+      const pngBytes = Uint8Array.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      ]);
+      const jpegBytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+      const svgBytes = new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>");
+      const htmlBytes = new TextEncoder().encode("<html><script>alert(1)</script></html>");
+      const pdfBytes = new TextEncoder().encode("%PDF-1.7\n");
+      let nextResult: FogBugzAttachmentDownloadResult = {
+        kind: "ok",
+        bytes: pngBytes,
+        contentType: "image/png",
+        fileName: "shot.png",
+      };
+      const downloadedUrls: string[] = [];
+      const fogbugzLayer = Layer.mock(FogBugzService)({
+        downloadAttachment: (url) =>
+          Effect.sync(() => {
+            downloadedUrls.push(url);
+            return nextResult;
+          }),
+      });
+      const baseUrl = "https://fogbugz.example/FogBugz/";
+      const rawUrl =
+        "https://fogbugz.example/FogBugz/default.asp?pg=pgDownload&amp;pgType=pgFile&amp;ixAttachment=42&amp;sFileName=shot.png&amp;token=secret&amp;sTicket=pub";
+      const canonicalUrl =
+        "https://fogbugz.example/FogBugz/default.asp?ixAttachment=42&pg=pgDownload&pgType=pgFile&sFileName=shot.png";
+
+      return Effect.gen(function* () {
+        const issued = yield* issueAssetUrl({
+          resource: {
+            _tag: FOGBUGZ_ATTACHMENT_ASSET,
+            url: rawUrl,
+            fileName: "shot.png",
+            disposition: "inline",
+          },
+          fogbugzBaseUrl: baseUrl,
+        });
+        const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+        const separator = suffix.indexOf("/");
+        const asset = yield* resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1));
+        expect(asset).toEqual({
+          kind: "fogbugz-attachment",
+          url: canonicalUrl,
+          fileName: "shot.png",
+          disposition: "inline",
+          expiresAt: issued.expiresAt,
+        });
+        if (asset?.kind !== "fogbugz-attachment") return;
+
+        // Verified PNG serves inline with nosniff, no-store, and sandbox CSP.
+        const inlinePng = yield* fogbugzAttachmentResponse(asset);
+        expect(downloadedUrls.at(-1)).toBe(canonicalUrl);
+        expect(inlinePng.status).toBe(200);
+        expect(inlinePng.headers["content-type"]).toBe("image/png");
+        expect(inlinePng.headers["content-disposition"]).toBe('inline; filename="shot.png"');
+        expect(inlinePng.headers["x-content-type-options"]).toBe("nosniff");
+        expect(inlinePng.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+        expect(inlinePng.headers["cache-control"]).toBe("private, no-store");
+
+        // Misnamed JPEG inside .png serves with its verified image/jpeg MIME.
+        nextResult = {
+          kind: "ok",
+          bytes: jpegBytes,
+          contentType: "image/png",
+          fileName: "mail.png",
+        };
+        const inlineJpeg = yield* fogbugzAttachmentResponse({ ...asset, fileName: "mail.png" });
+        expect(inlineJpeg.headers["content-type"]).toBe("image/jpeg");
+        expect(inlineJpeg.headers["content-disposition"]).toBe('inline; filename="mail.png"');
+
+        // Spoofed HTML named .png cannot render inline and is downgraded to octet-stream attachment.
+        nextResult = {
+          kind: "ok",
+          bytes: htmlBytes,
+          contentType: "text/html",
+          fileName: "shot.png",
+        };
+        const spoofedHtml = yield* fogbugzAttachmentResponse(asset);
+        expect(spoofedHtml.headers["content-type"]).toBe("application/octet-stream");
+        expect(spoofedHtml.headers["content-disposition"]).toBe('attachment; filename="shot.png"');
+
+        // SVG is never served inline on T3's origin.
+        nextResult = {
+          kind: "ok",
+          bytes: svgBytes,
+          contentType: "image/svg+xml",
+          fileName: "logo.svg",
+        };
+        const svgDownload = yield* fogbugzAttachmentResponse({ ...asset, fileName: "logo.svg" });
+        expect(svgDownload.headers["content-type"]).toBe("application/octet-stream");
+        expect(svgDownload.headers["content-disposition"]).toBe('attachment; filename="logo.svg"');
+
+        // PDF keeps application/pdf with forced attachment disposition.
+        nextResult = {
+          kind: "ok",
+          bytes: pdfBytes,
+          contentType: "application/pdf",
+          fileName: "spec.pdf",
+        };
+        const pdfDownload = yield* fogbugzAttachmentResponse({
+          ...asset,
+          fileName: "spec.pdf",
+          disposition: "attachment",
+        });
+        expect(pdfDownload.headers["content-type"]).toBe("application/pdf");
+        expect(pdfDownload.headers["content-disposition"]).toBe('attachment; filename="spec.pdf"');
+
+        // Upstream status mapping keeps security headers.
+        nextResult = { kind: "not_found" };
+        expect((yield* fogbugzAttachmentResponse(asset)).status).toBe(404);
+        nextResult = { kind: "too_large" };
+        expect((yield* fogbugzAttachmentResponse(asset)).status).toBe(413);
+        nextResult = { kind: "upstream_error" };
+        expect((yield* fogbugzAttachmentResponse(asset)).status).toBe(502);
+
+        // Foreign host, missing active connection, or disallowed pgType fails without echoing URL.
+        const encodeAssetAccessError = Schema.encodeEffect(Schema.fromJsonString(AssetAccessError));
+        for (const attempt of [
+          { url: rawUrl, fogbugzBaseUrl: undefined },
+          {
+            url: "https://other.example/FogBugz/default.asp?pg=pgDownload&pgType=pgFile&ixAttachment=42&token=secret-token",
+            fogbugzBaseUrl: baseUrl,
+          },
+          {
+            url: "https://fogbugz.example/FogBugz/default.asp?pg=pgDownload&pgType=pgSourceControlScript&ixAttachment=42",
+            fogbugzBaseUrl: baseUrl,
+          },
+        ]) {
+          const error = yield* issueAssetUrl({
+            resource: { _tag: FOGBUGZ_ATTACHMENT_ASSET, url: attempt.url },
+            ...(attempt.fogbugzBaseUrl ? { fogbugzBaseUrl: attempt.fogbugzBaseUrl } : {}),
+          }).pipe(Effect.flip);
+          expect(error._tag).toBe("AssetFogBugzAttachmentUrlValidationError");
+          const encoded = yield* encodeAssetAccessError(error);
+          expect(encoded).not.toContain("secret-token");
+          expect(encoded).not.toContain(attempt.url);
+        }
+      }).pipe(Effect.provide(Layer.mergeAll(layerTest, fogbugzLayer)));
+    },
   );
 });

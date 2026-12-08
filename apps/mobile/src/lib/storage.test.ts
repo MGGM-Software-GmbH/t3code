@@ -104,21 +104,85 @@ vi.mock("react-native", () => ({
 import { loadPreferences, savePreferencesPatch } from "../persistence/imperative";
 
 describe("mobile connection storage", () => {
+  it("initializes MGGM preferences once and preserves subsequent device choices", async () => {
+    const initial = await loadPreferences();
+    expect(initial).toMatchObject({
+      themeId: "mggm-dark",
+      themeMode: "dark",
+      followUpBehavior: "steer",
+      workingShelfEnabled: true,
+      baseFontSize: 17,
+      markdownFontSize: 16,
+      codeFontSize: 15,
+    });
+    expect(JSON.parse(mocks.getPreferencesJson()!)).toEqual(initial);
+    await savePreferencesPatch({
+      themeMode: "system",
+      followUpBehavior: "queue",
+      workingShelfEnabled: false,
+    });
+    expect(await loadPreferences()).toMatchObject({
+      themeMode: "system",
+      followUpBehavior: "queue",
+      workingShelfEnabled: false,
+    });
+  });
+
+  it("preserves implicit upstream preferences on an existing device", async () => {
+    mocks.setPreferencesJson("{}", 1);
+    expect(await loadPreferences()).toEqual({});
+    expect(mocks.getPreferencesJson()).toBe("{}");
+  });
+
   beforeEach(() => {
     mocks.clear();
     vi.clearAllMocks();
   });
 
   it("persists tab order locally and retains it when another preference changes", async () => {
+    const initialPreferences = await loadPreferences();
     const navigationTabOrder = ["usage", "threads", "pullRequests"];
     const hiddenNavigationTabs = ["issues", "home"];
     await savePreferencesPatch({ navigationTabOrder, hiddenNavigationTabs });
     await savePreferencesPatch({ baseFontSize: 19 });
     await expect(loadPreferences()).resolves.toEqual({
+      ...initialPreferences,
       navigationTabOrder,
       hiddenNavigationTabs,
       baseFontSize: 19,
     });
+  });
+
+  it("ignores invalid tab-order entries without dropping other saved preferences", async () => {
+    mocks.setPreferencesJson(
+      JSON.stringify({
+        navigationTabOrder: ["usage", null, 4, "threads"],
+        hiddenNavigationTabs: ["home", null],
+        baseFontSize: 18,
+      }),
+      1,
+    );
+    await expect(loadPreferences()).resolves.toEqual({
+      navigationTabOrder: ["usage", "threads"],
+      hiddenNavigationTabs: ["home"],
+      baseFontSize: 18,
+    });
+  });
+
+  it("loads legacy preferences when SQLite is unavailable", async () => {
+    mocks.setDatabaseFailures(true, true);
+    await mocks.setItemAsync("t3code.preferences", JSON.stringify({ baseFontSize: 17 }));
+
+    await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 17 });
+  });
+
+  it("persists Material You independently for each appearance", async () => {
+    mocks.setPreferencesJson("{}", 1);
+    const themes = { lightThemeId: "material-you", darkThemeId: "ocean" } as const;
+    await savePreferencesPatch(themes);
+    await expect(loadPreferences()).resolves.toEqual(themes);
+    await savePreferencesPatch({ lightThemeId: "t3-chat" });
+    await expect(loadPreferences()).resolves.toEqual({ ...themes, lightThemeId: "t3-chat" });
   });
 
   it("falls back to secure storage when SQLite cannot save preferences", async () => {
@@ -171,6 +235,66 @@ describe("mobile connection storage", () => {
       pullRequestSavedViews: [validView],
       issueSavedViews: [validIssueView],
     });
+  });
+
+  it("persists thread list shelf preferences", async () => {
+    mocks.setPreferencesJson("{}", 1);
+    await expect(
+      savePreferencesPatch({
+        threadListSettledShelfExpanded: false,
+        threadListSnoozedShelfExpanded: true,
+        threadListWorkingShelfExpanded: true,
+        workingShelfEnabled: true,
+      }),
+    ).resolves.toEqual({
+      threadListSettledShelfExpanded: false,
+      threadListSnoozedShelfExpanded: true,
+      threadListWorkingShelfExpanded: true,
+      workingShelfEnabled: true,
+    });
+
+    await expect(loadPreferences()).resolves.toEqual({
+      threadListSettledShelfExpanded: false,
+      threadListSnoozedShelfExpanded: true,
+      threadListWorkingShelfExpanded: true,
+      workingShelfEnabled: true,
+    });
+    expect(JSON.parse(mocks.getPreferencesJson() ?? "")).toEqual({
+      threadListSettledShelfExpanded: false,
+      threadListSnoozedShelfExpanded: true,
+      threadListWorkingShelfExpanded: true,
+      workingShelfEnabled: true,
+    });
+  });
+
+  it("reconciles fallback preferences after SQLite recovers", async () => {
+    mocks.setPreferencesJson(JSON.stringify({ baseFontSize: 15 }), 10);
+    await mocks.setItemAsync(
+      "t3code.preferences.fallback",
+      JSON.stringify({
+        payload: JSON.stringify({ baseFontSize: 19 }),
+        updatedAt: 20,
+      }),
+    );
+
+    await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 19 });
+    expect(JSON.parse(mocks.getPreferencesJson() ?? "")).toEqual({ baseFontSize: 19 });
+    expect(mocks.getStoredValue("t3code.preferences.fallback")).toBeNull();
+  });
+
+  it("ignores a stale fallback when its previous deletion failed", async () => {
+    mocks.setPreferencesJson(JSON.stringify({ baseFontSize: 21 }), 30);
+    await mocks.setItemAsync(
+      "t3code.preferences.fallback",
+      JSON.stringify({
+        payload: JSON.stringify({ baseFontSize: 19 }),
+        updatedAt: 20,
+      }),
+    );
+
+    await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 21 });
+    expect(JSON.parse(mocks.getPreferencesJson() ?? "")).toEqual({ baseFontSize: 21 });
+    expect(mocks.getStoredValue("t3code.preferences.fallback")).toBeNull();
   });
 
   it("keeps SQLite authoritative when stale legacy preferences remain", async () => {

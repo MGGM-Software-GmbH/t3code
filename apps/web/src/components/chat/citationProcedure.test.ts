@@ -76,6 +76,7 @@ describe("loadCitedHistory", () => {
       error: null,
       expanded: false,
       latestLocalTurnOrdinal: null,
+      oldestLoadedTurnOrdinal: null,
     };
     let loads = 0;
     const outcome = await loadCitedHistory({
@@ -114,6 +115,48 @@ describe("loadCitedHistory", () => {
       title: "The cited response is unavailable",
     });
   });
+
+  it("rejects a citation that names a user message", async () => {
+    const history = scriptedHistory([{ ...notLoaded, message: "other", hasMoreHistory: false }]);
+    await expect(history.run()).resolves.toMatchObject({
+      _tag: "failed",
+      title: "The citation does not refer to an assistant response",
+    });
+  });
+
+  it("stops on a failed page", async () => {
+    const history = scriptedHistory([notLoaded]);
+    await expect(history.run(["error"])).resolves.toMatchObject({
+      _tag: "failed",
+      title: "Could not load the cited response",
+    });
+    expect(history.loads).toBe(1);
+  });
+
+  it("reports an unavailable response when the store has nothing older to page", async () => {
+    const history = scriptedHistory([notLoaded]);
+    await expect(history.run(["noop"])).resolves.toMatchObject({
+      _tag: "failed",
+      title: "The cited response is unavailable",
+    });
+    expect(history.loads).toBe(1);
+  });
+
+  it("gives up after a bounded number of pages that never reach the response", async () => {
+    const history = scriptedHistory([notLoaded]);
+    await expect(history.run()).resolves.toMatchObject({
+      _tag: "failed",
+      title: "Could not load the cited response",
+    });
+    expect(history.loads).toBe(20);
+  });
+
+  it("ends quietly when the citation is left mid-load", async () => {
+    const history = scriptedHistory([notLoaded]);
+    const outcome = history.run();
+    history.controller.abort();
+    await expect(outcome).resolves.toEqual({ _tag: "aborted" });
+  });
 });
 
 describe("citedThreadSnapshot", () => {
@@ -124,6 +167,7 @@ describe("citedThreadSnapshot", () => {
     error: null,
     expanded: false,
     latestLocalTurnOrdinal: null,
+    oldestLoadedTurnOrdinal: null,
   };
   const unloaded = {
     thread: null,

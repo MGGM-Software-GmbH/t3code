@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
+  AuthFilesystemWriteScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
@@ -26,9 +27,23 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.mcpGatewaySignInComplete]: AuthProvidersManageScope,
   [WS_METHODS.mcpGatewaySignOut]: AuthProvidersManageScope,
   [WS_METHODS.providerMcpSignInComplete]: AuthProvidersManageScope,
+  [WS_METHODS.fogbugzCaseContext]: AuthOrchestrationReadScope,
+  [WS_METHODS.fogbugzConnect]: AuthSettingsWriteScope,
+  [WS_METHODS.fogbugzDisconnect]: AuthSettingsWriteScope,
+  [WS_METHODS.fogbugzTest]: AuthSettingsWriteScope,
+  [WS_METHODS.fogbugzLinkProject]: AuthOrchestrationOperateScope,
+  [WS_METHODS.fogbugzLinkThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.fogbugzCreateThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.fogbugzOpenCase]: AuthPreviewOperateScope,
+  [WS_METHODS.fogbugzEnsureCaseGit]: AuthSourceControlWriteScope,
+  [WS_METHODS.fogbugzMutateCaseFiles]: AuthFilesystemWriteScope,
+  [WS_METHODS.fogbugzManageCaseGit]: AuthSourceControlWriteScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,
+  [WS_METHODS.pdSecretsLogin]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.pdSecretsRespond]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.pdSecretsCancel]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
@@ -50,6 +65,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pullRequestsSetLabels]: AuthSourceControlWriteScope,
   [WS_METHODS.issuesCreate]: AuthSourceControlWriteScope,
   [WS_METHODS.issuesComment]: AuthSourceControlWriteScope,
+  [WS_METHODS.fogbugzUpdateCase]: AuthSourceControlWriteScope,
+  [WS_METHODS.fogbugzStartXtTimer]: AuthSourceControlWriteScope,
+  [WS_METHODS.fogbugzStopXtTimer]: AuthSourceControlWriteScope,
   [WS_METHODS.issuesUpdate]: AuthSourceControlWriteScope,
   [WS_METHODS.issuesSetState]: AuthSourceControlWriteScope,
   [WS_METHODS.issuesReact]: AuthSourceControlWriteScope,

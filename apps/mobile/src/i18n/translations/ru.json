@@ -14765,5 +14765,10 @@
   "ee904ce2d9eb12e8": "Не удалось загрузить это изображение.",
   "3b4425712658dc07": "Разрешите T3 Code добавлять фото в Настройках.",
   "9cbfb8fc9be6b579": ["Отслеживание пул-реквестов ", ["references"]],
-  "8aa9ad39cfb09049": "Relay ограничивает обновления активности агента из этой среды."
+  "8aa9ad39cfb09049": "Relay ограничивает обновления активности агента из этой среды.",
+  "0c5afc9f6162da06": "Monthly weekdays are not available here",
+  "344e4c924711dded": "Update this environment to schedule a weekday of each month.",
+  "992b0261cac02b65": "Week of month",
+  "dc78be349533a155": [["wert1"], " of every month"],
+  "d7a1fea92554999b": ["Dismiss ", ["wert1"], " notification"]
 }
