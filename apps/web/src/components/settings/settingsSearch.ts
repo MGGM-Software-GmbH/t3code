@@ -543,10 +543,21 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "mggm-auto-svn-update",
-    title: msg("Auto-SVN-Update ~/.claude/"),
+    title: msg("Automatic workplace maintenance"),
     to: "/settings/mggm",
     scope: "environment",
-    searchTerms: ["svn subversion update working copy checkout claude 06:00 13:00"],
+    searchTerms: [
+      "svn subversion auto-svn-update maintenance arbeitsplatz update working copy checkout claude 06:00 13:00 startup",
+    ],
+  },
+  {
+    id: "mggm-workplace-maintenance-script",
+    title: msg("Maintenance script"),
+    to: "/settings/mggm",
+    scope: "environment",
+    searchTerms: [
+      "pd-secrets post-login maintenance arbeitsplatz script bash update-agent-workplace.sh gpg svn",
+    ],
   },
   {
     id: "mggm-pd-secrets-browser-sign-in",

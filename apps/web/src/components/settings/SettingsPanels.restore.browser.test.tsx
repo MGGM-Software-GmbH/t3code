@@ -1,6 +1,13 @@
 import { useEffect } from "react";
 import { act, render } from "../../../test/render";
-import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts";
+import {
+  DEFAULT_UNIFIED_SETTINGS,
+  EnvironmentId,
+  PdSecretsError,
+  type UnifiedSettings,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { Atom, AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -8,9 +15,11 @@ import "~/index.css";
 const state = vi.hoisted(() => ({
   svnCheckout: true,
   pdSecrets: true,
+  target: null as { readonly environmentId: EnvironmentId } | null,
   settings: null as UnifiedSettings | null,
   update: vi.fn(),
   confirm: vi.fn(),
+  runMaintenance: vi.fn(),
 }));
 
 vi.mock(import("../../hooks/useTheme"), async (original) => ({
@@ -37,8 +46,8 @@ vi.mock(import("./useScopedSettings"), async (original) => ({
 vi.mock(import("./SettingsScopeContext"), async (original) => ({
   ...(await original()),
   useSettingsScope: (() => ({
-    target: null,
-    targets: [],
+    target: state.target ? { ...state.target, settings: state.settings! } : null,
+    targets: state.target ? [{ ...state.target, settings: state.settings! }] : [],
     connectedEnvironments: [
       {
         serverConfig: {
@@ -49,6 +58,27 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
       },
     ],
   })) as never,
+}));
+vi.mock("./FogBugzSettings", () => ({
+  FogBugzSettings: () => null,
+}));
+vi.mock(import("../../state/server"), async (original) => {
+  const actual = await original();
+  const allowed = Atom.family((_id: string) => Atom.make(true));
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      runPdSecretsMaintenance: {
+        ...actual.serverEnvironment.runPdSecretsMaintenance,
+        run: state.runMaintenance,
+        permissionAtom: allowed,
+      } as never,
+    },
+  };
+});
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (command: { run: unknown }) => command.run,
 }));
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
   ...(await original()),
@@ -86,9 +116,11 @@ async function renderRestore() {
 function setup() {
   state.svnCheckout = true;
   state.pdSecrets = true;
+  state.target = null;
   vi.clearAllMocks();
   state.settings = { ...DEFAULT_UNIFIED_SETTINGS };
   state.confirm.mockResolvedValue(true);
+  state.runMaintenance.mockResolvedValue(AsyncResult.success({ status: "ran" }));
 }
 
 describe("restoring V2 settings", () => {
@@ -124,22 +156,44 @@ describe("restoring V2 settings", () => {
     await screen.getByRole("button", { name: "Reset to default" }).click();
     expect(state.update).toHaveBeenLastCalledWith({ pdSecretsBrowserSignInEnabled: false });
   });
-  it("allows SVN updates only when the selected environment reports a checkout", async () => {
+  it("controls automatic workplace maintenance and resets the maintenance script to default", async () => {
     setup();
-    state.svnCheckout = false;
+    state.settings = { ...DEFAULT_UNIFIED_SETTINGS, pdSecretsPostLoginScript: "" };
     await using screen = await render(<MggmSettingsPanel />);
-    const toggle = screen.getByRole("switch", { name: "Auto-SVN-Update ~/.claude/" });
+    const toggle = screen.getByRole("switch", { name: "Automatic workplace maintenance" });
     await expect.element(toggle).toBeDisabled();
     await expect.element(toggle).not.toBeChecked();
     await expect
-      .element(screen.getByText(/Requires a T3 environment with a ~\/.claude\/.svn/))
+      .element(screen.getByText(/Disabled because the maintenance script path is empty/))
       .toBeVisible();
-    state.svnCheckout = true;
+    await screen.getByRole("button", { name: "Reset maintenance script to default" }).click();
+    expect(state.update).toHaveBeenLastCalledWith({
+      pdSecretsPostLoginScript: "~/.claude/install/update-agent-workplace.sh",
+    });
+
+    state.settings = { ...DEFAULT_UNIFIED_SETTINGS };
     await screen.rerender(<MggmSettingsPanel />);
     await expect.element(toggle).toBeEnabled();
     await expect.element(toggle).toBeChecked();
     await toggle.click();
     expect(state.update).toHaveBeenLastCalledWith({ mggmAutoSvnUpdate: false });
+  });
+  it("runs workplace maintenance on demand and renders success and failure feedback", async () => {
+    setup();
+    const envId = EnvironmentId.make("env-local");
+    state.target = { environmentId: envId };
+    await using screen = await render(<MggmSettingsPanel />);
+    const runButton = screen.getByRole("button", { name: "Run now" });
+    await expect.element(runButton).toBeEnabled();
+    await runButton.click();
+    expect(state.runMaintenance).toHaveBeenCalledWith({ environmentId: envId, input: {} });
+    await expect.element(screen.getByText("Workplace maintenance succeeded.")).toBeVisible();
+
+    state.runMaintenance.mockResolvedValueOnce(
+      AsyncResult.failure(Cause.fail(new PdSecretsError({ reason: "maintenance_failed" }))),
+    );
+    await runButton.click();
+    await expect.element(screen.getByText(/The workplace maintenance script failed/)).toBeVisible();
   });
   it("defaults expiry redemption to on, saves opt-out and restores the default", async () => {
     setup();

@@ -1,11 +1,14 @@
+import { DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
-import * as ProcessRunner from "../processRunner.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { PdSecrets } from "./PdSecrets.ts";
+
+export type MaintenanceTrigger = "startup" | "schedule";
 
 const checkoutPath = Effect.gen(function* () {
   const path = yield* Path.Path;
@@ -21,32 +24,67 @@ export const checkoutProbe = Effect.gen(function* () {
   );
 });
 
-export const update = Effect.fn("ClaudeSvnUpdate.update")(function* () {
+export const update = Effect.fn("ClaudeSvnUpdate.update")(function* (
+  trigger: MaintenanceTrigger = "schedule",
+) {
   const settings = yield* ServerSettingsService;
-  if (!(yield* settings.getSettings).mggmAutoSvnUpdate) return;
-  const probe = yield* checkoutProbe;
-  if (!(yield* probe)) return;
-  const cwd = yield* checkoutPath;
-  const runner = yield* ProcessRunner.ProcessRunner;
-  const args = ["update", "--non-interactive", "."];
-  // The Linux post-login hook locks this same directory during workplace maintenance.
-  const linux = (yield* HostProcess.Platform) === "linux";
-  const result = yield* runner.run({
-    command: linux ? "flock" : "svn",
-    args: linux ? ["--timeout", "300", ".", "svn", ...args] : args,
-    cwd,
-    timeout: "15 minutes",
-    outputMode: "truncate",
-    maxOutputBytes: 1024,
-  });
-  if (result.code !== 0)
-    return yield* Effect.logError("Scheduled SVN update of ~/.claude failed", {
-      exitCode: result.code,
-    });
-  yield* Effect.logInfo("Scheduled SVN update of ~/.claude succeeded");
+  const current = yield* settings.getSettings;
+  if (!current.mggmAutoSvnUpdate || current.pdSecretsPostLoginScript.trim() === "") return;
+  const pdSecrets = yield* PdSecrets;
+  const outcome = yield* pdSecrets.runMaintenance({ skipWhenDisconnected: true }).pipe(
+    Effect.matchEffect({
+      onFailure: (error) => {
+        if (error.reason === "busy") {
+          return Effect.logInfo("Workplace maintenance skipped because another run is active", {
+            trigger,
+          });
+        }
+        if (error.reason === "check_failed") {
+          return Effect.logWarning(
+            "Workplace maintenance skipped because pd-secrets status check failed",
+            { trigger },
+          );
+        }
+        return Effect.logError("Workplace maintenance failed", {
+          trigger,
+          reason: error.reason,
+        });
+      },
+      onSuccess: (result) => Effect.succeed(result),
+    }),
+  );
+  if (!outcome) return;
+  if (outcome.status === "ran") {
+    yield* Effect.logInfo("Workplace maintenance succeeded", { trigger });
+    return;
+  }
+  if (outcome.status === "disconnected") {
+    yield* Effect.logWarning(
+      "Workplace maintenance skipped because pd-secrets cache is disconnected",
+      { trigger },
+    );
+    return;
+  }
+  if (outcome.status === "missing-default") {
+    const probe = yield* checkoutProbe;
+    if (yield* probe) {
+      yield* Effect.logWarning("Workplace maintenance skipped because default script is missing", {
+        trigger,
+        script: DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT,
+      });
+    }
+  }
 });
 
 export const schedule = Schedule.cron("0 6,13 * * *");
 export const layer = Layer.effectDiscard(
-  update().pipe(Effect.catchCause(Effect.logError), Effect.schedule(schedule), Effect.forkScoped),
+  Effect.gen(function* () {
+    // Run asynchronously on server startup so an expired pd-secrets cache never delays boot.
+    yield* update("startup").pipe(Effect.catchCause(Effect.logError), Effect.forkScoped);
+    yield* update("schedule").pipe(
+      Effect.catchCause(Effect.logError),
+      Effect.schedule(schedule),
+      Effect.forkScoped,
+    );
+  }),
 );

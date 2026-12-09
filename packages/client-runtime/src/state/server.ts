@@ -1990,6 +1990,12 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.pdSecretsCancel,
       onSettled: refreshPdSecrets,
     }),
+    runPdSecretsMaintenance: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pd-secrets:run-maintenance",
+      tag: WS_METHODS.pdSecretsRunMaintenance,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+      onSettled: refreshPdSecrets,
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,

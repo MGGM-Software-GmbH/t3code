@@ -146,6 +146,7 @@ describe("command permissions", () => {
           WS_METHODS.pdSecretsLogin,
           WS_METHODS.pdSecretsRespond,
           WS_METHODS.pdSecretsCancel,
+          WS_METHODS.pdSecretsRunMaintenance,
         ]) {
           const command = createCommandPermissions(runtime, tag);
           registry.set(sessions(env), AsyncResult.success(grant(true)));

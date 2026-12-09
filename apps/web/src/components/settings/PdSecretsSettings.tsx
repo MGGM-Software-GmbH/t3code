@@ -1,3 +1,4 @@
+import { DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 import { useRef } from "react";
 import { Input } from "../ui/input";
@@ -25,20 +26,26 @@ export function PdSecretsSettings() {
     <SettingsSection id="pd-secrets" title="pd-secrets">
       <SettingsRow
         {...searchableSetting("pd-secrets-post-login-script")}
-        description={uebersetzen`Bash script on this environment, run after successful sign-in. Use an absolute path or ~/; leave empty to skip.`}
+        description={uebersetzen`Bash script on this environment, run after successful sign-in, on startup and schedule when automatic maintenance is enabled, and on demand. Use an absolute path or ~/; leave empty to disable.`}
         serverScoped
         settingKeys={["pdSecretsPostLoginScript"]}
         resetAction={
-          mixed || settings.pdSecretsPostLoginScript !== "" ? (
+          mixed ||
+          settings.pdSecretsPostLoginScript !== DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT ? (
             <SettingResetButton
               ariaLabel={uebersetzen`Reset pd-secrets post-login script to default`}
-              onClick={() => updateSettings({ pdSecretsPostLoginScript: "" })}
+              onClick={() =>
+                updateSettings({
+                  pdSecretsPostLoginScript: DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT,
+                })
+              }
             />
           ) : null
         }
         control={
           <Input
             key={`${scopeKey}:${mixed}:${settings.pdSecretsPostLoginScript}`}
+            className="w-full sm:w-96"
             aria-label={uebersetzen`Post-login script`}
             autoCapitalize="none"
             spellCheck={false}

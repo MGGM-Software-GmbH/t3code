@@ -750,4 +750,74 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PdSecrets", (it)
         expect(h.listeners()).toBe(0);
       }),
   );
+
+  it.effect(
+    "skips a missing default maintenance script, runs it when present, and respects skipWhenDisconnected",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const fs = yield* FileSystem.FileSystem;
+        expect(yield* h.service.runMaintenance()).toEqual({ status: "missing-default" });
+        expect(h.checks).toHaveLength(0);
+
+        const marker = `${h.home}/ran.txt`;
+        const defaultDir = `${h.home}/.claude/install`;
+        yield* fs.makeDirectory(defaultDir, { recursive: true });
+        yield* fs.writeFileString(
+          `${defaultDir}/update-agent-workplace.sh`,
+          `printf "ok\\n" >> "${marker}"\n`,
+        );
+        h.useRealScript();
+
+        h.setCode(1);
+        expect(yield* h.service.runMaintenance({ skipWhenDisconnected: true })).toEqual({
+          status: "disconnected",
+        });
+        expect(yield* fs.exists(marker)).toBe(false);
+
+        h.setCode(0);
+        expect(yield* h.service.runMaintenance({ skipWhenDisconnected: true })).toEqual({
+          status: "ran",
+        });
+        expect(yield* fs.readFileString(marker)).toBe("ok\n");
+
+        const login = yield* h.service.login(password(), "owner").pipe(Effect.forkScoped);
+        yield* h.ready;
+        h.data("Password Depot Passwort: ");
+        h.exit(0);
+        expect(yield* Fiber.join(login)).toEqual({ phase: "connected" });
+        expect(yield* fs.readFileString(marker)).toBe("ok\nok\n");
+
+        yield* h.configureScript("");
+        expect(yield* h.service.runMaintenance()).toEqual({ status: "disabled" });
+      }),
+  );
+
+  it.effect(
+    "reports maintenance_failed without leaking output and rejects concurrent maintenance runs",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.writeFileString(
+          `${h.home}/broken.sh`,
+          'printf "secret=private-leak\\n" >&2\nexit 5\n',
+        );
+        yield* h.configureScript(`${h.home}/broken.sh`);
+        h.useRealScript();
+        const failure = yield* Effect.flip(h.service.runMaintenance());
+        expect(failure.reason).toBe("maintenance_failed");
+        expect(JSON.stringify(failure)).not.toContain("private-leak");
+
+        const h2 = yield* makeHarness();
+        const slow = `${h2.home}/slow.sh`;
+        yield* fs.writeFileString(slow, "exit 0\n");
+        yield* h2.configureScript(slow);
+        h2.hangScript();
+        const first = yield* h2.service.runMaintenance().pipe(Effect.forkScoped);
+        yield* h2.scriptReady;
+        expect((yield* Effect.flip(h2.service.runMaintenance())).reason).toBe("busy");
+        yield* Fiber.interrupt(first);
+      }),
+  );
 });

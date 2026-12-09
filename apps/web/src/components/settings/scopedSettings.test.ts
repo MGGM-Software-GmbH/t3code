@@ -102,8 +102,8 @@ const checkout = resolveSettingsScope(
 );
 
 describe("scoped settings targets", () => {
-  it("stores a post-login script on the selected environment without project overrides", () => {
-    const patch = { pdSecretsPostLoginScript: "~/.claude/install/pd-secrets-post-login.sh" };
+  it("stores a maintenance script on the selected environment without project overrides", () => {
+    const patch = { pdSecretsPostLoginScript: "~/custom-workplace-maintenance.sh" };
     const plan = planScopedSettingsPatch(named, environments, patch);
     expect(plan.serverWrites).toHaveLength(1);
     expect(plan.serverWrites[0]).toMatchObject({ environmentId: server.environmentId, patch });

@@ -81,6 +81,7 @@ import {
   PdSecretsLoginInput,
   PdSecretsRespondInput,
   PdSecretsLoginResult,
+  PdSecretsMaintenanceResult,
   PdSecretsError,
 } from "./pdSecrets.ts";
 import * as Rpc from "effect/rpc/Rpc";
@@ -623,6 +624,7 @@ export const WS_METHODS = {
   pdSecretsLogin: "pd-secrets.login",
   pdSecretsRespond: "pd-secrets.respond",
   pdSecretsCancel: "pd-secrets.cancel",
+  pdSecretsRunMaintenance: "pd-secrets.run-maintenance",
   providerConsumeResetCredit: "provider.consumeResetCredit",
   providerAuthComplete: "provider.auth.complete",
   chatGptReconnectProfile: "provider.chatgpt.reconnect-profile",
@@ -973,6 +975,11 @@ const WsPdSecretsRespondRpc = Rpc.make(WS_METHODS.pdSecretsRespond, {
 const WsPdSecretsCancelRpc = Rpc.make(WS_METHODS.pdSecretsCancel, {
   payload: Schema.Struct({}),
   success: Schema.Void,
+  error: PdSecretsRpcError,
+});
+const WsPdSecretsRunMaintenanceRpc = Rpc.make(WS_METHODS.pdSecretsRunMaintenance, {
+  payload: Schema.Struct({}),
+  success: PdSecretsMaintenanceResult,
   error: PdSecretsRpcError,
 });
 
@@ -2938,6 +2945,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPdSecretsLoginRpc,
   WsPdSecretsRespondRpc,
   WsPdSecretsCancelRpc,
+  WsPdSecretsRunMaintenanceRpc,
   WsProviderAuthCompleteRpc,
   WsChatGptReconnectProfileRpc,
   WsChatGptImportProfileRpc,

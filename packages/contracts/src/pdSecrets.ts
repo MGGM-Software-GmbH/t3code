@@ -31,13 +31,20 @@ export const PdSecretsLoginResult = Schema.Union([
 ]);
 export type PdSecretsLoginResult = typeof PdSecretsLoginResult.Type;
 
+export const PdSecretsMaintenanceResult = Schema.Struct({
+  status: Schema.Literals(["ran", "disabled", "missing-default", "disconnected"]),
+});
+export type PdSecretsMaintenanceResult = typeof PdSecretsMaintenanceResult.Type;
+
 const FAILURE_MESSAGES = {
   not_installed: "pd-secrets is not installed on this environment.",
   check_failed: "Could not check pd-secrets on this environment.",
-  busy: "Another pd-secrets sign-in is already in progress on this environment.",
+  busy: "Another pd-secrets sign-in or maintenance run is already in progress on this environment.",
   login_failed: "pd-secrets sign-in failed. Check your password, TOTP code, and server connection.",
   post_login_failed:
-    "pd-secrets is connected, but the post-login script failed. Check the script in Settings → Integrations → pd-secrets on this environment.",
+    "pd-secrets is connected, but the post-login script failed. Check the maintenance script in Settings → MGGM on this environment.",
+  maintenance_failed:
+    "The workplace maintenance script failed. Check the script path and pd-secrets status in Settings → MGGM on this environment.",
   configuration: "pd-secrets did not request a password. Configure pd-secrets in a terminal first.",
   expired: "This pd-secrets sign-in expired. Start sign-in again.",
   cancelled: "pd-secrets sign-in was cancelled.",

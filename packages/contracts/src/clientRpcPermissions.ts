@@ -44,6 +44,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pdSecretsLogin]: AuthEnvironmentMaintainScope,
   [WS_METHODS.pdSecretsRespond]: AuthEnvironmentMaintainScope,
   [WS_METHODS.pdSecretsCancel]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.pdSecretsRunMaintenance]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,

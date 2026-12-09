@@ -815,10 +815,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
-  ClaudeSvnUpdate.layer.pipe(
-    Layer.provide(layerServerSettings),
-    Layer.provide(ProcessRunner.layer),
-  ),
+  ClaudeSvnUpdate.layer.pipe(Layer.provide(layerServerSettings)),
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),

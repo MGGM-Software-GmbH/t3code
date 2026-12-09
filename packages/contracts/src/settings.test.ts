@@ -177,22 +177,32 @@ describe("pd-secrets post-login script", () => {
     }
     expect(() => decodeServerSettingsPatch({ pdSecretsBrowserSignInEnabled: "true" })).toThrow();
   });
-  it("defaults to no script and preserves a host-local path through settings patches", () => {
-    expect(decodeServerSettings({}).pdSecretsPostLoginScript).toBe("");
+  it("defaults to the MGGM workplace maintenance script and preserves explicit overrides or opt-out", () => {
+    expect(decodeServerSettings({}).pdSecretsPostLoginScript).toBe(
+      "~/.claude/install/update-agent-workplace.sh",
+    );
     const patch = decodeServerSettingsPatch({
-      pdSecretsPostLoginScript: "  ~/.claude/install/pd-secrets-post-login.sh  ",
+      pdSecretsPostLoginScript: "  ~/custom-workplace-maintenance.sh  ",
     });
-    expect(patch.pdSecretsPostLoginScript).toBe("~/.claude/install/pd-secrets-post-login.sh");
+    expect(patch.pdSecretsPostLoginScript).toBe("~/custom-workplace-maintenance.sh");
     expect(
       decodeServerSettings(
         encodeServerSettings({
           ...DEFAULT_SERVER_SETTINGS,
-          pdSecretsPostLoginScript: "~/.claude/install/pd-secrets-post-login.sh",
+          pdSecretsPostLoginScript: "~/custom-workplace-maintenance.sh",
         }),
       ).pdSecretsPostLoginScript,
     ).toBe(patch.pdSecretsPostLoginScript);
     expect(
       decodeServerSettingsPatch({ pdSecretsPostLoginScript: "" }).pdSecretsPostLoginScript,
+    ).toBe("");
+    expect(
+      decodeServerSettings(
+        encodeServerSettings({
+          ...DEFAULT_SERVER_SETTINGS,
+          pdSecretsPostLoginScript: "",
+        }),
+      ).pdSecretsPostLoginScript,
     ).toBe("");
   });
 });

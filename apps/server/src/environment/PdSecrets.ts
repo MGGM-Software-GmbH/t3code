@@ -1,7 +1,9 @@
 import {
+  DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT,
   PdSecretsError,
   type PdSecretsLoginInput,
   type PdSecretsLoginResult,
+  type PdSecretsMaintenanceResult,
   type PdSecretsRespondInput,
   type PdSecretsStatus,
 } from "@t3tools/contracts";
@@ -15,6 +17,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -37,6 +40,9 @@ export class PdSecrets extends Context.Service<
       ownerSessionId: string,
     ) => Effect.Effect<PdSecretsLoginResult, PdSecretsError>;
     readonly cancel: (ownerSessionId: string) => Effect.Effect<void>;
+    readonly runMaintenance: (options?: {
+      readonly skipWhenDisconnected?: boolean;
+    }) => Effect.Effect<PdSecretsMaintenanceResult, PdSecretsError>;
     readonly browserSignInAvailable: () => Effect.Effect<boolean>;
     readonly browserCredentials: (
       credential: string,
@@ -277,37 +283,83 @@ const make = Effect.gen(function* () {
 
   // Only the configured script knows the workplace-specific steps. Sign-in
   // inputs are never passed to it, and its output stays off the wire.
-  const runPostLoginScript = Effect.gen(function* () {
-    const configured = (yield* settings.getSettings).pdSecretsPostLoginScript;
-    if (configured === "") return;
-    const script = configured.startsWith("~/") ? path.join(home, configured.slice(2)) : configured;
-    if (!path.isAbsolute(script) || (yield* fileSystem.stat(script)).type !== "File") {
-      return yield* new PdSecretsError({ reason: "post_login_failed" });
-    }
-    const bash = yield* resolveCommandPath("bash", { env }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-    );
-    if (bash === null) return yield* new PdSecretsError({ reason: "post_login_failed" });
-    const exitCode = yield* spawner
-      .spawn(
-        ChildProcess.make(bash, [script], {
-          cwd: home,
-          env,
-          stdin: "ignore",
-          stdout: "ignore",
-          stderr: "ignore",
-        }),
-      )
-      .pipe(
-        Effect.flatMap((handle) => handle.exitCode),
-        Effect.scoped,
+  let maintenanceRunning = false;
+  const executeMaintenanceScript = Effect.fn("PdSecrets.executeMaintenanceScript")(
+    function* (request: {
+      readonly failureReason: "post_login_failed" | "maintenance_failed";
+      readonly skipWhenDisconnected?: boolean | undefined;
+    }) {
+      const { failureReason } = request;
+      const configured = (yield* settings.getSettings).pdSecretsPostLoginScript.trim();
+      if (configured === "") return { status: "disabled" } as const;
+      const isDefault = configured === DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT;
+      const script = configured.startsWith("~/")
+        ? path.join(home, configured.slice(2))
+        : configured;
+      if (!path.isAbsolute(script)) {
+        return yield* new PdSecretsError({ reason: failureReason });
+      }
+      const entry = yield* fileSystem.stat(script).pipe(Effect.option);
+      if (Option.isNone(entry) || entry.value.type !== "File") {
+        // Missing default script skips cleanly on non-MGGM hosts; explicit custom paths must exist.
+        if (isDefault) return { status: "missing-default" } as const;
+        return yield* new PdSecretsError({ reason: failureReason });
+      }
+      if (request.skipWhenDisconnected) {
+        const snapshot = yield* status();
+        if (snapshot.state === "disconnected") return { status: "disconnected" } as const;
+      }
+      const bash = yield* resolveCommandPath("bash", { env }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
       );
-    if (exitCode !== 0) return yield* new PdSecretsError({ reason: "post_login_failed" });
-  }).pipe(
-    Effect.timeout("10 minutes"),
-    Effect.mapError(() => new PdSecretsError({ reason: "post_login_failed" })),
+      if (bash === null) return yield* new PdSecretsError({ reason: failureReason });
+      const exitCode = yield* spawner
+        .spawn(
+          ChildProcess.make(bash, [script], {
+            cwd: home,
+            env,
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+          }),
+        )
+        .pipe(
+          Effect.flatMap((handle) => handle.exitCode),
+          Effect.scoped,
+        );
+      if (exitCode !== 0) return yield* new PdSecretsError({ reason: failureReason });
+      return { status: "ran" } as const;
+    },
+    (effect, request) =>
+      effect.pipe(
+        Effect.timeout("10 minutes"),
+        Effect.mapError((error) =>
+          isPdSecretsError(error) ? error : new PdSecretsError({ reason: request.failureReason }),
+        ),
+      ),
   );
+  const runPostLoginScript = executeMaintenanceScript({ failureReason: "post_login_failed" }).pipe(
+    Effect.asVoid,
+  );
+  const runMaintenance = Effect.fn("PdSecrets.runMaintenance")(function* (options?: {
+    readonly skipWhenDisconnected?: boolean;
+  }) {
+    if (active !== undefined || maintenanceRunning) {
+      return yield* new PdSecretsError({ reason: "busy" });
+    }
+    maintenanceRunning = true;
+    return yield* executeMaintenanceScript({
+      failureReason: "maintenance_failed",
+      skipWhenDisconnected: options?.skipWhenDisconnected,
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          maintenanceRunning = false;
+        }),
+      ),
+    );
+  });
 
   const awaitResult = Effect.fn("PdSecrets.awaitResult")(
     function* (flow: LoginFlow) {
@@ -465,6 +517,7 @@ const make = Effect.gen(function* () {
     login,
     respond,
     cancel,
+    runMaintenance,
     browserCredentials,
     browserSignInAvailable,
   });

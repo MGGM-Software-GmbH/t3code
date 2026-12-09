@@ -1500,6 +1500,9 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
+export const DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT =
+  "~/.claude/install/update-agent-workplace.sh";
+
 export const ServerSettings = Schema.Struct({
   mggmAutoSvnUpdate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   mggmCodexAutoRedeemExpiringResets: Schema.Boolean.pipe(
@@ -1508,8 +1511,10 @@ export const ServerSettings = Schema.Struct({
   mggmCodexAutoRedeemAtWeeklyLimit: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
-  /** Optional Bash script run on this environment after pd-secrets signs in. */
-  pdSecretsPostLoginScript: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Optional Bash script for workplace maintenance (startup, schedule, post-login, and manual). Empty disables it. */
+  pdSecretsPostLoginScript: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT)),
+  ),
   pdSecretsBrowserSignInEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),

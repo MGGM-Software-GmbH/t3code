@@ -3591,6 +3591,7 @@ export const layerWsRpc = (
         [WS_METHODS.pdSecretsLogin]: (input) => pdSecrets.login(input, currentSessionId),
         [WS_METHODS.pdSecretsRespond]: (input) => pdSecrets.respond(input, currentSessionId),
         [WS_METHODS.pdSecretsCancel]: () => pdSecrets.cancel(currentSessionId),
+        [WS_METHODS.pdSecretsRunMaintenance]: () => pdSecrets.runMaintenance(),
         [WS_METHODS.providerAuthRespond]: (input) =>
           Effect.annotateCurrentSpan({ instanceId: input.instanceId }).pipe(
             Effect.andThen(providerAuth.respond(input, currentSessionId)),
