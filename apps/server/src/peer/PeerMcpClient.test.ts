@@ -424,3 +424,268 @@ it.effect.each([
     expect(outcomes).toEqual([]);
   }),
 );
+
+it.effect(
+  "renews an idle peer link over MCP keepalive on initial handshake and reused ping, and lets unreachable links expire after 30 days",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const box = descriptorOf("environment-box", "Box");
+        const handlers = McpToolAccess.toLayer(toolkit, {
+          probe: McpToolAccess.reads(() => Effect.succeed({ modes: "approval-required/plan" })),
+          refuse: McpToolAccess.reads(() => Effect.fail(refusal)),
+          hold: McpToolAccess.reads(() => Effect.succeed({ modes: "approval-required/plan" })),
+        });
+        const b = yield* servePeer(box, McpHttpServer.toolkitRegistration(toolkit, handlers));
+        const context = yield* Layer.build(
+          layerLinkingEnvironment(descriptorOf("environment-a", "A")),
+        );
+        const links = Context.get(context, PeerLinks.PeerLinks);
+        const client = Context.get(context, PeerMcpClient.PeerMcpClient);
+
+        yield* TestClock.setTime(
+          DateTime.toEpochMillis(DateTime.makeUnsafe("2026-12-01T00:00:00.000Z")),
+        );
+        const initial = yield* linkTo(links, b);
+
+        // Cold keepalive opens the MCP session and advances expiry by one day.
+        yield* TestClock.adjust(PeerMcpClient.KEEP_ALIVE_INTERVAL);
+        yield* client.keepAlive(box.environmentId);
+        const afterOpen = Option.getOrThrow(yield* links.get(box.environmentId));
+        expect(DateTime.toEpochMillis(afterOpen.expiresAt)).toBe(
+          DateTime.toEpochMillis(initial.expiresAt) + Duration.toMillis(Duration.days(1)),
+        );
+        const sessionsAfterOpen = yield* b.linkedSessions;
+        expect(sessionsAfterOpen).toHaveLength(1);
+        expect(sessionsAfterOpen[0]?.expiresAt.epochMilliseconds).toBe(
+          DateTime.toEpochMillis(afterOpen.expiresAt),
+        );
+
+        // Second keepalive reuses the initialized session with JSON-RPC `ping`.
+        const bearerCountAfterOpen = (yield* Ref.get(b.bearers)).length;
+        yield* TestClock.adjust(PeerMcpClient.KEEP_ALIVE_INTERVAL);
+        yield* client.keepAlive(box.environmentId);
+        expect((yield* Ref.get(b.bearers)).length).toBe(bearerCountAfterOpen + 1);
+        const afterPing = Option.getOrThrow(yield* links.get(box.environmentId));
+        expect(DateTime.toEpochMillis(afterPing.expiresAt)).toBe(
+          DateTime.toEpochMillis(afterOpen.expiresAt) + Duration.toMillis(Duration.days(1)),
+        );
+        expect(afterPing.lastError).toBeNull();
+        expect((yield* b.linkedSessions)[0]?.expiresAt.epochMilliseconds).toBe(
+          DateTime.toEpochMillis(afterPing.expiresAt),
+        );
+
+        // Staying unreachable past 30 days drops the link from active keepalive candidates and rejects it.
+        yield* TestClock.adjust(Duration.days(31));
+        expect(yield* links.names).toEqual([]);
+        const expired = yield* Effect.flip(client.keepAlive(box.environmentId));
+        expect(expired.code).toBe("capability_denied");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "reopens an evicted MCP session on keepalive 404, clears cached sessions on 401, and leaves transient timeouts unrecorded",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const box = descriptorOf("environment-box", "Box");
+        const methods: Array<string> = [];
+        const sessionHeaders: Array<string | undefined> = [];
+        const recordedExpiries: Array<string> = [];
+        const recordedOutcomes: Array<string | null> = [];
+        const nextExpiry = "2027-01-05T00:00:00.000Z";
+        const responses: Array<
+          | { readonly status: number; readonly sessionId?: string; readonly expiresAt?: string }
+          | "hang"
+        > = [
+          { status: 200, sessionId: "session-1" },
+          { status: 202 },
+          { status: 404 },
+          { status: 200, sessionId: "session-2", expiresAt: nextExpiry },
+          { status: 202 },
+          { status: 401 },
+          { status: 200, sessionId: "session-3" },
+          { status: 202 },
+          "hang",
+        ];
+        const http = HttpClient.make((request) =>
+          Effect.gen(function* () {
+            const rawBody =
+              request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+            const parsed = JSON.parse(rawBody) as { readonly method?: string };
+            methods.push(parsed.method ?? "unknown");
+            sessionHeaders.push(request.headers["mcp-session-id"]);
+            const step = responses.shift();
+            if (step === undefined) return yield* Effect.die("Unexpected keepalive request");
+            if (step === "hang") return yield* Effect.never;
+            const headers: Record<string, string> = {};
+            if (step.sessionId !== undefined) headers["mcp-session-id"] = step.sessionId;
+            if (step.expiresAt !== undefined) {
+              headers[McpInvocationContext.LINK_EXPIRES_AT_HEADER] = step.expiresAt;
+            }
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response("", { status: step.status, headers }),
+            );
+          }),
+        );
+        const context = yield* Layer.build(
+          PeerMcpClient.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(HttpClient.HttpClient, http),
+                layerHere,
+                Layer.mock(PeerLinks.PeerLinks)({
+                  resolve: () =>
+                    Effect.succeed({
+                      link: {
+                        environmentId: box.environmentId,
+                        label: box.label,
+                        urls: ["https://peer.example"],
+                        access: "auto",
+                        linkedAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
+                        expiresAt: DateTime.makeUnsafe("2026-12-31T00:00:00.000Z"),
+                        lastReachedAt: null,
+                        lastError: null,
+                      },
+                      url: "https://peer.example",
+                      token: "fixture",
+                      capabilities: box.capabilities,
+                    }),
+                  recordExpiry: (_id, expiresAt) =>
+                    Effect.sync(() => {
+                      recordedExpiries.push(DateTime.formatIso(expiresAt));
+                    }),
+                  recordOutcome: (_id, outcome) =>
+                    Effect.sync(() => {
+                      recordedOutcomes.push(outcome.error);
+                    }),
+                }),
+              ),
+            ),
+          ),
+        );
+        const client = Context.get(context, PeerMcpClient.PeerMcpClient);
+
+        yield* client.keepAlive(box.environmentId);
+        yield* client.keepAlive(box.environmentId);
+        expect(recordedExpiries).toEqual([nextExpiry]);
+
+        const revoked = yield* Effect.flip(client.keepAlive(box.environmentId));
+        expect(revoked.code).toBe("capability_denied");
+
+        yield* client.keepAlive(box.environmentId);
+        const outcomeCountBeforeTimeout = recordedOutcomes.length;
+        const timedOutFiber = yield* Effect.forkScoped(
+          Effect.flip(client.keepAlive(box.environmentId)),
+        );
+        yield* TestClock.adjust(Duration.seconds(11));
+        const timedOut = yield* Fiber.join(timedOutFiber);
+        expect(timedOut.message).toBe(PeerMcpClient.transportFailure.replyLost.message);
+        expect(recordedOutcomes).toHaveLength(outcomeCountBeforeTimeout);
+        expect(recordedOutcomes).toEqual([null, null, revoked.message, null]);
+        expect(methods).toEqual([
+          "initialize",
+          "notifications/initialized",
+          "ping",
+          "initialize",
+          "notifications/initialized",
+          "ping",
+          "initialize",
+          "notifications/initialized",
+          "ping",
+        ]);
+        expect(sessionHeaders[2]).toBe("session-1");
+        expect(sessionHeaders[5]).toBe("session-2");
+        expect(sessionHeaders[8]).toBe("session-3");
+      }),
+    ),
+);
+
+it.effect(
+  "runs layerKeepAlive once daily for unexpired links and catches up only stale links on startup",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const now = DateTime.makeUnsafe("2026-12-10T12:00:00.000Z");
+        yield* TestClock.setTime(DateTime.toEpochMillis(now));
+        const fresh = descriptorOf("environment-fresh", "Fresh");
+        const stale = descriptorOf("environment-stale", "Stale");
+        const enabledRef = yield* Ref.make(true);
+        const pinged: Array<string> = [];
+        const stored = new Map([
+          [
+            fresh.environmentId,
+            {
+              environmentId: fresh.environmentId,
+              label: fresh.label,
+              urls: ["https://fresh.example"],
+              access: "auto" as const,
+              linkedAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
+              expiresAt: DateTime.makeUnsafe("2027-01-09T10:00:00.000Z"),
+              lastReachedAt: DateTime.makeUnsafe("2026-12-10T10:00:00.000Z"),
+              lastError: null,
+            },
+          ],
+          [
+            stale.environmentId,
+            {
+              environmentId: stale.environmentId,
+              label: stale.label,
+              urls: ["https://stale.example"],
+              access: "auto" as const,
+              linkedAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
+              expiresAt: DateTime.makeUnsafe("2027-01-08T11:00:00.000Z"),
+              lastReachedAt: DateTime.makeUnsafe("2026-12-09T11:00:00.000Z"),
+              lastError: null,
+            },
+          ],
+        ]);
+        yield* Layer.build(
+          PeerMcpClient.layerKeepAlive.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(PeerLinks.PeerLinks)({
+                  enabled: Ref.get(enabledRef),
+                  names: Effect.succeed([
+                    { environmentId: fresh.environmentId, label: fresh.label },
+                    { environmentId: stale.environmentId, label: stale.label },
+                  ]),
+                  get: (environmentId) =>
+                    Effect.succeed(Option.fromUndefinedOr(stored.get(environmentId))),
+                }),
+                Layer.succeed(
+                  PeerMcpClient.PeerMcpClient,
+                  PeerMcpClient.PeerMcpClient.of({
+                    call: () => Effect.die("unexpected tool call"),
+                    keepAlive: (environmentId) =>
+                      Effect.suspend(() => {
+                        pinged.push(environmentId);
+                        return environmentId === stale.environmentId
+                          ? Effect.fail(
+                              PeerMcpClient.transportFailure.unreachable("Stale offline."),
+                            )
+                          : Effect.void;
+                      }),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        yield* TestClock.adjust(Duration.zero);
+        expect(pinged).toEqual([stale.environmentId]);
+
+        pinged.length = 0;
+        yield* TestClock.adjust(PeerMcpClient.KEEP_ALIVE_INTERVAL);
+        expect(pinged).toEqual([fresh.environmentId, stale.environmentId]);
+
+        pinged.length = 0;
+        yield* Ref.set(enabledRef, false);
+        yield* TestClock.adjust(PeerMcpClient.KEEP_ALIVE_INTERVAL);
+        expect(pinged).toEqual([]);
+      }),
+    ),
+);

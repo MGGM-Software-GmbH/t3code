@@ -6,16 +6,20 @@ import {
   type OrchestrationV2LinkedSender,
   type RuntimeMode,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -27,6 +31,13 @@ const PROTOCOL_VERSION = "2025-06-18";
 
 /** A title can be any length; the header carrying it stays well under HTTP header limits. */
 const SENDER_TITLE_MAX_LENGTH = 200;
+
+/** Matches the server's peer-link renewal step so idle reachable peers stay valid across 30 days. */
+export const KEEP_ALIVE_INTERVAL = Duration.days(1);
+
+const KEEP_ALIVE_LIMIT_HEADER = {
+  [McpInvocationContext.MODE_LIMIT_HEADER]: "approval-required/plan",
+};
 
 /** The limits a call carries to the peer: the calling agent's modes here. */
 export interface PeerCallLimits {
@@ -52,6 +63,10 @@ export class PeerMcpClient extends Context.Service<
       readonly sender?: OrchestrationV2LinkedSender;
       readonly success: S;
     }) => Effect.Effect<S["Type"], OrchestratorMcpFailure>;
+    /** Sends an authenticated MCP keepalive so a reachable idle peer extends its session window. */
+    readonly keepAlive: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<void, OrchestratorMcpFailure>;
   }
 >()("t3/peer/PeerMcpClient") {}
 
@@ -248,6 +263,59 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  // The peer keeps the name this environment paired with; this one follows a rename.
+  const peerLabelHeader = Effect.map(environment.getDescriptor, (descriptor) => ({
+    [McpInvocationContext.LINK_LABEL_HEADER]: encodeURIComponent(
+      `${PeerLinks.LINK_CLIENT_NAME_PREFIX}${descriptor.label}`.toWellFormed(),
+    ),
+  }));
+
+  const dropSession = (sessionKey: string) =>
+    Ref.update(sessions, (current) => {
+      if (!current.has(sessionKey)) return current;
+      const next = new Map(current);
+      next.delete(sessionKey);
+      return next;
+    });
+
+  type PeerRequestError =
+    | PeerLinkError
+    | PeerSessionNotStarted
+    | PeerGatewayError
+    | HttpClientError.HttpClientError
+    | Cause.TimeoutError
+    | OrchestratorMcpFailure;
+
+  const finishPeerRequest = <A, R>(
+    environmentId: EnvironmentId,
+    effect: Effect.Effect<Result.Result<A, OrchestratorMcpFailure>, PeerRequestError, R>,
+  ) =>
+    effect.pipe(
+      Effect.tapError((error) =>
+        // Listing checks again whether the peer answers, so a stored
+        // "did not answer" would only outlast the peer waking up.
+        error._tag === "HttpClientError" ||
+        error._tag === "TimeoutError" ||
+        error._tag === "PeerSessionNotStarted" ||
+        error._tag === "PeerGatewayError" ||
+        (error._tag === "PeerLinkError" && error.reason === "unreachable")
+          ? Effect.void
+          : links.recordOutcome(environmentId, { error: error.message }),
+      ),
+      // A refusal is still an answer: the link works, so only this call fails.
+      Effect.tap(() => links.recordOutcome(environmentId, { error: null })),
+      Effect.catchTags({
+        PeerLinkError: (error) => Effect.fail(fromLinkError(error)),
+        PeerSessionNotStarted: () => Effect.fail(transportFailure.sessionNotStarted),
+        PeerGatewayError: (error) =>
+          Effect.fail(transportFailure.gateway(error.status, error.toolRequestSent)),
+        // Past the handshake, so the request left before the transport dropped or timed out.
+        HttpClientError: () => Effect.fail(transportFailure.replyLost),
+        TimeoutError: () => Effect.fail(transportFailure.replyLost),
+      }),
+      Effect.flatMap(Effect.fromResult),
+    );
+
   const call: PeerMcpClient["Service"]["call"] = Effect.fn("PeerMcpClient.call")(
     function* (input) {
       const resolved = yield* links.resolve(input.environmentId);
@@ -268,12 +336,7 @@ const make = Effect.gen(function* () {
                 .map((part) => encodeURIComponent(part.toWellFormed()))
                 .join("/"),
             };
-      // The peer keeps the name this environment paired with; this one follows a rename.
-      const labelHeader = {
-        [McpInvocationContext.LINK_LABEL_HEADER]: encodeURIComponent(
-          `${PeerLinks.LINK_CLIENT_NAME_PREFIX}${(yield* environment.getDescriptor).label}`.toWellFormed(),
-        ),
-      };
+      const labelHeader = yield* peerLabelHeader;
       const sessionKey = `${input.environmentId} ${resolved.url}`;
       const callOnce = (sessionId: string) =>
         post(
@@ -374,33 +437,115 @@ const make = Effect.gen(function* () {
         ),
       );
     },
-    (effect, input) =>
-      effect.pipe(
-        Effect.tapError((error) =>
-          // Listing checks again whether the peer answers, so a stored
-          // "did not answer" would only outlast the peer waking up.
-          error._tag === "HttpClientError" ||
-          error._tag === "PeerSessionNotStarted" ||
-          error._tag === "PeerGatewayError" ||
-          (error._tag === "PeerLinkError" && error.reason === "unreachable")
-            ? Effect.void
-            : links.recordOutcome(input.environmentId, { error: error.message }),
-        ),
-        // A refusal is still an answer: the link works, so only this call fails.
-        Effect.tap(() => links.recordOutcome(input.environmentId, { error: null })),
-        Effect.catchTags({
-          PeerLinkError: (error) => Effect.fail(fromLinkError(error)),
-          PeerSessionNotStarted: () => Effect.fail(transportFailure.sessionNotStarted),
-          PeerGatewayError: (error) =>
-            Effect.fail(transportFailure.gateway(error.status, error.toolRequestSent)),
-          // Past the handshake, so the tool request left before the transport dropped.
-          HttpClientError: () => Effect.fail(transportFailure.replyLost),
-        }),
-        Effect.flatMap(Effect.fromResult),
-      ),
+    (effect, input) => finishPeerRequest(input.environmentId, effect),
   );
 
-  return PeerMcpClient.of({ call });
+  const keepAlive: PeerMcpClient["Service"]["keepAlive"] = Effect.fn("PeerMcpClient.keepAlive")(
+    function* (environmentId) {
+      const resolved = yield* links.resolve(environmentId);
+      const labelHeader = yield* peerLabelHeader;
+      const sessionKey = `${environmentId} ${resolved.url}`;
+      const existing = (yield* Ref.get(sessions)).get(sessionKey);
+      if (existing === undefined) {
+        // Opening a session already authenticates on `/mcp` and records any renewed expiry header.
+        const sessionId = yield* openSession(resolved, KEEP_ALIVE_LIMIT_HEADER);
+        yield* Ref.update(sessions, (current) => new Map(current).set(sessionKey, sessionId));
+        return Result.succeed(undefined);
+      }
+      const response = yield* post(
+        resolved.url,
+        resolved.token,
+        { jsonrpc: "2.0", id: 1, method: "ping" },
+        {
+          ...KEEP_ALIVE_LIMIT_HEADER,
+          ...labelHeader,
+          "mcp-session-id": existing,
+          "mcp-protocol-version": PROTOCOL_VERSION,
+        },
+      ).pipe(Effect.timeout(PeerLinks.probeTimeout(resolved.url)));
+      yield* Effect.ignore(response.text);
+      if (response.status === 404) {
+        yield* dropSession(sessionKey);
+        const renewed = yield* openSession(resolved, KEEP_ALIVE_LIMIT_HEADER);
+        yield* Ref.update(sessions, (current) => new Map(current).set(sessionKey, renewed));
+        return Result.succeed(undefined);
+      }
+      if (response.status === 401) {
+        yield* dropSession(sessionKey);
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message:
+            "The linked environment no longer accepts this link. It may have been revoked there; link it again.",
+        });
+      }
+      if (response.status === 403) return yield* linkedEnvironmentsOffThere;
+      if (response.status >= 500) {
+        return yield* new PeerGatewayError({ status: response.status, toolRequestSent: true });
+      }
+      if (response.status !== 200) {
+        return yield* new OrchestratorMcpFailure({
+          code: "orchestration_error",
+          message: `The linked environment answered HTTP ${response.status}.`,
+        });
+      }
+      yield* recordLinkExpiry(resolved.link, response.headers);
+      return Result.succeed(undefined);
+    },
+    (effect, environmentId) => finishPeerRequest(environmentId, effect),
+  );
+
+  return PeerMcpClient.of({ call, keepAlive });
 });
 
 export const layer = Layer.effect(PeerMcpClient, make);
+
+const isDueForKeepAlive = (lastReachedAt: DateTime.Utc | null, now: DateTime.Utc) =>
+  lastReachedAt === null ||
+  !DateTime.isGreaterThan(
+    DateTime.add(lastReachedAt, { milliseconds: Duration.toMillis(KEEP_ALIVE_INTERVAL) }),
+    now,
+  );
+
+/** Refreshes active peer links daily so sessions only expire after 30 days unreachable. */
+export const layerKeepAlive = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const links = yield* PeerLinks.PeerLinks;
+    const client = yield* PeerMcpClient;
+    const run = Effect.fn("PeerMcpClient.keepAliveAll")(function* (onlyIfStale: boolean) {
+      if (!(yield* links.enabled)) return;
+      const entries = yield* links.names;
+      const now = yield* DateTime.now;
+      yield* Effect.forEach(
+        entries,
+        // Untraced: the enclosing `PeerMcpClient.keepAliveAll` span and per-peer `keepAlive` span cover each entry.
+        Effect.fnUntraced(function* ({ environmentId }) {
+          if (onlyIfStale) {
+            const stored = yield* links.get(environmentId);
+            if (Option.isNone(stored) || !isDueForKeepAlive(stored.value.lastReachedAt, now)) {
+              return;
+            }
+          }
+          yield* client.keepAlive(environmentId).pipe(
+            Effect.catch((error) =>
+              Effect.logDebug("Peer link keepalive failed", {
+                environmentId,
+                code: error.code,
+              }),
+            ),
+          );
+        }),
+        { concurrency: "unbounded", discard: true },
+      );
+    });
+    yield* run(true).pipe(Effect.catchCause(Effect.logWarning), Effect.forkScoped);
+    yield* Effect.sleep(KEEP_ALIVE_INTERVAL).pipe(
+      Effect.andThen(
+        run(false).pipe(
+          Effect.catchCause(Effect.logWarning),
+          Effect.repeat(Schedule.spaced(KEEP_ALIVE_INTERVAL)),
+        ),
+      ),
+      Effect.forkScoped,
+    );
+  }),
+);
