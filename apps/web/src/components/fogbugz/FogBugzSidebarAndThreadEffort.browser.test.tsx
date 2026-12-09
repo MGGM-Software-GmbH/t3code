@@ -27,6 +27,7 @@ import { selectThreadPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 import { fogbugzEnvironment } from "~/state/fogbugz";
+import { FogBugzAufwand, computeEffortBarSegments } from "./FogBugzAufwand";
 import { FogBugzIssueDetail } from "./FogBugzIssueDetail";
 import { FogBugzThreadContext } from "./FogBugzThreadContext";
 import {
@@ -393,9 +394,19 @@ it("renders compact Context-style FogBugz effort bars inside 280px Thread Detail
     effortBlock.element().clientWidth + 1,
   );
 
-  // Warning tone on row 1 (11.25 > 10.5 <= 12.075) and error tone on row 2 (15.75 > 12.25 * 1.15).
-  expect(effortBlock.element().querySelector(".bg-warning")).not.toBeNull();
-  expect(effortBlock.element().querySelector(".bg-error")).not.toBeNull();
+  // Row 1 (11.25 / 10.5 = +7.14%) renders base + warning only; row 2 (15.75 / 12.25 = +28.57%) renders base + 10% warning + error.
+  const effortRows = effortBlock
+    .element()
+    .querySelectorAll<HTMLElement>('[role="generic"], [tabindex="0"]');
+  expect(effortRows).toHaveLength(2);
+  const approvalBar = effortRows[0]!;
+  const estimateBar = effortRows[1]!;
+  expect(approvalBar.querySelector('[data-segment="base"]')).not.toBeNull();
+  expect(approvalBar.querySelector('[data-segment="warning"].bg-warning')).not.toBeNull();
+  expect(approvalBar.querySelector('[data-segment="error"]')).toBeNull();
+  expect(estimateBar.querySelector('[data-segment="base"]')).not.toBeNull();
+  expect(estimateBar.querySelector('[data-segment="warning"].bg-warning')).not.toBeNull();
+  expect(estimateBar.querySelector('[data-segment="error"].bg-error')).not.toBeNull();
 
   await userEvent.hover(screen.getByText("Cust. approval"));
   await expect.element(page.getByText("Customer approval")).toBeVisible();
@@ -834,4 +845,225 @@ it("switches XT-Start to XT-Stop in case panel and Thread Details while running 
     .element(details54797.getByRole("button", { name: "XT-Stop" }))
     .not.toBeInTheDocument();
   expect(details54797.getByRole("button", { name: /XT-/ }).elements()).toHaveLength(0);
+});
+
+it("segments effort bar overruns up to 10% in warning and above 10% in error in case details and Thread Details", async () => {
+  // Exact 110% with binary-repeating decimals stays entirely in the warning band.
+  const decimalBoundary = computeEffortBarSegments({ target: 0.3, actual: 0.33, scale: 1 });
+  expect(decimalBoundary.tone).toBe("warning");
+  expect(decimalBoundary.warningFillPercent).toBeGreaterThan(0);
+  expect(decimalBoundary.errorFillPercent).toBe(0);
+
+  await page.viewport(1280, 900);
+  const root = document.documentElement;
+  using cleanup = new DisposableStack();
+  const wasDark = root.classList.contains("dark");
+  cleanup.defer(() => root.classList.toggle("dark", wasDark));
+  root.classList.add("dark");
+
+  await using boundaryScreen = await render(
+    <div style={{ width: "960px" }} className="bg-background p-4 text-foreground @container">
+      <FogBugzAufwand
+        aufwand={{
+          hrsBillableEst: 10,
+          hrsXtBillable: 11,
+          hrsXtCurrentMonthBillable: 2,
+          hrsCurrEst: 10,
+          hrsXtTotal: 11.2,
+          hrsXtCurrentMonthTotal: 0,
+        }}
+      />
+      <FogBugzAufwand
+        aufwand={{
+          hrsBillableEst: 8,
+          hrsXtBillable: 28.13,
+          hrsXtCurrentMonthBillable: 0,
+          hrsCurrEst: 8,
+          hrsXtTotal: 41.92,
+          hrsXtCurrentMonthTotal: 0,
+        }}
+      />
+      <FogBugzAufwand
+        aufwand={{
+          hrsBillableEst: 0,
+          hrsXtBillable: 0,
+          hrsXtCurrentMonthBillable: 0,
+          hrsCurrEst: 0,
+          hrsXtTotal: 0.28,
+          hrsXtCurrentMonthTotal: 0.28,
+        }}
+      />
+    </div>,
+    { router: false },
+  );
+
+  const cards = Array.from(boundaryScreen.container.querySelectorAll<HTMLElement>("details"));
+  expect(cards).toHaveLength(6);
+
+  // Exact +10% (11 h / 10 h, 2 h this month) keeps prior+month inside target, shows yellow warning, and omits red error.
+  const exactTenCard = cards[0]!;
+  expect(exactTenCard.querySelector('[data-segment="prior"]')).not.toBeNull();
+  expect(exactTenCard.querySelector('[data-segment="month"]')).not.toBeNull();
+  expect(exactTenCard.querySelector('[data-segment="warning"].bg-warning')).not.toBeNull();
+  expect(exactTenCard.querySelector('[data-segment="error"]')).toBeNull();
+  expect(exactTenCard.querySelector("summary")?.innerHTML).toContain("text-warning-foreground");
+
+  // +12% (11.2 h / 10 h) splits into base, 10% yellow warning, and 2% red error (below the former 15% threshold).
+  const twelveOverCard = cards[1]!;
+  const twelveTrack = twelveOverCard
+    .querySelector<HTMLElement>('summary > span[aria-hidden="true"]')!
+    .getBoundingClientRect();
+  const twelvePrior = twelveOverCard
+    .querySelector<HTMLElement>('[data-segment="prior"]')!
+    .getBoundingClientRect();
+  const twelveWarning = twelveOverCard
+    .querySelector<HTMLElement>('[data-segment="warning"].bg-warning')!
+    .getBoundingClientRect();
+  const twelveError = twelveOverCard
+    .querySelector<HTMLElement>('[data-segment="error"].bg-error')!
+    .getBoundingClientRect();
+  expect(twelvePrior.width / twelveTrack.width).toBeCloseTo(10 / 11.2, 2);
+  expect(twelveWarning.width / twelveTrack.width).toBeCloseTo(1 / 11.2, 2);
+  expect(twelveError.width / twelveTrack.width).toBeCloseTo(0.2 / 11.2, 2);
+  expect(twelveOverCard.querySelector("summary")?.innerHTML).toContain("text-destructive");
+
+  // Heavy overrun (28.13 h / 8 h against 41.92 h shared scale) transitions base -> warning -> error at 8 h and 8.8 h with distinct colors.
+  const heavyCard = cards[2]!;
+  const heavyTrack = heavyCard
+    .querySelector<HTMLElement>('summary > span[aria-hidden="true"]')!
+    .getBoundingClientRect();
+  const heavyPriorEl = heavyCard.querySelector<HTMLElement>('[data-segment="prior"]')!;
+  const heavyWarningEl = heavyCard.querySelector<HTMLElement>(
+    '[data-segment="warning"].bg-warning',
+  )!;
+  const heavyErrorEl = heavyCard.querySelector<HTMLElement>('[data-segment="error"].bg-error')!;
+  const heavyTargetEl = heavyCard.querySelector<HTMLElement>('[data-segment="target"]')!;
+  expect(
+    Math.abs(
+      heavyPriorEl.getBoundingClientRect().right - heavyTargetEl.getBoundingClientRect().right,
+    ),
+  ).toBeLessThan(1.5);
+  expect(heavyWarningEl.getBoundingClientRect().width / heavyTrack.width).toBeCloseTo(
+    0.8 / 41.92,
+    2,
+  );
+  expect(heavyErrorEl.getBoundingClientRect().width / heavyTrack.width).toBeCloseTo(
+    19.33 / 41.92,
+    2,
+  );
+  const priorColor = getComputedStyle(heavyPriorEl).backgroundColor;
+  const warningColor = getComputedStyle(heavyWarningEl).backgroundColor;
+  const errorColor = getComputedStyle(heavyErrorEl).backgroundColor;
+  expect(new Set([priorColor, warningColor, errorColor]).size).toBe(3);
+
+  // Zero target (0.28 h / 0 h) stays neutral without overrun segments or target tick.
+  const zeroTargetCard = cards[5]!;
+  expect(zeroTargetCard.querySelector('[data-segment="month"]')).not.toBeNull();
+  expect(zeroTargetCard.querySelector('[data-segment="warning"]')).toBeNull();
+  expect(zeroTargetCard.querySelector('[data-segment="error"]')).toBeNull();
+  expect(zeroTargetCard.querySelector('[data-segment="target"]')).toBeNull();
+
+  // Thread Details compact bars enforce the same 10% segmented split and keep zero-target neutral.
+  const threadBoundary = threadWithHistory("thread-effort-boundary", 1);
+  const threadHeavy = threadWithHistory("thread-effort-heavy", 1);
+  const threadZero = threadWithHistory("thread-effort-zero", 1);
+  const baseUrl = "https://fogbugz.example/FogBugz/";
+  const environment = installFakeEnvironment([threadBoundary, threadHeavy, threadZero], {
+    fogbugzIssues: true,
+    [WS_METHODS.fogbugzStatus]: () =>
+      Effect.succeed({
+        connection: {
+          id: "thread-effort-boundary-conn",
+          baseUrl,
+          username: "dev@example.test",
+          personId: 7,
+          personName: "Alex Developer",
+          authenticated: true,
+        },
+        projects: [],
+      }),
+    [WS_METHODS.fogbugzThread]: (input: { threadId: string }) =>
+      Effect.succeed({
+        threadId: input.threadId as typeof threadBoundary.id,
+        projectId: ProjectId.make("project-render"),
+        caseId:
+          input.threadId === threadBoundary.id
+            ? 54798
+            : input.threadId === threadHeavy.id
+              ? 54799
+              : 53837,
+        title: "Effort threshold case",
+        url: `${baseUrl}default.asp?54798`,
+        aufwand:
+          input.threadId === threadBoundary.id
+            ? {
+                hrsBillableEst: 10,
+                hrsXtBillable: 11,
+                hrsXtCurrentMonthBillable: 0,
+                hrsCurrEst: 10,
+                hrsXtTotal: 11.2,
+                hrsXtCurrentMonthTotal: 0,
+              }
+            : input.threadId === threadHeavy.id
+              ? {
+                  hrsBillableEst: 8,
+                  hrsXtBillable: 28.13,
+                  hrsXtCurrentMonthBillable: 0,
+                  hrsCurrEst: 8,
+                  hrsXtTotal: 41.92,
+                  hrsXtCurrentMonthTotal: 0,
+                }
+              : {
+                  hrsBillableEst: 0,
+                  hrsXtBillable: 0,
+                  hrsXtCurrentMonthBillable: 0,
+                  hrsCurrEst: 0,
+                  hrsXtTotal: 0.28,
+                  hrsXtCurrentMonthTotal: 0.28,
+                },
+      }),
+  });
+  using _env = environment;
+  await using compactScreen = await render(
+    <div style={{ width: "280px" }} className="bg-background p-2 text-foreground">
+      <FogBugzThreadContext
+        threadRef={{ environmentId: ENVIRONMENT_ID, threadId: threadBoundary.id }}
+        display="details"
+      />
+      <FogBugzThreadContext
+        threadRef={{ environmentId: ENVIRONMENT_ID, threadId: threadHeavy.id }}
+        display="details"
+      />
+      <FogBugzThreadContext
+        threadRef={{ environmentId: ENVIRONMENT_ID, threadId: threadZero.id }}
+        display="details"
+      />
+    </div>,
+  );
+  const blocks = compactScreen.getByTestId("thread-details-fogbugz-effort");
+  await expect.element(blocks.nth(0)).toBeVisible();
+  await expect.element(blocks.nth(1)).toBeVisible();
+  await expect.element(blocks.nth(2)).toBeVisible();
+  const boundaryRows = blocks.nth(0).element().querySelectorAll<HTMLElement>('[tabindex="0"]');
+  expect(boundaryRows[0]!.querySelector('[data-segment="base"]')).not.toBeNull();
+  expect(boundaryRows[0]!.querySelector('[data-segment="warning"].bg-warning')).not.toBeNull();
+  expect(boundaryRows[0]!.querySelector('[data-segment="error"]')).toBeNull();
+  expect(boundaryRows[1]!.querySelector('[data-segment="base"]')).not.toBeNull();
+  expect(boundaryRows[1]!.querySelector('[data-segment="warning"].bg-warning')).not.toBeNull();
+  expect(boundaryRows[1]!.querySelector('[data-segment="error"].bg-error')).not.toBeNull();
+
+  const heavyCompactRows = blocks.nth(1).element().querySelectorAll<HTMLElement>('[tabindex="0"]');
+  expect(heavyCompactRows[0]!.querySelector('[data-segment="base"]')).not.toBeNull();
+  expect(heavyCompactRows[0]!.querySelector('[data-segment="warning"].bg-warning')).not.toBeNull();
+  expect(heavyCompactRows[0]!.querySelector('[data-segment="error"].bg-error')).not.toBeNull();
+  expect(heavyCompactRows[1]!.querySelector('[data-segment="base"]')).not.toBeNull();
+  expect(heavyCompactRows[1]!.querySelector('[data-segment="warning"].bg-warning')).not.toBeNull();
+  expect(heavyCompactRows[1]!.querySelector('[data-segment="error"].bg-error')).not.toBeNull();
+
+  const zeroRows = blocks.nth(2).element().querySelectorAll<HTMLElement>('[tabindex="0"]');
+  expect(zeroRows[0]!.querySelector("[data-segment]")).toBeNull();
+  expect(zeroRows[1]!.querySelector('[data-segment="base"]')).not.toBeNull();
+  expect(zeroRows[1]!.querySelector('[data-segment="warning"]')).toBeNull();
+  expect(zeroRows[1]!.querySelector('[data-segment="error"]')).toBeNull();
+  expect(zeroRows[1]!.querySelector('[data-segment="target"]')).toBeNull();
 });

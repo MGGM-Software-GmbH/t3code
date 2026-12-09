@@ -21,6 +21,7 @@ import {
 } from "../chat/threadDetailsPanelStyles";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useFogBugzCasePreview } from "./useFogBugzCasePreview";
+import { computeEffortBarSegments } from "./FogBugzAufwand";
 import { FogBugzXtTimerButton, isXtTimerRunningForCase } from "./FogBugzXtTimerButton";
 import { useRightPanelStore } from "../../rightPanelStore";
 
@@ -37,8 +38,6 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
     aufwand.hrsXtTotal,
     aufwand.hrsXtBillable,
   );
-  const percentOfScale = (value: number) =>
-    scale > 0 ? Math.min(100, Math.max(0, (value * 100) / scale)) : 0;
   const percentOf = (value: number, basis: number) =>
     `${formatNumber.format(basis > 0 ? Math.round((value * 100) / basis) : 0)}%`;
 
@@ -73,14 +72,12 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
       className="my-1 grid grid-cols-[minmax(0,auto)_minmax(1.5rem,1fr)_auto] gap-x-1.5 text-xs"
     >
       {rows.map((row) => {
-        const fillPercent = percentOfScale(row.ist);
-        const tick = row.soll > 0 ? percentOfScale(row.soll) : null;
-        const tone =
-          row.soll > 0 && row.ist > row.soll * 1.15
-            ? "error"
-            : row.soll > 0 && row.ist > row.soll
-              ? "warning"
-              : null;
+        const segments = computeEffortBarSegments({
+          target: row.soll,
+          actual: row.ist,
+          scale,
+        });
+        const { tone } = segments;
         const remaining = Math.max(0, row.soll - row.ist);
         const valueText = `${formatHours(row.ist)} / ${formatHours(row.soll)}`;
         return (
@@ -96,24 +93,42 @@ function ThreadDetailsFogBugzEffortBars({ aufwand }: { aufwand: typeof FogBugzAu
             >
               <span className="max-w-24 truncate text-muted-foreground">{row.label}</span>
               <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
-                {row.ist > 0 ? (
+                {segments.hasFill ? (
                   <span
-                    className={cn(
-                      "absolute inset-y-0 left-0 rounded-full",
-                      tone === "error"
-                        ? "bg-error"
-                        : tone === "warning"
-                          ? "bg-warning"
-                          : "bg-muted-foreground",
-                    )}
-                    style={{ width: `max(${fillPercent}%, 6px)` }}
-                  />
+                    className="absolute inset-y-0 left-0 flex overflow-hidden rounded-full"
+                    style={{ width: `max(${segments.totalPercent}%, 6px)` }}
+                  >
+                    {segments.baseFillPercent > 0 ? (
+                      <span
+                        data-segment="base"
+                        className="h-full shrink-0 bg-muted-foreground"
+                        style={{ width: `${segments.baseFillPercent}%` }}
+                      />
+                    ) : null}
+                    {segments.warningFillPercent > 0 ? (
+                      <span
+                        data-segment="warning"
+                        className="h-full shrink-0 bg-warning"
+                        style={{ width: `${segments.warningFillPercent}%` }}
+                      />
+                    ) : null}
+                    {segments.errorFillPercent > 0 ? (
+                      <span
+                        data-segment="error"
+                        className="h-full shrink-0 bg-error"
+                        style={{ width: `${segments.errorFillPercent}%` }}
+                      />
+                    ) : null}
+                  </span>
                 ) : null}
-                {tick !== null ? (
+                {segments.targetPercent !== null ? (
                   <span
                     aria-hidden
-                    className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
-                    style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
+                    data-segment="target"
+                    className="absolute -top-[3px] h-[9px] w-px bg-foreground/75"
+                    style={{
+                      right: `clamp(0px, ${100 - segments.targetPercent}%, calc(100% - 1px))`,
+                    }}
                   />
                 ) : null}
               </span>
