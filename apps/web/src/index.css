@@ -140,8 +140,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --workspace-controls-right: calc(env(safe-area-inset-right) + 0.75rem);
   --workspace-native-controls-inset: 0px;
   --workspace-titlebar-scroll-fade-height: 1.5rem;
-  --chat-content-default-max-width: 46rem;
-  --chat-content-max-width: var(--chat-content-default-max-width);
+  --chat-content-max-width: 46rem;
   --html-preview-max-width: var(--chat-content-max-width);
   --thread-details-panel-width: 17.5rem;
   /* The prompt on phones: iOS zooms into any input under 16px on focus. */
@@ -2532,15 +2531,21 @@ code {
   --chat-content-max-width: 100%;
 }
 
-/* Header toggle doubles the default comfortable thread lane width (46rem to 92rem). */
-:root:not([data-chat-width="full"]) [data-chat-column][data-chat-width-expanded="true"] {
-  --chat-content-max-width: calc(var(--chat-content-default-max-width) * 2);
+/* Per-thread header width override mirrors the global :root[data-chat-width] presets. */
+[data-chat-column][data-chat-width="comfortable"] {
+  --chat-content-max-width: 46rem;
 }
 
-:root:not([data-chat-width="full"]):not([data-html-preview-width="wide"]):not(
-    [data-html-preview-width="full"]
-  )
-  [data-chat-column][data-chat-width-expanded="true"] {
+[data-chat-column][data-chat-width="wide"] {
+  --chat-content-max-width: 72rem;
+}
+
+[data-chat-column][data-chat-width="full"] {
+  --chat-content-max-width: 100%;
+}
+
+:root:not([data-html-preview-width="wide"]):not([data-html-preview-width="full"])
+  [data-chat-column][data-chat-width] {
   --html-preview-max-width: var(--chat-content-max-width);
 }
 

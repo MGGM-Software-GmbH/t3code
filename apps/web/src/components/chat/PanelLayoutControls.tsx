@@ -1,5 +1,7 @@
+import type { ChatWidth } from "@t3tools/contracts/settings";
 import {
   FoldHorizontalIcon,
+  MoveHorizontalIcon,
   PanelBottomIcon,
   PanelRightIcon,
   SquareMenuIcon,
@@ -28,8 +30,8 @@ export interface PanelLayoutControlsProps {
   showThreadPanelControl?: boolean;
   showTerminalControl?: boolean;
   showRightPanelControl?: boolean;
-  chatWidthExpanded?: boolean;
-  chatWidthDisabled?: boolean;
+  chatWidth?: ChatWidth;
+  chatWidthOverridden?: boolean;
   terminalAvailable: boolean;
   terminalOpen: boolean;
   terminalShortcutLabel: string | null;
@@ -41,7 +43,7 @@ export interface PanelLayoutControlsProps {
   rightPanelOpen: boolean;
   rightPanelShortcutLabel: string | null;
   rightPanelUnavailableLabel?: string;
-  onToggleChatWidth?: () => void;
+  onCycleChatWidth?: () => void;
   onToggleTerminal: () => void;
   onToggleThreadPanel: () => void;
   onToggleRightPanel: () => void;
@@ -52,8 +54,8 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   showThreadPanelControl = true,
   showTerminalControl = true,
   showRightPanelControl = true,
-  chatWidthExpanded = false,
-  chatWidthDisabled = false,
+  chatWidth = "comfortable",
+  chatWidthOverridden = false,
   terminalAvailable,
   terminalOpen,
   terminalShortcutLabel,
@@ -65,33 +67,37 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   rightPanelOpen,
   rightPanelShortcutLabel,
   rightPanelUnavailableLabel,
-  onToggleChatWidth,
+  onCycleChatWidth,
   onToggleTerminal,
   onToggleThreadPanel,
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
   const closeFromPanelByPointer = useRef(false);
-  const chatWidthLabel = chatWidthExpanded
-    ? gt`Narrow thread text area`
-    : gt`Widen thread text area`;
+  const chatWidthLabel =
+    chatWidth === "wide"
+      ? gt`Chat width: Wide (switch to Full)`
+      : chatWidth === "full"
+        ? gt`Chat width: Full (switch to Comfortable)`
+        : gt`Chat width: Comfortable (switch to Wide)`;
   const chatWidthControl = (
     <SharedTooltipTrigger
       render={<span className="flex shrink-0" />}
-      label={chatWidthDisabled ? gt`Chat width is set to Full in settings` : chatWidthLabel}
+      label={chatWidthLabel}
       side="bottom"
     >
       <Toggle
         className="shrink-0 [-webkit-app-region:no-drag]"
-        pressed={chatWidthExpanded}
-        onPressedChange={onToggleChatWidth}
+        pressed={chatWidthOverridden}
+        onPressedChange={onCycleChatWidth}
         aria-label={chatWidthLabel}
         data-chat-width-toggle
         variant="ghost"
         size="sm"
-        disabled={chatWidthDisabled}
       >
-        {chatWidthExpanded ? (
+        {chatWidth === "wide" ? (
+          <MoveHorizontalIcon className="size-4" />
+        ) : chatWidth === "full" ? (
           <FoldHorizontalIcon className="size-4" />
         ) : (
           <UnfoldHorizontalIcon className="size-4" />

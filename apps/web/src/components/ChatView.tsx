@@ -61,6 +61,7 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import { ChatWidth } from "@t3tools/contracts/settings";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
@@ -502,7 +503,27 @@ type ChatViewProps =
       draftId: DraftId;
     };
 
-const CHAT_WIDTH_EXPANDED_STORAGE_KEY = "t3code:chat-width-expanded:v1";
+const CHAT_WIDTH_BY_THREAD_STORAGE_KEY = "t3code:chat-width-by-thread:v1";
+const CHAT_WIDTH_CYCLE: readonly ChatWidth[] = ["comfortable", "wide", "full"];
+const ChatWidthByThreadSchema = Schema.Record(Schema.String, ChatWidth);
+const EMPTY_CHAT_WIDTH_BY_THREAD: Readonly<Record<string, ChatWidth>> = {};
+
+function cycleThreadChatWidth(
+  current: Readonly<Record<string, ChatWidth>>,
+  threadKey: string,
+  defaultWidth: ChatWidth,
+): Readonly<Record<string, ChatWidth>> {
+  const effective = current[threadKey] ?? defaultWidth;
+  const next =
+    CHAT_WIDTH_CYCLE[(CHAT_WIDTH_CYCLE.indexOf(effective) + 1) % CHAT_WIDTH_CYCLE.length]!;
+  if (next === defaultWidth) {
+    if (!(threadKey in current)) return current;
+    const remaining = Object.entries(current).filter(([key]) => key !== threadKey);
+    return remaining.length === 0 ? EMPTY_CHAT_WIDTH_BY_THREAD : Object.fromEntries(remaining);
+  }
+  return { ...current, [threadKey]: next };
+}
+
 const DismissedFallbackWindowSchema = Schema.NullOr(Schema.String);
 
 const ignoreComposerFocus = () => {};
@@ -2028,13 +2049,15 @@ export default function ChatView(props: ChatViewProps) {
       ? (activeRuntime?.providerInstanceId ?? activeThread?.modelSelection.instanceId ?? null)
       : null,
   });
-  const [chatWidthExpanded, setChatWidthExpanded] = useLocalStorage(
-    CHAT_WIDTH_EXPANDED_STORAGE_KEY,
-    false,
-    Schema.Boolean,
+  const [chatWidthByThread, setChatWidthByThread] = useLocalStorage(
+    CHAT_WIDTH_BY_THREAD_STORAGE_KEY,
+    EMPTY_CHAT_WIDTH_BY_THREAD,
+    ChatWidthByThreadSchema,
   );
-  const toggleChatWidthStable = useStableCallback(() => {
-    setChatWidthExpanded((current) => !current);
+  const cycleChatWidthStable = useStableCallback(() => {
+    if (activeThreadKey === null) return;
+    const defaultWidth = settings.chatWidth;
+    setChatWidthByThread((current) => cycleThreadChatWidth(current, activeThreadKey, defaultWidth));
   });
   const [resumeCompactionPermanentlyDismissed, setResumeCompactionPermanentlyDismissed] =
     useLocalStorage(
@@ -3861,12 +3884,15 @@ export default function ChatView(props: ChatViewProps) {
       }}
     />
   ) : null;
-  const chatWidthDisabled = settings.chatWidth === "full";
-  const effectiveChatWidthExpanded = !chatWidthDisabled && chatWidthExpanded;
+  const rawChatWidthOverride =
+    activeThreadKey !== null ? (chatWidthByThread[activeThreadKey] ?? null) : null;
+  const chatWidthOverride =
+    rawChatWidthOverride === settings.chatWidth ? null : rawChatWidthOverride;
+  const effectiveChatWidth = chatWidthOverride ?? settings.chatWidth;
   const panelToggleControlProps = {
     showChatWidthControl: true,
-    chatWidthExpanded: effectiveChatWidthExpanded,
-    chatWidthDisabled,
+    chatWidth: effectiveChatWidth,
+    chatWidthOverridden: chatWidthOverride !== null,
     terminalAvailable: activeProject !== null,
     terminalOpen: terminalUiState.terminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
@@ -3877,7 +3903,7 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelAvailable: activeProject !== null,
     rightPanelOpen,
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
-    onToggleChatWidth: toggleChatWidthStable,
+    onCycleChatWidth: cycleChatWidthStable,
     onToggleTerminal: toggleTerminalVisibilityStable,
     onToggleThreadPanel: toggleThreadPanelStable,
     onToggleRightPanel: toggleRightPanelStable,
@@ -3937,7 +3963,7 @@ export default function ChatView(props: ChatViewProps) {
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
-        data-chat-width-expanded={effectiveChatWidthExpanded && !embedded ? "true" : undefined}
+        data-chat-width={!embedded && chatWidthOverride !== null ? chatWidthOverride : undefined}
         style={
           {
             "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
