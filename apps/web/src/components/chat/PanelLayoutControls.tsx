@@ -1,7 +1,9 @@
 import {
+  FoldHorizontalIcon,
   PanelBottomIcon,
   PanelRightIcon,
   SquareMenuIcon,
+  UnfoldHorizontalIcon,
   Maximize2Icon,
   Minimize2Icon,
 } from "lucide-react";
@@ -22,9 +24,12 @@ import { preloadThreadTerminalDrawer } from "../PersistentThreadTerminals";
 const THREAD_PANEL_HEADER_INSET_PX = 12;
 
 export interface PanelLayoutControlsProps {
+  showChatWidthControl?: boolean;
   showThreadPanelControl?: boolean;
   showTerminalControl?: boolean;
   showRightPanelControl?: boolean;
+  chatWidthExpanded?: boolean;
+  chatWidthDisabled?: boolean;
   terminalAvailable: boolean;
   terminalOpen: boolean;
   terminalShortcutLabel: string | null;
@@ -36,15 +41,19 @@ export interface PanelLayoutControlsProps {
   rightPanelOpen: boolean;
   rightPanelShortcutLabel: string | null;
   rightPanelUnavailableLabel?: string;
+  onToggleChatWidth?: () => void;
   onToggleTerminal: () => void;
   onToggleThreadPanel: () => void;
   onToggleRightPanel: () => void;
 }
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
+  showChatWidthControl = false,
   showThreadPanelControl = true,
   showTerminalControl = true,
   showRightPanelControl = true,
+  chatWidthExpanded = false,
+  chatWidthDisabled = false,
   terminalAvailable,
   terminalOpen,
   terminalShortcutLabel,
@@ -56,12 +65,40 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   rightPanelOpen,
   rightPanelShortcutLabel,
   rightPanelUnavailableLabel,
+  onToggleChatWidth,
   onToggleTerminal,
   onToggleThreadPanel,
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
   const closeFromPanelByPointer = useRef(false);
+  const chatWidthLabel = chatWidthExpanded
+    ? gt`Narrow thread text area`
+    : gt`Widen thread text area`;
+  const chatWidthControl = (
+    <SharedTooltipTrigger
+      render={<span className="flex shrink-0" />}
+      label={chatWidthDisabled ? gt`Chat width is set to Full in settings` : chatWidthLabel}
+      side="bottom"
+    >
+      <Toggle
+        className="shrink-0 [-webkit-app-region:no-drag]"
+        pressed={chatWidthExpanded}
+        onPressedChange={onToggleChatWidth}
+        aria-label={chatWidthLabel}
+        data-chat-width-toggle
+        variant="ghost"
+        size="sm"
+        disabled={chatWidthDisabled}
+      >
+        {chatWidthExpanded ? (
+          <FoldHorizontalIcon className="size-4" />
+        ) : (
+          <UnfoldHorizontalIcon className="size-4" />
+        )}
+      </Toggle>
+    </SharedTooltipTrigger>
+  );
   const threadPanelToggle = (
     <Toggle
       className="relative shrink-0 [-webkit-app-region:no-drag]"
@@ -76,7 +113,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   );
   const threadPanelControl = (
     <SharedTooltipTrigger
-      render={<span className="flex shrink-0" data-thread-panel-toggle />}
+      render={<span className="flex shrink-0" />}
       label={
         threadPanelShortcutLabel
           ? gt`Toggle thread details (${{ shortcut: threadPanelShortcutLabel }})`
@@ -91,13 +128,20 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       )}
     </SharedTooltipTrigger>
   );
+  const threadHeaderControls =
+    showChatWidthControl || showThreadPanelControl ? (
+      <span className="flex shrink-0 items-center gap-1" data-thread-panel-toggle>
+        {showChatWidthControl ? chatWidthControl : null}
+        {showThreadPanelControl ? threadPanelControl : null}
+      </span>
+    ) : null;
 
   return (
     <div
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
     >
-      {showThreadPanelControl ? threadPanelControl : null}
+      {threadHeaderControls}
       {showTerminalControl ? (
         <SharedTooltipTrigger
           render={<span className="flex shrink-0" />}

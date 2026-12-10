@@ -502,6 +502,7 @@ type ChatViewProps =
       draftId: DraftId;
     };
 
+const CHAT_WIDTH_EXPANDED_STORAGE_KEY = "t3code:chat-width-expanded:v1";
 const DismissedFallbackWindowSchema = Schema.NullOr(Schema.String);
 
 const ignoreComposerFocus = () => {};
@@ -2026,6 +2027,14 @@ export default function ChatView(props: ChatViewProps) {
     lockedInstanceId: lockedProvider
       ? (activeRuntime?.providerInstanceId ?? activeThread?.modelSelection.instanceId ?? null)
       : null,
+  });
+  const [chatWidthExpanded, setChatWidthExpanded] = useLocalStorage(
+    CHAT_WIDTH_EXPANDED_STORAGE_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const toggleChatWidthStable = useStableCallback(() => {
+    setChatWidthExpanded((current) => !current);
   });
   const [resumeCompactionPermanentlyDismissed, setResumeCompactionPermanentlyDismissed] =
     useLocalStorage(
@@ -3852,7 +3861,12 @@ export default function ChatView(props: ChatViewProps) {
       }}
     />
   ) : null;
+  const chatWidthDisabled = settings.chatWidth === "full";
+  const effectiveChatWidthExpanded = !chatWidthDisabled && chatWidthExpanded;
   const panelToggleControlProps = {
+    showChatWidthControl: true,
+    chatWidthExpanded: effectiveChatWidthExpanded,
+    chatWidthDisabled,
     terminalAvailable: activeProject !== null,
     terminalOpen: terminalUiState.terminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
@@ -3863,6 +3877,7 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelAvailable: activeProject !== null,
     rightPanelOpen,
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
+    onToggleChatWidth: toggleChatWidthStable,
     onToggleTerminal: toggleTerminalVisibilityStable,
     onToggleThreadPanel: toggleThreadPanelStable,
     onToggleRightPanel: toggleRightPanelStable,
@@ -3874,6 +3889,7 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
+      showChatWidthControl={!inlineRightPanelOwnsTitleBar}
       showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
     />
   );
@@ -3921,6 +3937,7 @@ export default function ChatView(props: ChatViewProps) {
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
+        data-chat-width-expanded={effectiveChatWidthExpanded && !embedded ? "true" : undefined}
         style={
           {
             "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
@@ -3949,7 +3966,10 @@ export default function ChatView(props: ChatViewProps) {
             {isElectron && rightPanelControlsAtRoot ? (
               <span
                 aria-hidden
-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+                className={cn(
+                  "pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] [-webkit-app-region:no-drag]",
+                  inlineRightPanelOwnsTitleBar ? "w-28" : "w-36",
+                )}
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}

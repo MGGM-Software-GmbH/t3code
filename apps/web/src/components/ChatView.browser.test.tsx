@@ -1333,3 +1333,149 @@ it("a delegated thread names its source by the environment's current name in bot
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");
 });
+
+it("toggles the thread text area between narrow and double width from the header", async () => {
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  localStorage.removeItem("t3code:chat-width-expanded:v1");
+  delete document.documentElement.dataset.chatWidth;
+  useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
+  using _cleanup = {
+    [Symbol.dispose]: () => {
+      style.remove();
+      localStorage.removeItem("t3code:chat-width-expanded:v1");
+      delete document.documentElement.dataset.chatWidth;
+      useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
+    },
+  };
+  const thread = threadWithHistory("thread-width-toggle", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    chatWidth: "comfortable",
+  });
+  await page.viewport(2000, 900);
+  const routePath = `/${ENVIRONMENT_ID}/${thread.id}`;
+  const assertToggleLeftOfDetails = (widthButton: HTMLElement, detailsButton: HTMLElement) => {
+    const widthRect = widthButton.getBoundingClientRect();
+    const detailsRect = detailsButton.getBoundingClientRect();
+    expect(widthRect.right).toBeLessThanOrEqual(detailsRect.left);
+    expect(detailsRect.left - widthRect.right).toBeLessThanOrEqual(12);
+    expect(Math.abs(widthRect.top - detailsRect.top)).toBeLessThanOrEqual(2);
+  };
+  const measuredLaneWidths = () => {
+    const timeline = document.querySelector<HTMLElement>('[data-timeline-root="true"]');
+    const composer = document.querySelector<HTMLElement>(
+      "[data-chat-column] .group\\/composer-stack",
+    );
+    expect(timeline).not.toBeNull();
+    expect(composer).not.toBeNull();
+    return {
+      timeline: Math.round(timeline!.getBoundingClientRect().width),
+      composer: Math.round(composer!.getBoundingClientRect().width),
+    };
+  };
+
+  {
+    const router = getRouter(createMemoryHistory({ initialEntries: [routePath] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+
+    const widenButton = page.getByRole("button", { name: "Widen thread text area" });
+    const detailsButton = page.getByRole("button", { name: "Toggle thread details panel" });
+    await expect.element(widenButton).toBeVisible();
+    await expect.element(widenButton).toHaveAttribute("aria-pressed", "false");
+    assertToggleLeftOfDetails(
+      widenButton.element() as HTMLElement,
+      detailsButton.element() as HTMLElement,
+    );
+
+    let narrowWidths = { timeline: 0, composer: 0 };
+    await expect
+      .poll(() => {
+        narrowWidths = measuredLaneWidths();
+        return narrowWidths.timeline;
+      })
+      .toBe(736);
+    expect(narrowWidths.composer).toBe(736);
+
+    await userEvent.click(widenButton);
+    const narrowButton = page.getByRole("button", { name: "Narrow thread text area" });
+    await expect.element(narrowButton).toHaveAttribute("aria-pressed", "true");
+    // While the inline thread details card is open, the widened lane stops clear of it instead of overlapping.
+    await expect.poll(() => measuredLaneWidths().timeline).toBeGreaterThan(narrowWidths.timeline);
+    const openDetailsCard = document.querySelector<HTMLElement>("[data-thread-details-card]");
+    expect(openDetailsCard).not.toBeNull();
+    const timelineRect = document
+      .querySelector<HTMLElement>('[data-timeline-root="true"]')!
+      .getBoundingClientRect();
+    expect(timelineRect.right).toBeLessThan(openDetailsCard!.getBoundingClientRect().left);
+
+    await userEvent.click(detailsButton);
+    await expect.poll(() => measuredLaneWidths().timeline).toBe(narrowWidths.timeline * 2);
+    expect(measuredLaneWidths().composer).toBe(narrowWidths.composer * 2);
+
+    await userEvent.click(page.getByRole("button", { name: "Toggle right panel" }));
+    await expect
+      .poll(() => {
+        const header = document.querySelector<HTMLElement>("[data-chat-header]");
+        const headerToggle = header?.querySelector<HTMLElement>("[data-chat-width-toggle]");
+        return headerToggle !== null && headerToggle !== undefined;
+      })
+      .toBe(true);
+    const header = document.querySelector<HTMLElement>("[data-chat-header]")!;
+    assertToggleLeftOfDetails(
+      header.querySelector<HTMLElement>("[data-chat-width-toggle]")!,
+      detailsButton.element() as HTMLElement,
+    );
+  }
+
+  useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
+  {
+    document.documentElement.dataset.chatWidth = "full";
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      chatWidth: "full",
+    });
+    const router = getRouter(createMemoryHistory({ initialEntries: [routePath] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+
+    const fullModeToggle = page.getByRole("button", { name: "Widen thread text area" });
+    await expect.element(fullModeToggle).toBeDisabled();
+    await expect.element(fullModeToggle).toHaveAttribute("aria-pressed", "false");
+    const chatColumn = document.querySelector<HTMLElement>("[data-chat-column]")!;
+    expect(getComputedStyle(chatColumn).getPropertyValue("--chat-content-max-width").trim()).toBe(
+      "100%",
+    );
+  }
+
+  {
+    document.documentElement.dataset.chatWidth = "comfortable";
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      chatWidth: "comfortable",
+    });
+    const router = getRouter(createMemoryHistory({ initialEntries: [routePath] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+
+    const narrowButton = page.getByRole("button", { name: "Narrow thread text area" });
+    const detailsButton = page.getByRole("button", { name: "Toggle thread details panel" });
+    await expect.element(narrowButton).toBeVisible();
+    await expect.element(narrowButton).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(detailsButton);
+    await expect.poll(() => measuredLaneWidths().timeline).toBe(1472);
+
+    await userEvent.click(narrowButton);
+    await expect
+      .element(page.getByRole("button", { name: "Widen thread text area" }))
+      .toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => measuredLaneWidths().timeline).toBe(736);
+    expect(measuredLaneWidths().composer).toBe(736);
+  }
+});

@@ -140,7 +140,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --workspace-controls-right: calc(env(safe-area-inset-right) + 0.75rem);
   --workspace-native-controls-inset: 0px;
   --workspace-titlebar-scroll-fade-height: 1.5rem;
-  --chat-content-max-width: 46rem;
+  --chat-content-default-max-width: 46rem;
+  --chat-content-max-width: var(--chat-content-default-max-width);
   --html-preview-max-width: var(--chat-content-max-width);
   --thread-details-panel-width: 17.5rem;
   /* The prompt on phones: iOS zooms into any input under 16px on focus. */
@@ -2529,6 +2530,18 @@ code {
 
 :root[data-chat-width="full"] {
   --chat-content-max-width: 100%;
+}
+
+/* Header toggle doubles the default comfortable thread lane width (46rem to 92rem). */
+:root:not([data-chat-width="full"]) [data-chat-column][data-chat-width-expanded="true"] {
+  --chat-content-max-width: calc(var(--chat-content-default-max-width) * 2);
+}
+
+:root:not([data-chat-width="full"]):not([data-html-preview-width="wide"]):not(
+    [data-html-preview-width="full"]
+  )
+  [data-chat-column][data-chat-width-expanded="true"] {
+  --html-preview-max-width: var(--chat-content-max-width);
 }
 
 /* HTML preview width setting. ChatCanvas measures this and never lays a
