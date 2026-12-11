@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ServerSettingsError, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -1280,10 +1281,10 @@ describe("FogBugz integration persistence and access", () => {
         Effect.provide(McpToolAccess.HandlersLayer.layer(OrchestratorHandlers.layer)),
       );
       const call = (
-        caseId: number,
+        input: { readonly caseId: number; readonly replace?: boolean },
         capabilities: McpInvocationContext.McpInvocationScope["capabilities"],
       ) =>
-        toolkit.handle("link_fogbugz_case", { caseId }).pipe(
+        toolkit.handle("link_fogbugz_case", input).pipe(
           Stream.unwrap,
           Stream.runCollect,
           Effect.provideService(McpInvocationContext.McpInvocationContext, {
@@ -1301,19 +1302,44 @@ describe("FogBugz integration persistence and access", () => {
           Effect.provide(liveThreadsLayer),
         );
       const start = test.requests.length;
-      const denied = yield* call(42, new Set());
+      const denied = yield* call({ caseId: 42 }, new Set());
       expect(denied.at(-1)).toMatchObject({
         isFailure: true,
         result: { _tag: "McpCapabilityUnavailableError", capability: "orchestration" },
       });
       expect(test.requests).toHaveLength(start);
       const allowed = new Set(["orchestration"] as const);
-      for (const caseId of [42, 42, 43]) {
-        const result = yield* call(caseId, allowed);
-        expect(result.at(-1)?.result).toEqual({ threadId, caseId });
-        expect(yield* service.thread(threadId)).toMatchObject({ caseId, title: `Case ${caseId}` });
-      }
-      const missing = yield* call(999, allowed);
+      expect((yield* call({ caseId: 42 }, allowed)).at(-1)?.result).toEqual({
+        status: "linked",
+        threadId,
+        caseId: 42,
+      });
+      expect(yield* service.thread(threadId)).toMatchObject({ caseId: 42, title: "Case 42" });
+
+      const requestCountAfterLink = test.requests.length;
+      expect((yield* call({ caseId: 42 }, allowed)).at(-1)?.result).toEqual({
+        status: "already_linked",
+        threadId,
+        caseId: 42,
+      });
+      expect((yield* call({ caseId: 43 }, allowed)).at(-1)?.result).toEqual({
+        status: "skipped_existing",
+        threadId,
+        caseId: 42,
+        requestedCaseId: 43,
+      });
+      expect(test.requests).toHaveLength(requestCountAfterLink);
+      expect(yield* service.thread(threadId)).toMatchObject({ caseId: 42, title: "Case 42" });
+
+      expect((yield* call({ caseId: 43, replace: true }, allowed)).at(-1)?.result).toMatchObject({
+        status: "linked",
+        threadId,
+        caseId: 43,
+        previousCaseId: 42,
+      });
+      expect(yield* service.thread(threadId)).toMatchObject({ caseId: 43, title: "Case 43" });
+
+      const missing = yield* call({ caseId: 999, replace: true }, allowed);
       expect(missing.at(-1)).toMatchObject({
         isFailure: true,
         result: { message: "The FogBugz case or project is not accessible to this account." },
@@ -1324,6 +1350,108 @@ describe("FogBugz integration persistence and access", () => {
       );
     }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
   });
+
+  it.effect(
+    "auto-links a single prompt reference without overwriting links or re-linking after manual unlink",
+    () => {
+      const test = fixture();
+      const secondThreadId = ThreadId.make("thread-fogbugz-second");
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json) VALUES (${secondThreadId}, ${projectId}, 'Second thread', 'codex', 'full-access', 'default', '2026-01-01', '2026-01-01', '{}')`;
+        const service = yield* FogBugzService;
+
+        expect(
+          yield* service.prepareTurnLink({
+            threadId,
+            promptText: "Bitte Fall 42 zusammenfassen",
+            autoLink: true,
+          }),
+        ).toEqual({
+          authenticated: false,
+          linkedCase: null,
+          autoLink: true,
+          suppressed: false,
+        });
+
+        yield* service.connect(credentials);
+        const nextRefresh = yield* service.subscribeThreadLinkRefreshes.pipe(
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+
+        const linked = yield* service.prepareTurnLink({
+          threadId,
+          promptText: "Bitte Fall 42 zusammenfassen",
+          autoLink: true,
+        });
+        expect(linked).toMatchObject({
+          authenticated: true,
+          linkedCase: { caseId: 42, title: "Case 42" },
+          autoLink: true,
+          suppressed: false,
+        });
+        expect([...(yield* Fiber.join(nextRefresh))].length).toBe(1);
+        expect(yield* service.threadCases()).toContainEqual(
+          expect.objectContaining({ threadId, case: expect.objectContaining({ id: 42 }) }),
+        );
+
+        // Existing links stay unchanged when a later turn mentions a different single case.
+        const preserved = yield* service.prepareTurnLink({
+          threadId,
+          promptText: "Vergleiche mit Fall 43",
+          autoLink: true,
+        });
+        expect(preserved.linkedCase).toMatchObject({ caseId: 42, title: "Case 42" });
+
+        // Manual unlink suppresses further automatic linking until an explicit link clears it.
+        yield* service.linkThread({ threadId, caseId: null });
+        const suppressed = yield* service.prepareTurnLink({
+          threadId,
+          promptText: "Bitte Fall 43 analysieren",
+          autoLink: true,
+        });
+        expect(suppressed).toEqual({
+          authenticated: true,
+          linkedCase: null,
+          autoLink: true,
+          suppressed: true,
+        });
+        expect(yield* service.thread(threadId)).toBeNull();
+
+        expect(yield* service.linkThreadFromAgent({ threadId, caseId: 43 })).toEqual({
+          status: "linked",
+          threadId,
+          caseId: 43,
+        });
+        expect(yield* service.thread(threadId)).toMatchObject({ caseId: 43, title: "Case 43" });
+
+        // Disabled auto-link, ambiguous references, and inaccessible cases leave threads unlinked.
+        for (const attempt of [
+          { promptText: "Fall 42 prüfen", autoLink: false },
+          { promptText: "Fall 42 und Fall 43 vergleichen", autoLink: true },
+          { promptText: "Fall 999 prüfen", autoLink: true },
+        ]) {
+          const result = yield* service.prepareTurnLink({
+            threadId: secondThreadId,
+            ...attempt,
+          });
+          expect(result.linkedCase).toBeNull();
+        }
+        // A later turn on the still-unlinked thread links once a single accessible case is named.
+        const secondTurn = yield* service.prepareTurnLink({
+          threadId: secondThreadId,
+          promptText: "Analysiere FB-42",
+          autoLink: true,
+        });
+        expect(secondTurn.linkedCase).toMatchObject({ caseId: 42, title: "Case 42" });
+      }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+    },
+  );
 
   it.effect("links accessible cases by number independently of the project mapping", () => {
     const test = fixture();

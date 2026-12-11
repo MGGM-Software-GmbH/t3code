@@ -179,21 +179,29 @@ const handlers = {
       return { ...result, fogbugz: linkedCase };
     }),
   ),
-  link_fogbugz_case: McpToolAccess.actsAsCaller(({ caseId }) =>
+  link_fogbugz_case: McpToolAccess.actsAsCaller(({ caseId, replace }) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.requireMcpCapability("orchestration");
       const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "link_fogbugz_case");
       const fogbugz = yield* FogBugzService;
-      const link = { threadId: thread.threadId, caseId };
-      yield* fogbugz
-        .linkThread(link)
+      const result = yield* fogbugz
+        .linkThreadFromAgent({
+          threadId: thread.threadId,
+          caseId,
+          ...(replace === true ? { replace: true } : {}),
+        })
         .pipe(
           Effect.mapError(
             (error) =>
               new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
           ),
         );
-      return link;
+      return result.previousCaseId !== undefined
+        ? {
+            ...result,
+            note: "Replaced the thread's FogBugz link. If case artifact Git is enabled, the newly linked case checkout loads on the next turn.",
+          }
+        : result;
     }),
   ),
   t3_thread_update: McpToolAccess.writesThreads(

@@ -14,6 +14,7 @@ export function FogBugzAutomationSettings() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const update = useUpdateScopedSettings();
+  const mixedAutoLink = useScopedSettingsMixed(["fogbugzAutoLink"]);
   const mixedSettle = useScopedSettingsMixed(["fogbugzAutoSettle"]);
   const mixedUnsettle = useScopedSettingsMixed(["fogbugzAutoUnsettle"]);
   const mixedAnalyze = useScopedSettingsMixed(["fogbugzAutoAnalyze"]);
@@ -21,6 +22,21 @@ export function FogBugzAutomationSettings() {
   const analyze = { never: "Never", initial: "Only initial event", assigned: "Any assigned to me" };
   return (
     <>
+      <SettingsRow
+        {...searchableSetting("fogbugz-auto-link")}
+        title={uebersetzen`Auto-Link Single Case Reference`}
+        description={uebersetzen`Automatically links an unlinked thread when a prompt names one unique accessible FogBugz case, including reading and analysis. Existing links stay unchanged unless replaced explicitly, and manually unlinked threads remain unlinked.`}
+        serverScoped
+        settingKeys={["fogbugzAutoLink"]}
+        mixed={mixedAutoLink}
+        control={
+          <Switch
+            aria-label={uebersetzen`Auto-Link Single Case Reference`}
+            checked={settings.fogbugzAutoLink}
+            onCheckedChange={(value) => update({ fogbugzAutoLink: value })}
+          />
+        }
+      />
       <SettingsRow
         {...searchableSetting("fogbugz-auto-settle")}
         title={uebersetzen`Auto-Settle on`}

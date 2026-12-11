@@ -36,6 +36,10 @@
       "types": "./src/githubMarkdownLinks.ts",
       "import": "./src/githubMarkdownLinks.ts"
     },
+    "./fogbugzCaseReference": {
+      "types": "./src/fogbugzCaseReference.ts",
+      "import": "./src/fogbugzCaseReference.ts"
+    },
     "./authScopeOptions": {
       "types": "./src/authScopeOptions.ts",
       "import": "./src/authScopeOptions.ts"

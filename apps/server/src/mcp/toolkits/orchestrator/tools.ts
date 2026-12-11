@@ -275,9 +275,19 @@ const ThreadReadTool = Tool.make("t3_thread_read", {
 
 const LinkFogBugzCaseTool = Tool.make("link_fogbugz_case", {
   description:
-    "Link an existing FogBugz case to this T3 thread by its numeric caseId. Replaces this thread's previous FogBugz link. The case itself is unchanged.",
-  parameters: Schema.Struct({ caseId: FogBugzId }),
-  success: Schema.Struct({ threadId: ThreadId, caseId: FogBugzId }),
+    "Link an existing FogBugz case to this T3 thread by its numeric caseId. Keeps an existing link unchanged unless replace is true; pass replace: true only when the user explicitly asks to switch cases. The case itself is unchanged.",
+  parameters: Schema.Struct({
+    caseId: FogBugzId,
+    replace: Schema.optional(Schema.Boolean),
+  }),
+  success: Schema.Struct({
+    status: Schema.Literals(["linked", "already_linked", "skipped_existing"]),
+    threadId: ThreadId,
+    caseId: FogBugzId,
+    requestedCaseId: Schema.optional(FogBugzId),
+    previousCaseId: Schema.optional(FogBugzId),
+    note: Schema.optional(Schema.String),
+  }),
   failure: Schema.Union([OrchestratorMcpFailure, McpCapabilityUnavailableError]),
   failureMode: "return",
   dependencies: [
@@ -287,7 +297,7 @@ const LinkFogBugzCaseTool = Tool.make("link_fogbugz_case", {
   ],
 })
   .annotate(Tool.Title, "Link FogBugz case to this thread")
-  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 

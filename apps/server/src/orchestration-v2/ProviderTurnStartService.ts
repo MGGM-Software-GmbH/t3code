@@ -45,8 +45,10 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterV2.ts";
 import { withTurnStartReservation, withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
-import { withCaseGitRoot } from "../fogbugz/caseGitInstructions.ts";
+import { FogBugzService } from "../fogbugz/FogBugzService.ts";
+import { fogbugzThreadLinkInstructions, withCaseGitRoot } from "../fogbugz/caseGitInstructions.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -405,6 +407,7 @@ export const layer: Layer.Layer<
   never,
   | EventSink.EventSinkV2
   | FogBugzCaseGit.FogBugzCaseGit
+  | FogBugzService
   | ContextHandoffService.ContextHandoffServiceV2
   | IdAllocator.IdAllocatorV2
   | FileSystem.FileSystem
@@ -429,6 +432,8 @@ export const layer: Layer.Layer<
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const caseGit = yield* FogBugzCaseGit.FogBugzCaseGit;
+    const fogbugz = yield* FogBugzService;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -2656,11 +2661,39 @@ export const layer: Layer.Layer<
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
           const start = compact ? session.compactThread! : session.startTurn;
+          const skipFogBugzLink =
+            compact ||
+            goalCommand ||
+            slashCommand ||
+            (turnInput.resume === true && userText === "");
+          const turnLink = skipFogBugzLink
+            ? null
+            : yield* serverSettings.getSettings.pipe(
+                Effect.flatMap((settings) => {
+                  const autoLink = resolveProjectSettings(settings, projection.thread.projectId)
+                    .settings.fogbugzAutoLink;
+                  return fogbugz.prepareTurnLink({
+                    threadId: projection.thread.id,
+                    promptText: noteContinuation ? null : messageText,
+                    autoLink,
+                  });
+                }),
+                Effect.catch((error) =>
+                  Effect.logWarning("Failed to prepare FogBugz thread link", {
+                    threadId: projection.thread.id,
+                    error,
+                  }).pipe(Effect.as(null)),
+                ),
+              );
+          if (!(yield* isCurrentAttemptInStatus("running"))) return;
           const caseContext =
             compact || goalCommand
               ? null
               : yield* caseGit.prepareTurn(projection.thread.id, run.id);
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
+          const fogbugzContext =
+            caseContext?.text ??
+            (turnLink?.authenticated ? fogbugzThreadLinkInstructions(turnLink) : "");
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
             sideChatHandoff === undefined || compact || slashCommand
@@ -2675,7 +2708,7 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [caseContext?.text ?? "", delivery.context, sideChatContext, restartNote]
+          const context = [fogbugzContext, delivery.context, sideChatContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;

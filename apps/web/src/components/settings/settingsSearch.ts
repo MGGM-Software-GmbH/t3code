@@ -574,6 +574,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["codex banked reset credits automatic expiry hour"],
   },
   {
+    id: "fogbugz-auto-link",
+    title: msg("Auto-Link Single Case Reference"),
+    to: "/settings/mggm",
+    scope: "environment-defaults",
+    searchTerms: ["fogbugz cases automatic link thread reference prompt"],
+  },
+  {
     id: "fogbugz-auto-settle",
     title: msg("Auto-Settle on"),
     to: "/settings/mggm",

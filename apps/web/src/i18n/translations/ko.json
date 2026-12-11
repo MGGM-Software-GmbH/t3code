@@ -16795,6 +16795,8 @@
     ]
   ],
   "fef2638aa5e797f4": "전체 오류 표시",
+  "dcd05b11fee69b22": "Auto-Link Single Case Reference",
+  "999531565c4ceb03": "Automatically links an unlinked thread when a prompt names one unique accessible FogBugz case, including reading and analysis. Existing links stay unchanged unless replaced explicitly, and manually unlinked threads remain unlinked.",
   "51c77148ac51eb72": "Auto-Settle on",
   "bb45f1f3e73b1a88": "혼합",
   "e3d883448fa733f4": "Auto-Unsettle On reactivate",

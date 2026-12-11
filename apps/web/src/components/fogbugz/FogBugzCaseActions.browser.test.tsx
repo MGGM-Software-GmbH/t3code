@@ -28,6 +28,8 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -46,7 +48,7 @@ import {
   emitThreadShell,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
-import { act, fakeTimers, render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import { fogbugzCasePrompt } from "./fogbugzCaseActions";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { buildSidebarProjectSnapshots } from "~/sidebarProjectGrouping";
@@ -269,6 +271,7 @@ it("shows case metadata and acknowledges reactivated threads on wide and narrow 
 it("shows a case linked by an agent while thread details are open", async () => {
   const thread = threadWithHistory("agent-case-link", 1);
   let linked: typeof FogBugzThreadLink.Type | null = null;
+  let pushRefresh: ((revision: number) => void) | undefined;
   using _environment = installFakeEnvironment([thread], {
     [WS_METHODS.fogbugzStatus]: () =>
       Effect.succeed({
@@ -285,6 +288,15 @@ it("shows a case linked by an agent while thread details are open", async () => 
       }),
     [WS_METHODS.fogbugzThread]: () => Effect.succeed(linked),
     [WS_METHODS.fogbugzThreadCases]: () => Effect.succeed([]),
+    [WS_METHODS.fogbugzSubscribeThreadLinkRefreshes]: () =>
+      Stream.unwrap(
+        Effect.map(Queue.unbounded<number>(), (queue) => {
+          pushRefresh = (revision) => {
+            Queue.offerUnsafe(queue, revision);
+          };
+          return Stream.fromQueue(queue);
+        }),
+      ),
   });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -311,7 +323,8 @@ it("shows a case linked by an agent while thread details are open", async () => 
     title: "Assigned case",
     url: "https://fogbugz.example/default.asp?ixBug=54231",
   };
-  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  await vi.waitFor(() => expect(pushRefresh).toBeTypeOf("function"));
+  pushRefresh!(1);
   await expect.element(title).toBeVisible();
 });
 
@@ -583,6 +596,13 @@ it("saves global and project FogBugz automation choices", async () => {
   container.className = "h-[900px] w-[1400px]";
   // AppRoot owns the router in this integrated client scenario.
   await using screen = await render(<AppRoot router={router} />, { container, router: false });
+  const autoLinkSwitch = page.getByRole("switch", { name: "Auto-Link Single Case Reference" });
+  await expect.element(autoLinkSwitch).toBeVisible();
+  await expect.element(autoLinkSwitch).toBeChecked();
+  await userEvent.click(autoLinkSwitch);
+  await vi.waitFor(() =>
+    expect(patches).toContainEqual(expect.objectContaining({ fogbugzAutoLink: false })),
+  );
   await expect.element(page.getByRole("combobox", { name: "Auto-Settle on" })).toBeVisible();
   await expect
     .element(page.getByRole("combobox", { name: "Auto-Analyze New Cases" }))
@@ -598,7 +618,7 @@ it("saves global and project FogBugz automation choices", async () => {
   await expect
     .element(page.getByRole("combobox", { name: "Auto-Analyze New Cases" }))
     .toBeVisible();
-  page.getByRole("combobox", { name: "Auto-Analyze New Cases" }).element().scrollIntoView();
+  page.getByRole("switch", { name: "Auto-Link Single Case Reference" }).element().scrollIntoView();
   await page.screenshot({ path: ".t3/fogbugz-settings-narrow.png" });
   const projectKey = buildSidebarProjectSnapshots({
     projects: readProjects(),
@@ -610,6 +630,9 @@ it("saves global and project FogBugz automation choices", async () => {
     to: "/settings/projects",
     search: { machine: ENVIRONMENT_ID, project: projectKey },
   });
+  await expect
+    .element(page.getByRole("switch", { name: "Auto-Link Single Case Reference" }))
+    .toBeVisible();
   await expect.element(page.getByRole("combobox", { name: "Auto-Settle on" })).toBeVisible();
   page.getByRole("combobox", { name: "Auto-Settle on" }).element().scrollIntoView();
   const directoryInput = page.getByRole("textbox", { name: "Case-Git checkout folder" });

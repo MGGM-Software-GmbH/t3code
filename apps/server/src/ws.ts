@@ -3572,6 +3572,8 @@ export const layerWsRpc = (
         [WS_METHODS.fogbugzThread]: (input) =>
           fogbugz.thread(input.threadId, { includeAufwand: input.includeAufwand === true }),
         [WS_METHODS.fogbugzLinkThread]: (input) => fogbugz.linkThread(input),
+        [WS_METHODS.fogbugzSubscribeThreadLinkRefreshes]: () =>
+          fogbugz.subscribeThreadLinkRefreshes,
         [WS_METHODS.fogbugzCreateThread]: (input) =>
           startup
             .enqueueCommand(

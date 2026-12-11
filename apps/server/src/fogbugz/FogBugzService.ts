@@ -34,6 +34,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { extractSingleFogBugzCaseId } from "@t3tools/shared/fogbugzCaseReference";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import type { ServerSettingsService } from "../serverSettings.ts";
 import {
@@ -138,6 +141,34 @@ export class FogBugzService extends Context.Service<
       options?: { readonly includeAufwand?: boolean },
     ) => Effect.Effect<typeof FogBugzThreadLink.Type | null, FogBugzError>;
     linkThread: (input: typeof FogBugzLinkThreadInput.Type) => Effect.Effect<void, FogBugzError>;
+    linkThreadFromAgent: (input: {
+      readonly threadId: ThreadId;
+      readonly caseId: number;
+      readonly replace?: boolean;
+    }) => Effect.Effect<
+      {
+        readonly status: "linked" | "already_linked" | "skipped_existing";
+        readonly threadId: ThreadId;
+        readonly caseId: number;
+        readonly requestedCaseId?: number;
+        readonly previousCaseId?: number;
+      },
+      FogBugzError
+    >;
+    prepareTurnLink: (input: {
+      readonly threadId: ThreadId;
+      readonly promptText: string | null;
+      readonly autoLink: boolean;
+    }) => Effect.Effect<
+      {
+        readonly authenticated: boolean;
+        readonly linkedCase: typeof FogBugzThreadLink.Type | null;
+        readonly autoLink: boolean;
+        readonly suppressed: boolean;
+      },
+      FogBugzError
+    >;
+    readonly subscribeThreadLinkRefreshes: Stream.Stream<number>;
     prepareThread: (input: {
       threadId: ThreadId;
       projectId: ProjectId;
@@ -206,6 +237,21 @@ export const layer = Layer.effect(
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const lock = yield* Semaphore.make(1);
     const browserSessionLock = yield* Semaphore.make(1);
+    const threadLinkRefreshes = yield* SubscriptionRef.make(0);
+    const notifyThreadLinksChanged = SubscriptionRef.update(
+      threadLinkRefreshes,
+      (revision) => revision + 1,
+    );
+    const isAutoLinkSuppressed = Effect.fn("FogBugz.isAutoLinkSuppressed")((threadId: ThreadId) =>
+      sql<{ threadId: ThreadId }>`
+        SELECT thread_id AS "threadId"
+        FROM fogbugz_thread_auto_link_suppressed
+        WHERE thread_id = ${threadId}
+      `.pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.mapError(storageError),
+      ),
+    );
     let cachedBrowserSession: {
       readonly connectionId: string;
       readonly baseUrl: string;
@@ -410,9 +456,15 @@ export const layer = Layer.effect(
       projectId: ProjectId,
       item: FogBugzCase,
     ) {
-      yield* sql`INSERT INTO fogbugz_threads (thread_id, project_id, case_id, title) VALUES (${threadId}, ${projectId}, ${item.id}, ${item.title}) ON CONFLICT(thread_id) DO UPDATE SET project_id = excluded.project_id, case_id = excluded.case_id, title = excluded.title`.pipe(
-        Effect.mapError(storageError),
-      );
+      yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO fogbugz_threads (thread_id, project_id, case_id, title) VALUES (${threadId}, ${projectId}, ${item.id}, ${item.title}) ON CONFLICT(thread_id) DO UPDATE SET project_id = excluded.project_id, case_id = excluded.case_id, title = excluded.title`;
+            yield* sql`DELETE FROM fogbugz_thread_auto_link_suppressed WHERE thread_id = ${threadId}`;
+          }),
+        )
+        .pipe(Effect.mapError(storageError));
+      yield* notifyThreadLinksChanged;
       return item;
     });
     const prepareThread = Effect.fn("FogBugz.prepareThread")(function* (input: {
@@ -694,6 +746,7 @@ export const layer = Layer.effect(
                       if (!sameIdentity) {
                         yield* sql`DELETE FROM fogbugz_automation`;
                         yield* sql`DELETE FROM fogbugz_threads`;
+                        yield* sql`DELETE FROM fogbugz_thread_auto_link_suppressed`;
                         yield* sql`DELETE FROM fogbugz_projects`;
                         yield* sql`DELETE FROM fogbugz_project_groups`;
                       }
@@ -717,6 +770,7 @@ export const layer = Layer.effect(
             );
             if (previous)
               yield* secrets.remove(`fogbugz-${previous.id}`).pipe(Effect.mapError(storageError));
+            if (!sameIdentity) yield* notifyThreadLinksChanged;
             return next;
           }),
         );
@@ -766,6 +820,7 @@ export const layer = Layer.effect(
               .withTransaction(
                 Effect.gen(function* () {
                   yield* sql`DELETE FROM fogbugz_threads`;
+                  yield* sql`DELETE FROM fogbugz_thread_auto_link_suppressed`;
                   yield* sql`DELETE FROM fogbugz_projects`;
                   yield* sql`DELETE FROM fogbugz_project_groups`;
                   yield* sql`DELETE FROM fogbugz_connection`;
@@ -776,6 +831,7 @@ export const layer = Layer.effect(
             if (previous)
               yield* secrets.remove(`fogbugz-${previous.id}`).pipe(Effect.mapError(storageError));
             cachedBrowserSession = null;
+            yield* notifyThreadLinksChanged;
           }),
         );
       }),
@@ -1485,23 +1541,40 @@ export const layer = Layer.effect(
             if ("fall" in input) {
               const item = yield* editTarget(input.fall);
               // Select and attach atomically. A concurrent assignment must never replace a different case.
-              const rows = yield* sql<{
-                id: ThreadId;
-              }>`INSERT INTO fogbugz_threads (thread_id, project_id, case_id, title)
-                SELECT thread_id, project_id, ${item.id}, ${item.title}
-                FROM orchestration_v2_projection_threads
-                WHERE thread_id = ${input.threadId} AND project_id = ${input.fall.projectId} AND deleted_at IS NULL AND archived_at IS NULL
-                ON CONFLICT(thread_id) DO UPDATE SET title = excluded.title, project_id = excluded.project_id
-                WHERE fogbugz_threads.case_id = excluded.case_id RETURNING thread_id AS id`.pipe(
-                Effect.mapError(storageError),
-              );
+              const rows = yield* sql
+                .withTransaction(
+                  Effect.gen(function* () {
+                    const updated = yield* sql<{
+                      id: ThreadId;
+                    }>`INSERT INTO fogbugz_threads (thread_id, project_id, case_id, title)
+                      SELECT thread_id, project_id, ${item.id}, ${item.title}
+                      FROM orchestration_v2_projection_threads
+                      WHERE thread_id = ${input.threadId} AND project_id = ${input.fall.projectId} AND deleted_at IS NULL AND archived_at IS NULL
+                      ON CONFLICT(thread_id) DO UPDATE SET title = excluded.title, project_id = excluded.project_id
+                      WHERE fogbugz_threads.case_id = excluded.case_id RETURNING thread_id AS id`;
+                    if (updated.length > 0) {
+                      yield* sql`DELETE FROM fogbugz_thread_auto_link_suppressed WHERE thread_id = ${input.threadId}`;
+                    }
+                    return updated;
+                  }),
+                )
+                .pipe(Effect.mapError(storageError));
               if (!rows.length) return yield* new FogBugzError({ code: "thread_link_conflict" });
+              yield* notifyThreadLinksChanged;
               return;
             }
             if (input.caseId === null) {
-              yield* sql`DELETE FROM fogbugz_threads WHERE thread_id = ${input.threadId}`.pipe(
-                Effect.mapError(storageError),
-              );
+              yield* sql
+                .withTransaction(
+                  Effect.gen(function* () {
+                    yield* sql`DELETE FROM fogbugz_threads WHERE thread_id = ${input.threadId}`;
+                    yield* sql`INSERT OR IGNORE INTO fogbugz_thread_auto_link_suppressed (thread_id)
+                      SELECT thread_id FROM orchestration_v2_projection_threads
+                      WHERE thread_id = ${input.threadId} AND deleted_at IS NULL`;
+                  }),
+                )
+                .pipe(Effect.mapError(storageError));
+              yield* notifyThreadLinksChanged;
               return;
             }
             const rows = yield* sql<{
@@ -1515,6 +1588,175 @@ export const layer = Layer.effect(
           }),
         );
       }),
+      linkThreadFromAgent: Effect.fn("FogBugz.linkThreadFromAgent")(function* (input) {
+        return yield* lock.withPermit(
+          Effect.gen(function* () {
+            const rows = yield* sql<{
+              projectId: ProjectId;
+            }>`SELECT project_id AS "projectId" FROM orchestration_v2_projection_threads WHERE thread_id = ${input.threadId} AND deleted_at IS NULL`.pipe(
+              Effect.mapError(storageError),
+            );
+            if (!rows[0]) return yield* new FogBugzError({ code: "thread" });
+            const existing = yield* sql<{
+              caseId: number;
+            }>`SELECT case_id AS "caseId" FROM fogbugz_threads WHERE thread_id = ${input.threadId}`.pipe(
+              Effect.mapError(storageError),
+            );
+            const currentCaseId = existing[0]?.caseId;
+            if (currentCaseId === input.caseId) {
+              return {
+                status: "already_linked" as const,
+                threadId: input.threadId,
+                caseId: currentCaseId,
+              };
+            }
+            if (currentCaseId !== undefined && input.replace !== true) {
+              return {
+                status: "skipped_existing" as const,
+                threadId: input.threadId,
+                caseId: currentCaseId,
+                requestedCaseId: input.caseId,
+              };
+            }
+            const item = yield* accessibleCase(input.caseId);
+            if (input.replace === true) {
+              yield* writeThreadLink(input.threadId, rows[0].projectId, item);
+              return {
+                status: "linked" as const,
+                threadId: input.threadId,
+                caseId: item.id,
+                ...(currentCaseId !== undefined ? { previousCaseId: currentCaseId } : {}),
+              };
+            }
+            const inserted = yield* sql
+              .withTransaction(
+                Effect.gen(function* () {
+                  const written = yield* sql<{
+                    caseId: number;
+                  }>`INSERT INTO fogbugz_threads (thread_id, project_id, case_id, title)
+                    VALUES (${input.threadId}, ${rows[0]!.projectId}, ${item.id}, ${item.title})
+                    ON CONFLICT(thread_id) DO NOTHING
+                    RETURNING case_id AS "caseId"`;
+                  if (written.length > 0) {
+                    yield* sql`DELETE FROM fogbugz_thread_auto_link_suppressed WHERE thread_id = ${input.threadId}`;
+                  }
+                  return written;
+                }),
+              )
+              .pipe(Effect.mapError(storageError));
+            if (inserted.length > 0) {
+              yield* notifyThreadLinksChanged;
+              return { status: "linked" as const, threadId: input.threadId, caseId: item.id };
+            }
+            const winner = yield* sql<{
+              caseId: number;
+            }>`SELECT case_id AS "caseId" FROM fogbugz_threads WHERE thread_id = ${input.threadId}`.pipe(
+              Effect.mapError(storageError),
+            );
+            const linkedCaseId = winner[0]?.caseId ?? item.id;
+            return linkedCaseId === input.caseId
+              ? {
+                  status: "already_linked" as const,
+                  threadId: input.threadId,
+                  caseId: linkedCaseId,
+                }
+              : {
+                  status: "skipped_existing" as const,
+                  threadId: input.threadId,
+                  caseId: linkedCaseId,
+                  requestedCaseId: input.caseId,
+                };
+          }),
+        );
+      }),
+      prepareTurnLink: Effect.fn("FogBugz.prepareTurnLink")(function* (input) {
+        const current = yield* connection();
+        if (!current?.authenticated) {
+          return {
+            authenticated: false,
+            linkedCase: null,
+            autoLink: input.autoLink,
+            suppressed: false,
+          };
+        }
+        const existing = (yield* threadLinks(input.threadId))[0] ?? null;
+        if (existing !== null) {
+          return {
+            authenticated: true,
+            linkedCase: existing,
+            autoLink: input.autoLink,
+            suppressed: false,
+          };
+        }
+        const suppressed = yield* isAutoLinkSuppressed(input.threadId);
+        if (
+          suppressed ||
+          !input.autoLink ||
+          input.promptText === null ||
+          !input.promptText.trim()
+        ) {
+          return {
+            authenticated: true,
+            linkedCase: null,
+            autoLink: input.autoLink,
+            suppressed,
+          };
+        }
+        const candidateId = extractSingleFogBugzCaseId(input.promptText, current.baseUrl);
+        if (candidateId === null) {
+          return {
+            authenticated: true,
+            linkedCase: null,
+            autoLink: input.autoLink,
+            suppressed: false,
+          };
+        }
+        const item = yield* accessibleCase(candidateId).pipe(
+          Effect.catch((error) =>
+            (error.code === "access" ||
+            error.code === "connection_required" ||
+            error.code === "authentication"
+              ? Effect.void
+              : Effect.logWarning("Skipped FogBugz auto-link after case lookup failure", {
+                  threadId: input.threadId,
+                  caseId: candidateId,
+                  code: error.code,
+                })
+            ).pipe(Effect.as(null)),
+          ),
+        );
+        if (item !== null) {
+          const inserted = yield* lock.withPermit(
+            sql<{
+              id: ThreadId;
+            }>`INSERT INTO fogbugz_threads (thread_id, project_id, case_id, title)
+              SELECT thread_id, project_id, ${item.id}, ${item.title}
+              FROM orchestration_v2_projection_threads
+              WHERE thread_id = ${input.threadId}
+                AND deleted_at IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM fogbugz_thread_auto_link_suppressed WHERE thread_id = ${input.threadId}
+                )
+              ON CONFLICT(thread_id) DO NOTHING
+              RETURNING thread_id AS id`.pipe(Effect.mapError(storageError)),
+          );
+          if (inserted.length > 0) {
+            yield* notifyThreadLinksChanged;
+          }
+        }
+        const linkedCase = (yield* threadLinks(input.threadId))[0] ?? null;
+        const suppressedAfter =
+          linkedCase === null ? yield* isAutoLinkSuppressed(input.threadId) : false;
+        return {
+          authenticated: true,
+          linkedCase,
+          autoLink: input.autoLink,
+          suppressed: suppressedAfter,
+        };
+      }),
+      subscribeThreadLinkRefreshes: SubscriptionRef.changes(threadLinkRefreshes).pipe(
+        Stream.filter((revision) => revision > 0),
+      ),
     });
   }),
 );

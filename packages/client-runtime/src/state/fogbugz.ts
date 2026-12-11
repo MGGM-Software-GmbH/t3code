@@ -1,12 +1,16 @@
 import { WS_METHODS, type EnvironmentId, type FogBugzEditTarget } from "@t3tools/contracts";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
+import { subscribeDynamicWithSession } from "../rpc/client.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import {
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentSubscriptionAtomFamily,
 } from "./runtime.ts";
 
 export function createFogBugzEnvironmentAtoms<R, E>(
@@ -15,6 +19,37 @@ export function createFogBugzEnvironmentAtoms<R, E>(
   const revisions = Atom.family((_environmentId: EnvironmentId) => Atom.make(0));
   const refreshTrigger = ({ environmentId }: { environmentId: EnvironmentId }) =>
     revisions(environmentId);
+  const sessionIds = new WeakMap<RpcSession, number>();
+  let nextSessionId = 0;
+  const threadLinkStream = createEnvironmentSubscriptionAtomFamily(runtime, {
+    label: "fogbugz:thread-link-refreshes",
+    subscribe: (_input: Record<string, never>) =>
+      subscribeDynamicWithSession(WS_METHODS.fogbugzSubscribeThreadLinkRefreshes, () =>
+        Effect.succeed({}),
+      ).pipe(
+        Stream.map(([session, revision]) => {
+          let sessionId = sessionIds.get(session);
+          if (sessionId === undefined) {
+            sessionId = nextSessionId += 1;
+            sessionIds.set(session, sessionId);
+          }
+          return `${sessionId}:${revision}`;
+        }),
+        Stream.changes,
+      ),
+  });
+  const threadLinkRevisions = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const manual = get(revisions(environmentId));
+      const pushed = AsyncResult.getOrElse(
+        get(threadLinkStream({ environmentId, input: {} })),
+        () => null,
+      );
+      return `${manual}|${pushed ?? ""}`;
+    }),
+  );
+  const threadLinkRefreshTrigger = ({ environmentId }: { environmentId: EnvironmentId }) =>
+    threadLinkRevisions(environmentId);
   const onSuccess = (
     { environmentId }: { environmentId: EnvironmentId },
     registry: AtomRegistry.AtomRegistry,
@@ -66,7 +101,7 @@ export function createFogBugzEnvironmentAtoms<R, E>(
     threadCases: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "fogbugz:thread-cases",
       tag: WS_METHODS.fogbugzThreadCases,
-      refreshTrigger,
+      refreshTrigger: threadLinkRefreshTrigger,
       refreshIntervalMs: 30_000,
     }),
     issueCandidates: createEnvironmentRpcQueryAtomFamily(runtime, {
@@ -122,7 +157,7 @@ export function createFogBugzEnvironmentAtoms<R, E>(
     thread: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "fogbugz:thread",
       tag: WS_METHODS.fogbugzThread,
-      refreshTrigger,
+      refreshTrigger: threadLinkRefreshTrigger,
       refreshIntervalMs: 30_000,
     }),
     connect: createEnvironmentRpcCommand(runtime, {

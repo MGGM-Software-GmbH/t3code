@@ -24,6 +24,7 @@ describe("buildRuntimeInstructions", () => {
     assert.include(instructions, "every stack layer");
     assert.include(instructions, "link_issue");
     assert.include(instructions, "link_fogbugz_case");
+    assert.include(instructions, "replace: true");
     assert.include(instructions, "Skip PRs you only read or review");
     assert.include(instructions, "If linking fails, say so.");
     assert.notInclude(instructions, "git log -1");

@@ -1281,6 +1281,7 @@ export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "fogbugzCaseGitDirectory",
+  "fogbugzAutoLink",
   "fogbugzAutoSettle",
   "fogbugzAutoUnsettle",
   "fogbugzAutoAnalyze",
@@ -1325,6 +1326,7 @@ export type ProjectProviderInstanceOverride = typeof ProjectProviderInstanceOver
  * providerInstances overrides fields per instance; other keys replace the whole setting. */
 export const ProjectSettingsOverrides = Schema.Struct({
   fogbugzCaseGitDirectory: Schema.optionalKey(TrimmedString),
+  fogbugzAutoLink: Schema.optionalKey(Schema.Boolean),
   fogbugzAutoSettle: Schema.optionalKey(Schema.Literals(["never", "resolved", "closed"])),
   fogbugzAutoUnsettle: Schema.optionalKey(Schema.Boolean),
   fogbugzAutoAnalyze: Schema.optionalKey(Schema.Literals(["never", "initial", "assigned"])),
@@ -1679,6 +1681,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("never")),
   ),
   fogbugzCaseGitDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  fogbugzAutoLink: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   fogbugzAutoUnsettle: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   fogbugzAutoAnalyze: Schema.Literals(["never", "initial", "assigned"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("never")),
@@ -2387,6 +2390,7 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   fogbugzCaseGitDirectory: Schema.optionalKey(TrimmedString),
+  fogbugzAutoLink: Schema.optionalKey(Schema.Boolean),
   fogbugzAutoSettle: Schema.optionalKey(Schema.Literals(["never", "resolved", "closed"])),
   fogbugzAutoUnsettle: Schema.optionalKey(Schema.Boolean),
   fogbugzAutoAnalyze: Schema.optionalKey(Schema.Literals(["never", "initial", "assigned"])),
@@ -2543,6 +2547,7 @@ export function requiredScopesForServerSettingsPatch(
     (settings) =>
       settings &&
       ((settings.fogbugzAutoAnalyze !== undefined && settings.fogbugzAutoAnalyze !== "never") ||
+        settings.fogbugzAutoLink === true ||
         (settings.fogbugzAutoSettle !== undefined && settings.fogbugzAutoSettle !== "never") ||
         settings.fogbugzAutoUnsettle === true),
   );
@@ -2551,6 +2556,7 @@ export function requiredScopesForServerSettingsPatch(
     (settings) =>
       settings === null ||
       settings.fogbugzAutoAnalyze === undefined ||
+      settings.fogbugzAutoLink === undefined ||
       settings.fogbugzAutoSettle === undefined ||
       settings.fogbugzAutoUnsettle === undefined,
   );

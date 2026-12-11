@@ -614,6 +614,7 @@ describe("settings mutation authorization", () => {
         { defaultProjectScripts: scripts },
         { projectScriptOverrides: { [projectId]: scripts } },
         { projectSettingsOverrides: { [projectId]: { defaultProjectScripts: scripts } } },
+        { fogbugzAutoLink: true },
       ];
 
       const settingsOnly = yield* update([AuthSettingsWriteScope]);
@@ -632,6 +633,7 @@ describe("settings mutation authorization", () => {
             [projectId]: {
               defaultAutoPull: true,
               fogbugzAutoAnalyze: "never",
+              fogbugzAutoLink: false,
               fogbugzAutoSettle: "never",
               fogbugzAutoUnsettle: false,
             },

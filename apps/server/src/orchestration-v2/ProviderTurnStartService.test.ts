@@ -53,6 +53,7 @@ import {
   withWorkspaceLease,
 } from "../workspace/workspaceLease.ts";
 import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
+import { FogBugzService } from "../fogbugz/FogBugzService.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import {
@@ -105,6 +106,7 @@ const layerWorktreeLocation = (
   worktreesDir = managedWorktreesDir,
   caseContext: { text: string; cwd: string; canWrite: boolean } | null = null,
   onPrepareCase?: () => void,
+  prepareTurnLink?: FogBugzService["Service"]["prepareTurnLink"],
 ) =>
   Layer.mergeAll(
     Layer.mock(FogBugzCaseGit.FogBugzCaseGit)({
@@ -113,6 +115,12 @@ const layerWorktreeLocation = (
           onPrepareCase?.();
           return caseContext;
         }),
+    }),
+    Layer.mock(FogBugzService)({
+      prepareTurnLink:
+        prepareTurnLink ??
+        (({ autoLink }) =>
+          Effect.succeed({ authenticated: false, linkedCase: null, autoLink, suppressed: false })),
     }),
     Path.layer,
     NodeCrypto.layer,
@@ -237,6 +245,10 @@ function startWithMissingWorktree(
             Effect.succeedSome({ workspaceRoot: "/tmp/provider-turn-start-project" } as never),
         }),
         Layer.mock(FogBugzCaseGit.FogBugzCaseGit)({ prepareTurn: () => Effect.succeed(null) }),
+        Layer.mock(FogBugzService)({
+          prepareTurnLink: ({ autoLink }) =>
+            Effect.succeed({ authenticated: false, linkedCase: null, autoLink, suppressed: false }),
+        }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getForkSourceRunIds: () => Effect.succeed(projection.runs.map((run) => run.id)),
           getThreadRecords: () => {
@@ -558,6 +570,7 @@ function makeLocalCommandHarness(input: {
   readonly goalDriver?: "opencode" | "antigravity";
   readonly caseContext?: { text: string; cwd: string; canWrite: boolean };
   readonly onPrepareCase?: () => void;
+  readonly prepareTurnLink?: FogBugzService["Service"]["prepareTurnLink"];
   readonly contextRecords?: ReadonlyArray<ComposerContextRecord>;
   readonly refreshReviewComments?: WorkspaceFileSystem.WorkspaceFileSystem["Service"]["refreshReviewComments"];
   readonly worktreePath?: string;
@@ -1496,7 +1509,12 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir, input.caseContext, input.onPrepareCase),
+        layerWorktreeLocation(
+          input.worktreesDir,
+          input.caseContext,
+          input.onPrepareCase,
+          input.prepareTurnLink,
+        ),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -2874,6 +2892,60 @@ effectIt.effect("fails the run instead of replacing a native thread another clie
       },
     ]);
   }),
+);
+
+effectIt.effect(
+  "prepares FogBugz auto-linking before Case-Git checkout and injects link guidance without Case-Git",
+  () =>
+    Effect.gen(function* () {
+      const order: Array<string> = [];
+      const harness = makeLocalCommandHarness({
+        text: "Bitte Fall 42 zusammenfassen",
+        previousTurn: { runStatus: "completed", turnStatus: "completed" },
+        prepareTurnLink: ({ promptText, autoLink }) =>
+          Effect.sync(() => {
+            order.push(`link:${promptText}:${String(autoLink)}`);
+            return {
+              authenticated: true,
+              linkedCase: {
+                threadId: ThreadId.make("thread-1"),
+                projectId: ProjectId.make("project-1"),
+                caseId: 42,
+                title: "Case 42",
+                url: "https://fogbugz.example/default.asp?42",
+              },
+              autoLink,
+              suppressed: false,
+            };
+          }),
+        onPrepareCase: () => {
+          order.push("caseGit");
+        },
+      });
+      yield* harness.start;
+      const input = harness.startRootRun.mock.calls[0]![0];
+      yield* input.session.startTurn({
+        message: input.message,
+        runtimePolicy: { runtimeMode: "auto", interactionMode: "default", cwd: "/project" },
+      } as never);
+      expect(order).toEqual(["link:Bitte Fall 42 zusammenfassen:true", "caseGit"]);
+      expect(harness.nativeStart).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.objectContaining({
+            text: expect.stringContaining(
+              "<fogbugz_thread_link>\nThis thread is linked to FogBugz case #42.",
+            ),
+          }),
+        }),
+      );
+      expect(harness.nativeStart).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.objectContaining({
+            text: expect.stringContaining("replace: true"),
+          }),
+        }),
+      );
+    }),
 );
 
 effectIt.effect.each([false, true])(

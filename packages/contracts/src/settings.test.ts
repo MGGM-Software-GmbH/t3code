@@ -211,6 +211,7 @@ describe("MGGM defaults", () => {
   it("defaults FogBugz automation off and validates its guarded choices", () => {
     expect(decodeServerSettings({})).toMatchObject({
       fogbugzCaseGitDirectory: "",
+      fogbugzAutoLink: true,
       fogbugzAutoSettle: "never",
       fogbugzAutoUnsettle: false,
       fogbugzAutoAnalyze: "never",

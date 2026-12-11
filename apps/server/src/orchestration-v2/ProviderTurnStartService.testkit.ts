@@ -23,6 +23,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
+import { FogBugzService } from "../fogbugz/FogBugzService.ts";
 
 // No project in these tests tracks a repository, so no thread works in a task folder.
 export const layerNoTaskFolders = Layer.mock(TaskFolders.TaskFolders)({
@@ -38,6 +39,10 @@ export const layer = Layer.mergeAll(
   Layer.mock(FogBugzCaseGit.FogBugzCaseGit)({
     prepareTurn: () => Effect.succeed(null),
     finishTurn: () => Effect.void,
+  }),
+  Layer.mock(FogBugzService)({
+    prepareTurnLink: ({ autoLink }) =>
+      Effect.succeed({ authenticated: false, linkedCase: null, autoLink, suppressed: false }),
   }),
   Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({
     refreshReviewComments: ({ records }) => Effect.succeed([...records]),

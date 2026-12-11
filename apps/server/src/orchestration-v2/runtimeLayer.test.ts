@@ -15,6 +15,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
+import { FogBugzService } from "../fogbugz/FogBugzService.ts";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
@@ -127,6 +128,10 @@ const layerPlatformTest = Layer.mergeAll(
   Layer.mock(FogBugzCaseGit.FogBugzCaseGit)({
     prepareTurn: () => Effect.succeed(null),
     finishTurn: () => Effect.void,
+  }),
+  Layer.mock(FogBugzService)({
+    prepareTurnLink: ({ autoLink }) =>
+      Effect.succeed({ authenticated: false, linkedCase: null, autoLink, suppressed: false }),
   }),
   Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({
     refreshReviewComments: ({ records }) => Effect.succeed([...records]),

@@ -34,6 +34,7 @@ import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
+import { FogBugzService } from "../fogbugz/FogBugzService.ts";
 
 const projectId = ProjectId.make("project:upgrade");
 const icon = { kind: "emoji", emoji: "🦊" } as const;
@@ -170,6 +171,12 @@ const layerRuntime = (dbPath: string) => {
       Layer.mock(FogBugzCaseGit.FogBugzCaseGit)({
         prepareTurn: () => Effect.succeed(null),
         finishTurn: () => Effect.void,
+      }),
+    ),
+    Layer.provide(
+      Layer.mock(FogBugzService)({
+        prepareTurnLink: ({ autoLink }) =>
+          Effect.succeed({ authenticated: false, linkedCase: null, autoLink, suppressed: false }),
       }),
     ),
     Layer.provide(
