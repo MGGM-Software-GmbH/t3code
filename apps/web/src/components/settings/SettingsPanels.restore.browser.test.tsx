@@ -238,6 +238,32 @@ describe("restoring V2 settings", () => {
     await screen.getByRole("button", { name: "Reset to default" }).click();
     expect(state.update).toHaveBeenLastCalledWith({ mggmFogBugzFallInNativemTabOeffnen: false });
   });
+  it("toggles enforcing FogBugz case titles as thread names and restores its disabled default", async () => {
+    setup();
+    await using screen = await render(<MggmSettingsPanel />);
+    const toggle = screen.getByRole("switch", { name: "Enforce case title as thread name" });
+    await expect.element(toggle).not.toBeChecked();
+    await toggle.click();
+    expect(state.update).toHaveBeenLastCalledWith({
+      mggmFogBugzFalltitelAlsThreadnameErzwingen: true,
+    });
+
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      mggmFogBugzFalltitelAlsThreadnameErzwingen: true,
+    };
+    await screen.rerender(<MggmSettingsPanel />);
+    await expect.element(toggle).toBeChecked();
+    await screen.getByRole("button", { name: "Reset to default" }).click();
+    expect(state.update).toHaveBeenLastCalledWith({
+      mggmFogBugzFalltitelAlsThreadnameErzwingen: false,
+    });
+
+    await using germanScreen = await render(<MggmSettingsPanel />, { locale: "de" });
+    await expect
+      .element(germanScreen.getByRole("switch", { name: "Falltitel als Threadname erzwingen" }))
+      .toBeVisible();
+  });
   it("can restore the global FogBugz shortcut as the only changed setting", async () => {
     setup();
     state.settings = { ...DEFAULT_UNIFIED_SETTINGS, mggmFogBugzFalllistenSymbolAnzeigen: true };
@@ -268,6 +294,7 @@ describe("restoring V2 settings", () => {
 
   it.each([
     ["mggmFogBugzFallInNativemTabOeffnen", "Open FogBugz case in native tab"],
+    ["mggmFogBugzFalltitelAlsThreadnameErzwingen", "Enforce case title as thread name"],
     ["mggmCodexAutoRedeemExpiringResets", "Redeem expiring banked resets"],
     ["pdSecretsBrowserSignInEnabled", "Allow browser sign-in via pd-secrets"],
     ["mggmCodexAutoRedeemAtWeeklyLimit", "Auto-redeem banked reset at 0% weekly limit"],

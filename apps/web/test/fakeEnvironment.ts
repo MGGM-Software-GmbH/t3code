@@ -266,6 +266,7 @@ export interface FakeThread {
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
   readonly branch?: string | null;
   readonly latestUserMessageAt?: DateTime.Utc;
+  readonly titleRegeneration?: OrchestrationV2ThreadShell["titleRegeneration"];
   readonly lifecycle?: Partial<
     Pick<
       OrchestrationV2ThreadShell,
@@ -321,6 +322,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
     ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
     ...(thread.delegatedFrom === undefined ? {} : { delegatedFrom: thread.delegatedFrom }),
+    ...(thread.titleRegeneration === undefined
+      ? {}
+      : { titleRegeneration: thread.titleRegeneration }),
     lineage: {
       rootThreadId: parentOf(thread) ?? thread.id,
       parentThreadId: parentOf(thread) ?? null,

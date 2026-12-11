@@ -37,7 +37,7 @@ import { AppRoot } from "~/AppRoot";
 // Compile the lazy chat view before the integrated journeys enter their test timeout.
 import "~/components/ChatView";
 import { getRouter } from "~/router";
-import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { __setClientSettingsForTests, persistClientSettingsPatch } from "~/hooks/useSettings";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import {
@@ -48,7 +48,7 @@ import {
   emitThreadShell,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
-import { fakeTimers, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import { fogbugzCasePrompt } from "./fogbugzCaseActions";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { buildSidebarProjectSnapshots } from "~/sidebarProjectGrouping";
@@ -228,19 +228,60 @@ it("shows case metadata and acknowledges reactivated threads on wide and narrow 
   await expect.element(screen.getByText("ToDo", { exact: true })).toBeVisible();
   await expect.element(screen.getByLabelText("Bug", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("# 12345", { exact: true })).toBeVisible();
-  const activeRow = screen.getByRole("button", { name: new RegExp(item.title) });
-  await expect.element(activeRow.getByText(item.title, { exact: true })).toBeVisible();
+  const defaultActiveRow = screen.getByTestId("sidebar-row-card").filter({ hasText: thread.title });
+  await expect.element(defaultActiveRow.getByText(thread.title, { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(item.title, { exact: true })).not.toBeInTheDocument();
   const settledShelf = screen.getByTestId("sidebar-settled-shelf-toggle");
   if (settledShelf.element().getAttribute("aria-expanded") === "false") {
     await userEvent.click(settledShelf);
   }
-  const caseRow = screen.getByRole("button", { name: new RegExp(settledCase.title) });
+  const defaultCaseRow = screen.getByRole("button", { name: new RegExp(linked.title) });
   const ordinaryRow = screen.getByRole("button", { name: new RegExp(ordinary.title) });
+  await expect.element(defaultCaseRow.getByText("# 12346", { exact: true })).toBeVisible();
+  await expect.element(defaultCaseRow.getByText(linked.title, { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByText(settledCase.title, { exact: true }))
+    .not.toBeInTheDocument();
+  expect(defaultCaseRow.element().getBoundingClientRect().height).toBe(
+    ordinaryRow.element().getBoundingClientRect().height,
+  );
+  const searchInput = screen.getByRole("combobox", { name: "Search threads", exact: true });
+  await userEvent.fill(searchInput, "Analyze notification");
+  const defaultSearchRow = screen.getByRole("option", { name: new RegExp(thread.title) });
+  await expect.element(defaultSearchRow.getByText(thread.title, { exact: true })).toBeVisible();
+  await expect.element(defaultSearchRow.getByText("# 12345", { exact: true })).toBeVisible();
+  await act(() =>
+    persistClientSettingsPatch(
+      { mggmFogBugzFalltitelAlsThreadnameErzwingen: true },
+      async () => {},
+    ),
+  );
+  const enforcedSearchRow = screen.getByRole("option", { name: new RegExp(item.title) });
+  await expect.element(enforcedSearchRow.getByText(item.title, { exact: true })).toBeVisible();
+  await userEvent.clear(searchInput);
+  const activeRow = screen.getByTestId("sidebar-row-card").filter({ hasText: item.title });
+  await expect.element(activeRow.getByText(item.title, { exact: true })).toBeVisible();
+  const caseRow = screen.getByRole("button", { name: new RegExp(settledCase.title) });
   await expect.element(caseRow.getByText("# 12346", { exact: true })).toBeVisible();
   await expect.element(caseRow.getByText(settledCase.title, { exact: true })).toBeVisible();
   expect(caseRow.element().getBoundingClientRect().height).toBe(
     ordinaryRow.element().getBoundingClientRect().height,
   );
+  await emitThreadShell({
+    ...thread,
+    titleRegeneration: { requestId: CommandId.make("regen-1"), startedAt: reactivatedAt },
+  });
+  await expect.element(activeRow.getByText("Regenerating title")).not.toBeInTheDocument();
+  await act(() =>
+    persistClientSettingsPatch(
+      { mggmFogBugzFalltitelAlsThreadnameErzwingen: false },
+      async () => {},
+    ),
+  );
+  await expect.element(defaultActiveRow.getByText(thread.title, { exact: true })).toBeVisible();
+  await expect.element(defaultActiveRow.getByText("Regenerating title")).toBeInTheDocument();
+  await expect.element(defaultCaseRow.getByText(linked.title, { exact: true })).toBeVisible();
+  await emitThreadShell({ ...thread, titleRegeneration: null });
   await userEvent.click(screen.getByTestId("sidebar-idle-projects-shelf-toggle"));
   await userEvent.click(screen.getByTestId("sidebar-idle-project-toggle"));
   await expect.element(screen.getByText("Reactivated", { exact: true })).toBeVisible();

@@ -542,6 +542,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["fogbugz case open thread panel details native tab browser fall öffnen nativ"],
   },
   {
+    id: "mggm-fogbugz-enforce-case-title",
+    title: msg("Enforce case title as thread name"),
+    to: "/settings/mggm",
+    searchTerms: [
+      "fogbugz case title thread name sidebar list override falltitel threadname erzwingen",
+    ],
+  },
+  {
     id: "mggm-auto-svn-update",
     title: msg("Automatic workplace maintenance"),
     to: "/settings/mggm",

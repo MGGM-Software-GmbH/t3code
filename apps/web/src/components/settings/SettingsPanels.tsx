@@ -514,6 +514,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
     ...(settings.mggmFogBugzFalllistenSymbolAnzeigen ? [gt`Fogbugz global case list`] : []),
     ...(settings.mggmFogBugzFallInNativemTabOeffnen ? [gt`Open FogBugz case in native tab`] : []),
+    ...(settings.mggmFogBugzFalltitelAlsThreadnameErzwingen
+      ? [gt`Enforce case title as thread name`]
+      : []),
     ...(settings.pdSecretsBrowserSignInEnabled !==
     DEFAULT_UNIFIED_SETTINGS.pdSecretsBrowserSignInEnabled
       ? ["Allow browser sign-in via pd-secrets"]
@@ -795,6 +798,8 @@ export function useSettingsRestore(onRestored?: () => void) {
         DEFAULT_UNIFIED_SETTINGS.mggmFogBugzFalllistenSymbolAnzeigen,
       mggmFogBugzFallInNativemTabOeffnen:
         DEFAULT_UNIFIED_SETTINGS.mggmFogBugzFallInNativemTabOeffnen,
+      mggmFogBugzFalltitelAlsThreadnameErzwingen:
+        DEFAULT_UNIFIED_SETTINGS.mggmFogBugzFalltitelAlsThreadnameErzwingen,
       mggmCodexAutoRedeemAtWeeklyLimit: DEFAULT_UNIFIED_SETTINGS.mggmCodexAutoRedeemAtWeeklyLimit,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
       keepAwakeWhileAgentsWork: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork,

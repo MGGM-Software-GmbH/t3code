@@ -855,12 +855,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
+  const falltitelErzwingen = useClientSettings(
+    (settings) => settings.mggmFogBugzFalltitelAlsThreadnameErzwingen,
+  );
   const fogbugzCases = useEnvironmentQuery(
     fogbugzEnvironment.threadCases({ environmentId: thread.environmentId, input: {} }),
   );
   const fogbugzCase = fogbugzCases.data?.find((item) => item.threadId === thread.id)?.case;
   const fogbugzMeta = fogbugzCase ? <FogBugzThreadMetadata item={fogbugzCase} /> : null;
-  const displayTitle = fogbugzCase?.title ?? thread.title;
+  const nutztFalltitel = falltitelErzwingen && fogbugzCase !== undefined;
+  const displayTitle = nutztFalltitel ? fogbugzCase.title : thread.title;
   const activityTimestamp = useThreadTimeTimestamp(thread);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
@@ -886,7 +890,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       releaseLease?.();
     };
   };
-  const isRegeneratingTitle = !fogbugzCase && thread.titleRegeneration != null;
+  const isRegeneratingTitle = !nutztFalltitel && thread.titleRegeneration != null;
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const isSelected = useThreadSelectionStore((state) => state.selectedThreadKeys.has(threadKey));
@@ -2270,11 +2274,15 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const messages = useMessages();
   const thread =
     useThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ?? props.thread;
+  const falltitelErzwingen = useClientSettings(
+    (settings) => settings.mggmFogBugzFalltitelAlsThreadnameErzwingen,
+  );
   const fogbugzCases = useEnvironmentQuery(
     fogbugzEnvironment.threadCases({ environmentId: thread.environmentId, input: {} }),
   );
   const fogbugzCase = fogbugzCases.data?.find((item) => item.threadId === thread.id)?.case;
-  const displayTitle = fogbugzCase?.title ?? thread.title;
+  const nutztFalltitel = falltitelErzwingen && fogbugzCase !== undefined;
+  const displayTitle = nutztFalltitel ? fogbugzCase.title : thread.title;
   const accessibility = resolveSidebarRowAccessibility({
     title: displayTitle,
     statusLabel: null,
@@ -2289,7 +2297,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const { leaseLiveStatus, rowRef: leaseRowRef } = useSidebarRowSubscriptionLease(
     props.isHighlighted || props.isRouteActive,
   );
-  const isRegeneratingTitle = !fogbugzCase && thread.titleRegeneration != null;
+  const isRegeneratingTitle = !nutztFalltitel && thread.titleRegeneration != null;
   const rowRef = (row: HTMLElement | null) => {
     setDragNodeRef(row);
     return leaseRowRef(row);

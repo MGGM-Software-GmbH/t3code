@@ -120,6 +120,7 @@ export function MggmSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const falllistenSymbol = searchableSetting("mggm-fogbugz-global-case-list");
   const nativerFallTab = searchableSetting("mggm-fogbugz-open-case-native-tab");
+  const falltitelAlsThreadname = searchableSetting("mggm-fogbugz-enforce-case-title");
   const { target, targets, connectedEnvironments } = useSettingsScope();
   const settings = useScopedSettings();
   const browserSignInMixed = useScopedSettingsMixed(["pdSecretsBrowserSignInEnabled"]);
@@ -344,6 +345,29 @@ export function MggmSettingsPanel() {
               checked={settings.mggmFogBugzFallInNativemTabOeffnen}
               onCheckedChange={(checked) =>
                 updateSettings({ mggmFogBugzFallInNativemTabOeffnen: checked })
+              }
+            />
+          }
+        />
+        <SettingsRow
+          {...falltitelAlsThreadname}
+          description={uebersetzen`Show the linked FogBugz case title instead of the thread title in the thread list.`}
+          resetAction={
+            settings.mggmFogBugzFalltitelAlsThreadnameErzwingen ? (
+              <SettingResetButton
+                ariaLabel={uebersetzen`Reset to default`}
+                onClick={() =>
+                  updateSettings({ mggmFogBugzFalltitelAlsThreadnameErzwingen: false })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              aria-label={falltitelAlsThreadname.title}
+              checked={settings.mggmFogBugzFalltitelAlsThreadnameErzwingen}
+              onCheckedChange={(checked) =>
+                updateSettings({ mggmFogBugzFalltitelAlsThreadnameErzwingen: checked })
               }
             />
           }

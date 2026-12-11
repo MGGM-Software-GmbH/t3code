@@ -61,6 +61,16 @@ describe("searchSettings", () => {
         (item) => item.id === "mggm-fogbugz-open-case-native-tab",
       )?.to,
     ).toBe("/settings/mggm");
+    expect(
+      searchSettings("Falltitel Threadname erzwingen", undefined).find(
+        (item) => item.id === "mggm-fogbugz-enforce-case-title",
+      )?.to,
+    ).toBe("/settings/mggm");
+    expect(
+      searchSettings("FogBugz case title", undefined).find(
+        (item) => item.id === "mggm-fogbugz-enforce-case-title",
+      )?.to,
+    ).toBe("/settings/mggm");
     expect(settingsNavGroups(false, false)[0]?.paths.slice(0, 2)).toEqual([
       "/settings/general",
       "/settings/mggm",
