@@ -511,7 +511,17 @@ it("links, opens and unlinks a case without a project mapping on wide and narrow
   await using screen = await render(<AppRoot router={router} />, { container, router: false });
   const linkButton = page.getByRole("button", { name: "Link FogBugz case", exact: true });
   await expect.element(linkButton).toBeVisible();
+  expect(linkButton.element().textContent?.trim()).toBe("");
   expect(linkButton.element().closest("[data-thread-details-card]")).not.toBeNull();
+  const fogbugzHeading = page.getByRole("heading", { name: "FogBugz", exact: true }).element();
+  const headingRect = fogbugzHeading.getBoundingClientRect();
+  const linkRect = linkButton.element().getBoundingClientRect();
+  expect(
+    Math.abs(headingRect.top + headingRect.height / 2 - (linkRect.top + linkRect.height / 2)),
+  ).toBeLessThanOrEqual(2);
+  await userEvent.hover(linkButton);
+  await expect.element(page.getByText("Link FogBugz case", { exact: true })).toBeVisible();
+  await page.screenshot({ path: ".t3/fogbugz-details-unlinked-wide.png" });
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   useRightPanelStore.getState().toggleVisibility(threadRef);
   await expect.element(page.getByText("Fogbugz-Cases", { exact: true })).toBeVisible();

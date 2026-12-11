@@ -304,30 +304,53 @@ export function FogBugzThreadContext({
 
   if (display === "context") return null;
   if (!status.data?.connection && !linked.data) return null;
+  const linkCaseLabel = uebersetzen`Link FogBugz case`;
   return (
     <ThreadDetailsSection
       headingId="thread-details-fogbugz-heading"
       title="FogBugz"
       actions={
-        showXtTimerButton && linked.data && connection?.authenticated ? (
-          <FogBugzXtTimerButton
-            environmentId={environmentId}
-            target={{
-              connectionId: connection.id,
-              baseUrl: connection.baseUrl,
-              personId: connection.personId,
-              caseId: linked.data.caseId,
-            }}
-            activeTimer={activeXtTimer.data}
-            onRefreshActiveTimer={activeXtTimer.refresh}
-            size="micro"
-            showStart={xtStart?.show === true}
-            canStart={xtStart?.canStart === true}
-            startUnavailableReason={xtStart?.unavailableReason}
-            projectName={xtStart?.projectName}
-            onBeforeAction={() => setError(null)}
-          />
-        ) : undefined
+        linked.data ? (
+          showXtTimerButton && connection?.authenticated ? (
+            <FogBugzXtTimerButton
+              environmentId={environmentId}
+              target={{
+                connectionId: connection.id,
+                baseUrl: connection.baseUrl,
+                personId: connection.personId,
+                caseId: linked.data.caseId,
+              }}
+              activeTimer={activeXtTimer.data}
+              onRefreshActiveTimer={activeXtTimer.refresh}
+              size="micro"
+              showStart={xtStart?.show === true}
+              canStart={xtStart?.canStart === true}
+              startUnavailableReason={xtStart?.unavailableReason}
+              projectName={xtStart?.projectName}
+              onBeforeAction={() => setError(null)}
+            />
+          ) : undefined
+        ) : (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <ThreadDetailsControl
+                  size="icon-xs"
+                  variant="ghost"
+                  part="icon"
+                  tone="muted"
+                  disabled={!permission}
+                  aria-label={linkCaseLabel}
+                  aria-expanded={editing}
+                  onClick={() => setEditing(!editing)}
+                >
+                  <LinkIcon className="size-3.5" aria-hidden />
+                </ThreadDetailsControl>
+              }
+            />
+            <TooltipPopup>{linkCaseLabel}</TooltipPopup>
+          </Tooltip>
+        )
       }
     >
       {linked.data ? (
@@ -380,18 +403,7 @@ export function FogBugzThreadContext({
             </span>
           </ThreadDetailsControl>
         </>
-      ) : (
-        <ThreadDetailsControl
-          disabled={!permission}
-          onClick={() => setEditing(!editing)}
-          aria-expanded={editing}
-        >
-          <LinkIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-          <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
-            <T>Link FogBugz case</T>
-          </span>
-        </ThreadDetailsControl>
-      )}
+      ) : null}
       {editing && !linked.data ? (
         <form
           className="mt-1 flex items-center gap-2 px-2.5"
