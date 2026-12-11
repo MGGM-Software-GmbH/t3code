@@ -620,7 +620,14 @@ it("saves global and project FogBugz automation choices", async () => {
   await expect
     .element(page.getByText("Use an empty value or a directory path", { exact: false }))
     .toBeVisible();
+  await expect.element(globalDirectoryInput).toHaveValue("docs/.git");
   expect(patches).toHaveLength(patchCountBeforeInvalid);
+  await userEvent.click(globalDirectoryInput);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(globalDirectoryInput).toHaveValue("");
+  await expect
+    .element(page.getByText("Use an empty value or a directory path", { exact: false }))
+    .not.toBeInTheDocument();
   await userEvent.fill(globalDirectoryInput, "docs/cases");
   await userEvent.tab();
   await vi.waitFor(() =>

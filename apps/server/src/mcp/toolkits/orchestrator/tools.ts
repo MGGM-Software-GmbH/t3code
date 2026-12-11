@@ -297,7 +297,7 @@ const LinkFogBugzCaseTool = Tool.make("link_fogbugz_case", {
   ],
 })
   .annotate(Tool.Title, "Link FogBugz case to this thread")
-  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 

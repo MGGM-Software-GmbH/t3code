@@ -63,12 +63,20 @@ const Observation = Schema.Struct({
 });
 type Observation = typeof Observation.Type;
 
+const ThreadObservation = Schema.Struct({
+  caseId: Schema.optionalKey(Schema.Int),
+  open: Schema.Boolean,
+  resolved: Schema.Boolean,
+  eventId: Schema.Int,
+});
+type ThreadObservation = typeof ThreadObservation.Type;
+
 const Cursor = Schema.Struct({
   identity: Schema.String,
   mode: Schema.String,
   since: Schema.String,
   cases: Schema.Record(Schema.String, Observation),
-  threads: Schema.Record(Schema.String, Observation),
+  threads: Schema.Record(Schema.String, ThreadObservation),
 });
 type Cursor = typeof Cursor.Type;
 
@@ -114,11 +122,19 @@ function sameAccountIdentity(storedIdentity: string, personId: number): boolean 
   return storedIdentity.startsWith(`${personId}|`) || storedIdentity.includes(`|${personId}|`);
 }
 
-function pruneTrackedCases(entries: Record<string, Observation>): Record<string, Observation> {
-  const pairs = Object.entries(entries);
-  if (pairs.length <= MAX_TRACKED_CASES) return entries;
-  pairs.sort((left, right) => right[1].eventId - left[1].eventId);
-  return Object.fromEntries(pairs.slice(0, MAX_TRACKED_CASES));
+function pruneTrackedCases(
+  entries: Record<string, Observation>,
+  activeCaseIds: ReadonlySet<string>,
+): Record<string, Observation> {
+  const active: Array<[string, Observation]> = [];
+  const inactive: Array<[string, Observation]> = [];
+  for (const entry of Object.entries(entries)) {
+    if (activeCaseIds.has(entry[0])) active.push(entry);
+    else inactive.push(entry);
+  }
+  if (inactive.length <= MAX_TRACKED_CASES) return entries;
+  inactive.sort((left, right) => right[1].eventId - left[1].eventId);
+  return Object.fromEntries([...active, ...inactive.slice(0, MAX_TRACKED_CASES)]);
 }
 
 function withJitter(baseMs: number, maxJitterMs: number): Effect.Effect<number> {
@@ -414,17 +430,20 @@ const make = Effect.gen(function* () {
       }
     }
 
-    const threadStates: Record<string, Observation> = {};
+    const threadStates: Record<string, ThreadObservation> = {};
     if (tracksThreads) {
       const linkedCasesById = new Map(snapshot.linkedCases.map((item) => [item.id, item]));
       for (const linked of snapshot.threads) {
         const priorThread = previousThreads[linked.threadId];
         const item = linkedCasesById.get(linked.caseId);
         if (!item) {
-          if (priorThread !== undefined) threadStates[linked.threadId] = priorThread;
+          if (priorThread !== undefined && priorThread.caseId === linked.caseId) {
+            threadStates[linked.threadId] = priorThread;
+          }
           continue;
         }
-        const nextObservation: Observation = {
+        const nextObservation: ThreadObservation = {
+          caseId: item.id,
           open: item.open,
           resolved: item.resolved,
           eventId: item.eventId,
@@ -432,8 +451,8 @@ const make = Effect.gen(function* () {
         const nextState = yield* Effect.gen(function* () {
           const shell = yield* threads.getThreadShell(linked.threadId);
           if (!shell || shell.archivedAt !== null) return undefined;
-          // Baseline newly seen threads without settling already resolved or closed cases.
-          if (priorThread === undefined) return nextObservation;
+          // Baseline newly seen threads or relinked cases without acting on cross-case deltas.
+          if (priorThread === undefined || priorThread.caseId !== item.id) return nextObservation;
           const settle =
             !matchesSettleTarget(settings.fogbugzAutoSettle, priorThread) &&
             matchesSettleTarget(settings.fogbugzAutoSettle, item);
@@ -482,7 +501,7 @@ const make = Effect.gen(function* () {
       identity,
       mode,
       since,
-      cases: pruneTrackedCases(cases),
+      cases: pruneTrackedCases(cases, new Set(snapshot.cases.map((item) => String(item.id)))),
       threads: threadStates,
     };
     const payload = yield* encodeCursor(cursor).pipe(Effect.mapError(storageError));

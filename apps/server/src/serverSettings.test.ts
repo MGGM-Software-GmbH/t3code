@@ -154,6 +154,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   );
 
   it.effect(
+    "preserves unrelated server settings when loading a legacy invalid FogBugz Case-Git directory",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const projectId = ProjectId.make("legacy-case-git-project");
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({
+            defaultRuntimeMode: "full-access",
+            requireConnectDeviceApproval: false,
+            projectSettingsOverrides: {
+              [projectId]: { fogbugzCaseGitDirectory: "/" },
+            },
+          }),
+        );
+        const settings = yield* service.getSettings;
+        assert.equal(settings.defaultRuntimeMode, "full-access");
+        assert.isFalse(settings.requireConnectDeviceApproval);
+        assert.equal(settings.projectSettingsOverrides[projectId]?.fogbugzCaseGitDirectory, "/");
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
     "uses MGGM defaults for a new environment and retains explicit opt-outs after reload",
     () =>
       Effect.gen(function* () {

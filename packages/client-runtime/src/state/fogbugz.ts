@@ -24,8 +24,11 @@ export function createFogBugzEnvironmentAtoms<R, E>(
   const threadLinkStream = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "fogbugz:thread-link-refreshes",
     subscribe: (_input: Record<string, never>) =>
-      subscribeDynamicWithSession(WS_METHODS.fogbugzSubscribeThreadLinkRefreshes, () =>
-        Effect.succeed({}),
+      subscribeDynamicWithSession(
+        WS_METHODS.fogbugzSubscribeThreadLinkRefreshes,
+        () => Effect.succeed({}),
+        // Park per session if an older server lacks this optional refresh RPC, so reconnects resubscribe.
+        { onDefect: () => Effect.void },
       ).pipe(
         Stream.map(([session, revision]) => {
           let sessionId = sessionIds.get(session);
@@ -180,7 +183,7 @@ export function createFogBugzEnvironmentAtoms<R, E>(
     cases: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "fogbugz:cases",
       tag: WS_METHODS.fogbugzCases,
-      refreshTrigger,
+      refreshTrigger: threadLinkRefreshTrigger,
     }),
     thread: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "fogbugz:thread",

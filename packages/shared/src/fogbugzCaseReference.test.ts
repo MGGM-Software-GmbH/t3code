@@ -24,12 +24,23 @@ describe("extractSingleFogBugzCaseId", () => {
     ['Open [FogBugz #42](https://fogbugz.example/default.asp?42 "Read the case")', 42],
     ["Compare notes on Fall 42 (https://fogbugz.example/default.asp?42)", 42],
     ["Im Fall 42 fehlt ein Index", 42],
+    ["Fall 42 - Login schlägt fehl", 42],
+    ["Fall 42 und Tests prüfen", 42],
+    ["Fall 42 und 42", 42],
+    ["~~~\ncase 99:\n~~~~\nBitte Fall 42 prüfen", 42],
+    ["````ts\ncase 99:\n`````\nBitte Fall 42 prüfen", 42],
   ])("extracts %s -> %s", (text, expected) => {
     expect(extractSingleFogBugzCaseId(text, baseUrl)).toBe(expected);
   });
 
   it.each([
     "Vergleiche Fall 42 mit Fall 43",
+    "Vergleiche Fall 42 und 43",
+    "Summarize FogBugz ticket #42 and #43",
+    "Siehe Fall 42, 43 und 44",
+    "Bearbeite Fall 42-43",
+    "Siehe FB 42/43",
+    "Siehe Fall 42 bis 45",
     "Fall 42 und https://fogbugz.example/default.asp?43",
     "[FogBugz #42](https://fogbugz.example/default.asp?43)",
     "Review #42 on GitHub",
@@ -42,6 +53,9 @@ describe("extractSingleFogBugzCaseId", () => {
     "See [Case 42](https://github.com/acme/repo/issues/42)",
     "Log line `Fall 42` crashed",
     "```\ncase 42:\n  break;\n```",
+    "    case 42:",
+    "\tFall 42",
+    "Log:\n\n    Fall 42 failed",
     "Fall 0 is invalid",
     "Fall 9999999999 overflows 32-bit int",
     "In Fall 1.5 Prozent Differenz",

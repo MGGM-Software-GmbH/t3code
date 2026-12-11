@@ -2900,7 +2900,7 @@ effectIt.effect(
     Effect.gen(function* () {
       const order: Array<string> = [];
       const harness = makeLocalCommandHarness({
-        text: "Bitte Fall 42 zusammenfassen",
+        text: "Bitte Fall 42 zusammenfassen [Fall 43 importiert](t3-context://v1/terminal/term-1)",
         previousTurn: { runStatus: "completed", turnStatus: "completed" },
         prepareTurnLink: ({ promptText, autoLink }) =>
           Effect.sync(() => {
@@ -2928,7 +2928,7 @@ effectIt.effect(
         message: input.message,
         runtimePolicy: { runtimeMode: "auto", interactionMode: "default", cwd: "/project" },
       } as never);
-      expect(order).toEqual(["link:Bitte Fall 42 zusammenfassen:true", "caseGit"]);
+      expect(order).toEqual(["link:Bitte Fall 42 zusammenfassen  :true", "caseGit"]);
       expect(harness.nativeStart).toHaveBeenCalledWith(
         expect.objectContaining({
           message: expect.objectContaining({

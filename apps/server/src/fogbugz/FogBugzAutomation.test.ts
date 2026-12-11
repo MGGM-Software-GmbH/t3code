@@ -120,6 +120,8 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
     active: false,
     settled: false,
     failed: false,
+    failCaseId: null as number | null,
+    assignmentEventCalls: 0,
     invalidatedStatuses: 0,
     xtTimerNotifications: 0,
     snapshotBatchCalls: 0,
@@ -223,7 +225,11 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
       subscribeAutomationConfigChanges: automationConfigSignal.changes(false),
       subscribeConnectionChanges: connectionChangeSignal.changes(false),
       subscribeXtTimerSubscriberCount: xtTimerSubscribersSignal.changes(true),
-      assignmentEvents: () => Effect.succeed(state.events),
+      assignmentEvents: () =>
+        Effect.sync(() => {
+          state.assignmentEventCalls += 1;
+          return state.events;
+        }),
       prepareThread: (_input) =>
         Effect.succeed({
           ...caseState,
@@ -244,7 +250,12 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
       launch: (input) =>
         Effect.suspend(() => {
           state.launches.push(input);
-          if (state.failed) return Effect.fail({ _tag: "ThreadLaunchError" } as never);
+          if (
+            state.failed ||
+            (state.failCaseId !== null && input.title.startsWith(`#${state.failCaseId} `))
+          ) {
+            return Effect.fail({ _tag: "ThreadLaunchError" } as never);
+          }
           return Effect.succeed({ threadId: input.threadId!, resumed: false } as never);
         }),
     }),
@@ -584,12 +595,23 @@ describe("FogBugz automation", () => {
         // Cross-project linked thread still settles even though auto-analyze lacks a model.
         expect(test.state.settles).toHaveLength(1);
         test.state.settings = { ...test.state.settings, defaultModelSelection: model };
-        test.state.failed = true;
+        test.state.cases = [
+          { ...caseState, id: 43, eventId: 10 },
+          { ...caseState, id: 44, eventId: 11 },
+        ];
+        test.state.failCaseId = 43;
         yield* service.run();
-        expect(test.state.launches).toHaveLength(1);
-        test.state.failed = false;
+        expect(test.state.launches.map((entry) => entry.title)).toEqual([
+          "#43 New case",
+          "#44 New case",
+        ]);
+        test.state.failCaseId = null;
         yield* service.run();
-        expect(test.state.launches).toHaveLength(2);
+        expect(test.state.launches.map((entry) => entry.title)).toEqual([
+          "#43 New case",
+          "#44 New case",
+          "#43 New case",
+        ]);
       }).pipe(Effect.provide(test.service));
     },
   );
@@ -616,6 +638,9 @@ describe("FogBugz automation", () => {
           eventId: index + 1,
         }));
         yield* service.run();
+        test.state.assignmentEventCalls = 0;
+        yield* service.run();
+        expect(test.state.assignmentEventCalls).toBe(0);
         test.state.linked = false;
         test.state.cases = [{ ...caseState, id: 2_000, eventId: 2_000 }];
         yield* service.run();
@@ -627,9 +652,63 @@ describe("FogBugz automation", () => {
         }>`SELECT payload FROM fogbugz_automation WHERE project_id = ${projectId}`;
         const cursor = JSON.parse(rows[0]!.payload);
         expect(Object.keys(cursor.threads)).toEqual([]);
-        expect(Object.keys(cursor.cases)).toHaveLength(1_000);
+        expect(Object.keys(cursor.cases)).toHaveLength(1_001);
         expect(cursor.cases["2000"]).toBeDefined();
         expect(cursor.cases["1"]).toBeUndefined();
+      }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(test.dependencies))));
+    },
+  );
+
+  it.effect(
+    "re-baselines a linked thread when switching cases or migrating a legacy cursor without caseId",
+    () => {
+      const test = fixture("never");
+      test.state.settings = {
+        ...test.state.settings,
+        fogbugzAutoSettle: "resolved",
+        fogbugzAutoUnsettle: true,
+      };
+      test.state.linked = true;
+      test.state.linkedCaseId = 42;
+      test.state.linkedCases = [{ ...caseState, id: 42, resolved: false, open: true, eventId: 1 }];
+      return Effect.gen(function* () {
+        const service = yield* FogBugzAutomation;
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(Date.parse(baselineAt));
+        yield* service.run();
+
+        // Switching from open case 42 to already-resolved case 99 records a fresh baseline.
+        test.state.linkedCaseId = 99;
+        test.state.linkedCases = [
+          { ...caseState, id: 99, resolved: true, open: false, eventId: 2 },
+        ];
+        yield* service.run();
+        expect(test.state.settles).toEqual([]);
+
+        // Legacy thread cursors without caseId also re-baseline instead of firing a synthetic transition.
+        const storedRows = yield* sql<{
+          payload: string;
+        }>`SELECT payload FROM fogbugz_automation WHERE project_id = ${projectId}`;
+        const storedCursor = JSON.parse(storedRows[0]!.payload);
+        expect(storedCursor.threads[threadId]).toEqual({
+          caseId: 99,
+          eventId: 2,
+          resolved: true,
+          open: false,
+        });
+        storedCursor.threads[threadId] = { eventId: 1, resolved: false, open: true };
+        yield* sql`UPDATE fogbugz_automation SET payload = ${JSON.stringify(storedCursor)} WHERE project_id = ${projectId}`;
+        yield* service.run();
+        expect(test.state.settles).toEqual([]);
+
+        // Switching a settled thread from resolved case 99 to open case 100 does not reactivate it.
+        test.state.settled = true;
+        test.state.linkedCaseId = 100;
+        test.state.linkedCases = [
+          { ...caseState, id: 100, resolved: false, open: true, eventId: 3 },
+        ];
+        yield* service.run();
+        expect(test.state.unsettles).toEqual([]);
       }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(test.dependencies))));
     },
   );

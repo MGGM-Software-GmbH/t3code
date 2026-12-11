@@ -1,7 +1,7 @@
 import { isValidFogBugzCaseGitDirectory } from "@t3tools/contracts";
 import { useGT, T } from "gt-react";
 import { useState } from "react";
-import { DraftInput } from "../ui/draft-input";
+import { Input } from "../ui/input";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import {
@@ -10,13 +10,35 @@ import {
   useUpdateScopedSettings,
 } from "./useScopedSettings";
 
-export function FogBugzCaseGitSettings() {
+function CaseGitDirectoryField({
+  savedValue,
+  mixed,
+  onSave,
+}: {
+  readonly savedValue: string;
+  readonly mixed: boolean;
+  readonly onSave: (value: string) => void;
+}) {
   const uebersetzen = useGT();
   const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const update = useUpdateScopedSettings();
-  const mixed = useScopedSettingsMixed(["fogbugzCaseGitDirectory"]);
+  const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
+  const displayValue = draft ?? savedValue;
+
+  const commit = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!isValidFogBugzCaseGitDirectory(trimmed)) {
+      setDraft(raw);
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    setDraft(null);
+    if (trimmed !== savedValue) {
+      onSave(trimmed);
+    }
+  };
+
   return (
     <>
       <SettingsRow
@@ -27,19 +49,35 @@ export function FogBugzCaseGitSettings() {
         settingKeys={["fogbugzCaseGitDirectory"]}
         mixed={mixed}
         control={
-          <DraftInput
+          <Input
             aria-label={uebersetzen`Case-Git checkout folder`}
             aria-invalid={invalid || undefined}
             placeholder={mixed ? uebersetzen`Mixed` : uebersetzen`Separate per-thread checkouts`}
-            value={mixed ? "" : settings.fogbugzCaseGitDirectory}
-            onCommit={(value) => {
-              const trimmed = value.trim();
-              if (!isValidFogBugzCaseGitDirectory(trimmed)) {
-                setInvalid(true);
-                return;
+            value={displayValue}
+            onChange={(event) => {
+              const next = event.target.value;
+              setDraft(next);
+              if (invalid && isValidFogBugzCaseGitDirectory(next)) {
+                setInvalid(false);
               }
-              setInvalid(false);
-              update({ fogbugzCaseGitDirectory: trimmed });
+            }}
+            onBlur={() => {
+              if (draft !== null) {
+                commit(draft);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                commit(displayValue);
+              } else if (event.key === "Escape" && (draft !== null || invalid)) {
+                // Discard uncommitted edits without bubbling Escape to close Settings.
+                event.preventDefault();
+                event.stopPropagation();
+                setDraft(null);
+                setInvalid(false);
+              }
             }}
           />
         }
@@ -53,5 +91,20 @@ export function FogBugzCaseGitSettings() {
         </p>
       ) : null}
     </>
+  );
+}
+
+export function FogBugzCaseGitSettings() {
+  const settings = useScopedSettings();
+  const update = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["fogbugzCaseGitDirectory"]);
+  const savedValue = mixed ? "" : settings.fogbugzCaseGitDirectory;
+  return (
+    <CaseGitDirectoryField
+      key={mixed ? "__mixed__" : `value:${savedValue}`}
+      savedValue={savedValue}
+      mixed={mixed}
+      onSave={(fogbugzCaseGitDirectory) => update({ fogbugzCaseGitDirectory })}
+    />
   );
 }

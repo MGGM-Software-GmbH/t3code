@@ -1323,30 +1323,58 @@ export const ProjectProviderInstanceOverride = Schema.Struct({
 export type ProjectProviderInstanceOverride = typeof ProjectProviderInstanceOverride.Type;
 
 const FOGBUGZ_CASE_GIT_CONTROL_CHARS_RE = /[\u0000-\u001f]/;
-const FOGBUGZ_CASE_GIT_ROOT_RE = /^(?:[/\\]+|[a-zA-Z]:[/\\]*)$/;
+const WINDOWS_DRIVE_PREFIX_RE = /^[a-zA-Z]:/;
 
-/** Rejects control characters, bare filesystem roots, and .git/.svn segments before saving. */
+function collapsePathSegments(segments: ReadonlyArray<string>): Array<string> {
+  const normalized: Array<string> = [];
+  for (const segment of segments) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      normalized.pop();
+      continue;
+    }
+    normalized.push(segment);
+  }
+  return normalized;
+}
+
+/** Rejects control characters, bare or resolved filesystem/UNC roots, and .git/.svn segments. */
 export function isValidFogBugzCaseGitDirectory(value: string): boolean {
   const trimmed = value.trim();
   if (trimmed === "") return true;
-  if (FOGBUGZ_CASE_GIT_CONTROL_CHARS_RE.test(trimmed) || FOGBUGZ_CASE_GIT_ROOT_RE.test(trimmed)) {
-    return false;
+  if (FOGBUGZ_CASE_GIT_CONTROL_CHARS_RE.test(trimmed)) return false;
+  const rawSegments = trimmed.split(/[/\\]/);
+  if (rawSegments.some((segment) => segment === ".git" || segment === ".svn")) return false;
+  if (trimmed.startsWith("\\\\") || trimmed.startsWith("//")) {
+    const parts = trimmed
+      .replace(/^[/\\]+/, "")
+      .split(/[/\\]/)
+      .filter(Boolean);
+    if (parts.length < 2) return false;
+    return collapsePathSegments(parts.slice(2)).length > 0;
   }
-  return !trimmed.split(/[/\\]/).some((segment) => segment === ".git" || segment === ".svn");
+  if (WINDOWS_DRIVE_PREFIX_RE.test(trimmed)) {
+    return collapsePathSegments(trimmed.slice(2).split(/[/\\]/)).length > 0;
+  }
+  if (trimmed.startsWith("/") || trimmed.startsWith("\\")) {
+    return collapsePathSegments(rawSegments).length > 0;
+  }
+  return true;
 }
 
 export const FogBugzCaseGitDirectory = TrimmedString.check(
   Schema.makeFilter(isValidFogBugzCaseGitDirectory, {
     title: "valid FogBugz Case-Git directory",
     description:
-      "Must not contain control characters, point to a filesystem root, or include .git or .svn segments.",
+      "Must not contain control characters, point to a filesystem or UNC root, or include .git or .svn segments.",
   }),
 );
 
 /** Absent keys inherit; null is a value for nullable settings.
  * providerInstances overrides fields per instance; other keys replace the whole setting. */
 export const ProjectSettingsOverrides = Schema.Struct({
-  fogbugzCaseGitDirectory: Schema.optionalKey(FogBugzCaseGitDirectory),
+  // Keep persisted override decoding permissive so a legacy invalid path cannot reset all server settings.
+  fogbugzCaseGitDirectory: Schema.optionalKey(TrimmedString),
   fogbugzAutoLink: Schema.optionalKey(Schema.Boolean),
   fogbugzAutoSettle: Schema.optionalKey(Schema.Literals(["never", "resolved", "closed"])),
   fogbugzAutoUnsettle: Schema.optionalKey(Schema.Boolean),
@@ -2390,6 +2418,7 @@ export const ServerSettingsPatch = Schema.Struct({
         keepUnknownOverrideKeys(
           Schema.Struct({
             ...ProjectSettingsOverrides.fields,
+            fogbugzCaseGitDirectory: Schema.optionalKey(FogBugzCaseGitDirectory),
             sourceControlWritingStyle: Schema.optionalKey(SourceControlWritingStyleSettings),
           }),
         ),
@@ -2573,11 +2602,12 @@ export function requiredScopesForServerSettingsPatch(
         settings.fogbugzAutoUnsettle === true),
   );
   // Replacing an override can enable automation inherited from the environment.
+  // Omitted fogbugzAutoLink (which defaults to true) is enforced against the effective transition
+  // on the server so older settings-only clients that disable the three opt-in fields stay compatible.
   const inheritsAutomation = Object.values(patch.projectSettingsOverrides ?? {}).some(
     (settings) =>
       settings === null ||
       settings.fogbugzAutoAnalyze === undefined ||
-      settings.fogbugzAutoLink === undefined ||
       settings.fogbugzAutoSettle === undefined ||
       settings.fogbugzAutoUnsettle === undefined,
   );

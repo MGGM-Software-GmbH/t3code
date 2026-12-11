@@ -55,6 +55,8 @@ const prepare = Effect.gen(function* () {
   const shared = {
     directory: "",
     activeThread: null as ThreadId | null,
+    linked: true,
+    repository,
     repositoryError: null as FogBugzError["code"] | null,
   };
   const serviceLayer = CaseGit.layer.pipe(
@@ -80,16 +82,20 @@ const prepare = Effect.gen(function* () {
           Effect.suspend(() =>
             shared.repositoryError
               ? Effect.fail(new FogBugzError({ code: shared.repositoryError }))
-              : Effect.succeed(repository),
+              : Effect.succeed(shared.repository),
           ),
         thread: (threadId) =>
-          Effect.succeed({
-            threadId,
-            projectId: "project" as never,
-            caseId: 42,
-            title: "Fixture",
-            url: "http://example.invalid/default.asp?42",
-          }),
+          Effect.sync(() =>
+            shared.linked
+              ? {
+                  threadId,
+                  projectId: "project" as never,
+                  caseId: shared.repository.caseId,
+                  title: "Fixture",
+                  url: `http://example.invalid/default.asp?${shared.repository.caseId}`,
+                }
+              : null,
+          ),
       }),
     ),
     Layer.provide(
@@ -141,6 +147,81 @@ describe("per-thread case Git checkout", () => {
         }).pipe(Effect.provide(fixture.serviceLayer));
       }),
     ).pipe(Effect.provide(runtime)),
+  );
+  it.live(
+    "finishes an active run against its pinned repository after the thread relinks or unlinks mid-turn",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* prepare;
+          const remoteB = fixture.path.join(fixture.root, "remote-b.git");
+          yield* fixture.git(["init", "--bare", "--initial-branch=main", remoteB]);
+          const repositoryB = {
+            ...fixture.repository,
+            caseId: 99,
+            repositoryId: "11111111-1111-4111-8111-111111111199",
+            remoteUrl: NodeURL.pathToFileURL(remoteB).href,
+          };
+          yield* Effect.gen(function* () {
+            const service = yield* CaseGit.FogBugzCaseGit;
+            const thread = ThreadId.make("relink-mid-turn");
+            const firstRun = RunId.make("run-before-relink");
+            const firstCheckout = yield* service.prepareTurn(thread, firstRun);
+            expect(firstCheckout).not.toBeNull();
+            yield* fixture.fs.writeFileString(
+              fixture.path.join(firstCheckout!.cwd, "notes.md"),
+              "Case 42 note",
+            );
+            yield* fixture.git(["add", "notes.md"], firstCheckout!.cwd);
+            yield* fixture.git(
+              [
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-m",
+                "Case 42 note",
+              ],
+              firstCheckout!.cwd,
+            );
+            fixture.shared.repository = repositoryB;
+            yield* service.finishTurn(thread, firstRun);
+            expect(
+              (yield* fixture.git(["log", "-1", "--format=%s"], fixture.remote)).stdout.trim(),
+            ).toBe("Case 42 note");
+            expect((yield* fixture.git(["rev-parse", "--verify", "main"], remoteB)).code).not.toBe(
+              0,
+            );
+
+            const secondRun = RunId.make("run-before-unlink");
+            const secondCheckout = yield* service.prepareTurn(thread, secondRun);
+            expect(secondCheckout).not.toBeNull();
+            yield* fixture.fs.writeFileString(
+              fixture.path.join(secondCheckout!.cwd, "case-99.md"),
+              "Case 99 note",
+            );
+            yield* fixture.git(["add", "case-99.md"], secondCheckout!.cwd);
+            yield* fixture.git(
+              [
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-m",
+                "Case 99 note",
+              ],
+              secondCheckout!.cwd,
+            );
+            fixture.shared.linked = false;
+            yield* service.finishTurn(thread, secondRun);
+            expect((yield* fixture.git(["log", "-1", "--format=%s"], remoteB)).stdout.trim()).toBe(
+              "Case 99 note",
+            );
+          }).pipe(Effect.provide(fixture.serviceLayer));
+        }),
+      ).pipe(Effect.provide(runtime)),
   );
   it.live(
     "commits and publishes case changes, rejects stale confirmations, and reverts only uncommitted files",

@@ -1009,6 +1009,55 @@ describe("FogBugz integration persistence and access", () => {
       }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
     },
   );
+  it.effect("preserves linked case states when project groups become unsupported", () => {
+    const test = fixture();
+    let legacy = false;
+    return Effect.gen(function* () {
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        const parameters = new URLSearchParams(String(init?.body));
+        if (legacy && parameters.get("cmd") === "listProjects") {
+          return new Response(
+            "<response><projects><project><ixProject>12</ixProject><sProject>Project 12</sProject></project></projects></response>",
+          );
+        }
+        if (parameters.get("cmd") === "listStatuses") {
+          return new Response(
+            "<response><statuses><status><ixStatus>9</ixStatus></status></statuses></response>",
+          );
+        }
+        if (parameters.get("cols")?.startsWith("ixBug,ixProject,ixArea,ixStatus,")) {
+          return new Response(
+            "<response><cases><case><ixBug>42</ixBug><ixProject>12</ixProject><ixArea>1</ixArea><ixStatus>1</ixStatus><fOpen>true</fOpen><ixPersonAssignedTo>7</ixPersonAssignedTo><ixBugEventLatest>2</ixBugEventLatest><dtOpened>2026-10-30T12:00:00Z</dtOpened></case></cases></response>",
+          );
+        }
+        return test.fetch(url, init);
+      });
+      yield* seed;
+      const service = yield* FogBugzService;
+      yield* service.connect(credentials);
+      yield* service.linkProject({ projectId, fogbugzProjectId: null, fogbugzProjectGroupId: 3 });
+      yield* service.linkThread({ threadId, caseId: 42 });
+      legacy = true;
+      for (const includeAssigned of [false, true]) {
+        const single = yield* service.automationSnapshot(projectId, { includeAssigned });
+        expect(single.cases).toEqual([]);
+        expect(single.linkedCases.map((item) => item.id)).toEqual([42]);
+        expect(single.threads.map((thread) => thread.threadId)).toEqual([threadId]);
+
+        const batched = yield* service.automationSnapshots([
+          { projectId, includeAssigned, includeLinked: true },
+        ]);
+        const entry = batched.get(projectId);
+        expect(entry).toBeDefined();
+        expect("_tag" in entry!).toBe(false);
+        if (entry && !("_tag" in entry)) {
+          expect(entry.cases).toEqual([]);
+          expect(entry.linkedCases.map((item) => item.id)).toEqual([42]);
+          expect(entry.threads.map((thread) => thread.threadId)).toEqual([threadId]);
+        }
+      }
+    }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+  });
   it.effect("batches accessible linked cases even after a project move", () => {
     const test = fixture();
     return Effect.gen(function* () {
@@ -1463,6 +1512,23 @@ describe("FogBugz integration persistence and access", () => {
         });
         expect(yield* service.thread(threadId)).toBeNull();
 
+        // Disconnect and reconnect preserve manual unlink suppression until an explicit link clears it.
+        yield* service.disconnect();
+        yield* service.connect(credentials);
+        expect(
+          yield* service.prepareTurnLink({
+            threadId,
+            promptText: "Bitte Fall 43 analysieren",
+            autoLink: true,
+          }),
+        ).toEqual({
+          authenticated: true,
+          linkedCase: null,
+          autoLink: true,
+          suppressed: true,
+        });
+        expect(yield* service.thread(threadId)).toBeNull();
+
         expect(yield* service.linkThreadFromAgent({ threadId, caseId: 43 })).toEqual({
           status: "linked",
           threadId,
@@ -1489,6 +1555,83 @@ describe("FogBugz integration persistence and access", () => {
           autoLink: true,
         });
         expect(secondTurn.linkedCase).toMatchObject({ caseId: 42, title: "Case 42" });
+      }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+    },
+  );
+
+  it.effect(
+    "skips inserting an auto-link when the connection disconnects or switches during lookup",
+    () => {
+      const test = fixture();
+      let markStarted: (() => void) | null = null;
+      let releaseLookup: (() => void) | null = null;
+      let lookupGate: Promise<void> | null = null;
+      const armGate = () => {
+        const started = new Promise<void>((resolve) => {
+          markStarted = resolve;
+        });
+        lookupGate = new Promise<void>((resolve) => {
+          releaseLookup = resolve;
+        });
+        return started;
+      };
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+          const parameters = new URLSearchParams(String(init?.body));
+          if (parameters.get("cmd") === "search" && lookupGate !== null) {
+            const gate = lookupGate;
+            lookupGate = null;
+            markStarted?.();
+            markStarted = null;
+            await gate;
+          }
+          return test.fetch(url, init);
+        });
+        yield* seed;
+        const service = yield* FogBugzService;
+        yield* service.connect(credentials);
+
+        const disconnectStarted = armGate();
+        const disconnectFiber = yield* service
+          .prepareTurnLink({
+            threadId,
+            promptText: "Bitte Fall 42 prüfen",
+            autoLink: true,
+          })
+          .pipe(Effect.forkChild);
+        yield* Effect.promise(() => disconnectStarted);
+        yield* service.disconnect();
+        yield* Effect.sync(() => releaseLookup?.());
+        expect(yield* Fiber.join(disconnectFiber)).toEqual({
+          authenticated: false,
+          linkedCase: null,
+          autoLink: true,
+          suppressed: false,
+        });
+        expect(yield* service.thread(threadId)).toBeNull();
+
+        yield* service.connect(credentials);
+        const switchStarted = armGate();
+        const switchFiber = yield* service
+          .prepareTurnLink({
+            threadId,
+            promptText: "Bitte Fall 42 prüfen",
+            autoLink: true,
+          })
+          .pipe(Effect.forkChild);
+        yield* Effect.promise(() => switchStarted);
+        yield* service.connect({
+          ...credentials,
+          baseUrl: "https://other.fogbugz.example/",
+        });
+        yield* Effect.sync(() => releaseLookup?.());
+        expect(yield* Fiber.join(switchFiber)).toEqual({
+          authenticated: true,
+          linkedCase: null,
+          autoLink: true,
+          suppressed: false,
+        });
+        expect(yield* service.thread(threadId)).toBeNull();
       }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
     },
   );

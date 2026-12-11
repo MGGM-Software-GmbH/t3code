@@ -635,7 +635,6 @@ describe("settings mutation authorization", () => {
             [projectId]: {
               defaultAutoPull: true,
               fogbugzAutoAnalyze: "never",
-              fogbugzAutoLink: false,
               fogbugzAutoSettle: "never",
               fogbugzAutoUnsettle: false,
             },

@@ -1,7 +1,10 @@
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import {
+  projectComposerContextForProvider,
+  replaceComposerContextReferences,
+} from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
   CommandId,
@@ -1457,6 +1460,10 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
+      const authoredFogBugzPromptText = replaceComposerContextReferences(
+        providerMessage.text,
+        () => " ",
+      );
       const messageText = withMessageSenderNote(
         providerMessage,
         projectComposerContextForProvider({
@@ -2674,7 +2681,7 @@ export const layer: Layer.Layer<
                     .settings.fogbugzAutoLink;
                   return fogbugz.prepareTurnLink({
                     threadId: projection.thread.id,
-                    promptText: noteContinuation ? null : messageText,
+                    promptText: noteContinuation ? null : authoredFogBugzPromptText,
                     autoLink,
                   });
                 }),

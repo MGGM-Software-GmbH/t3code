@@ -53,6 +53,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
+  ProjectId,
   type AuthEnvironmentScope,
   ProviderDriverKind,
   type ScheduledTaskListResult,
@@ -3737,6 +3738,28 @@ export const layerWsRpc = (
             sparseResult,
             settingsDefaultsDigest,
           }) {
+            if (
+              patch.projectSettingsOverrides !== undefined &&
+              !currentSession.scopes.includes(AuthOrchestrationOperateScope)
+            ) {
+              const current = yield* serverSettings.getSettings;
+              const nextGlobalAutoLink = patch.fogbugzAutoLink ?? current.fogbugzAutoLink;
+              const reEnablesAutoLink = Object.entries(patch.projectSettingsOverrides).some(
+                ([projectId, override]) => {
+                  const previousEffective =
+                    current.projectSettingsOverrides[ProjectId.make(projectId)]?.fogbugzAutoLink ??
+                    current.fogbugzAutoLink;
+                  const nextEffective =
+                    override === null || override.fogbugzAutoLink === undefined
+                      ? nextGlobalAutoLink
+                      : override.fogbugzAutoLink;
+                  return !previousEffective && nextEffective;
+                },
+              );
+              if (reEnablesAutoLink) {
+                return yield* rpcAuthorizationError(AuthOrchestrationOperateScope);
+              }
+            }
             const deviceHosts = patch.deviceHosts
               ? yield* remoteSshDeviceHosts(patch.deviceHosts).pipe(
                   Effect.provide(deviceHostContext),

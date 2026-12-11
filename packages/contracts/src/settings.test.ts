@@ -231,7 +231,21 @@ describe("MGGM defaults", () => {
       decodeServerSettingsPatch({ fogbugzAutoSettle: "closed", fogbugzAutoAnalyze: "initial" }),
     ).toMatchObject({ fogbugzAutoSettle: "closed", fogbugzAutoAnalyze: "initial" });
     expect(() => decodeServerSettingsPatch({ fogbugzAutoAnalyze: "always" })).toThrow();
-    for (const invalidDir of ["/", "\\", "C:\\", "docs/.git/cases", "docs/.svn", "docs/\u0000x"]) {
+    for (const invalidDir of [
+      "/",
+      "\\",
+      "/data/..",
+      "C:",
+      "C:\\",
+      "C:\\foo\\..",
+      "\\\\server\\share",
+      "\\\\server\\share\\sub\\..",
+      "//server/share",
+      "docs/.git/cases",
+      "docs/.git/..",
+      "docs/.svn",
+      "docs/\u0000x",
+    ]) {
       expect(() => decodeServerSettingsPatch({ fogbugzCaseGitDirectory: invalidDir })).toThrow();
       expect(() =>
         decodeServerSettingsPatch({
@@ -240,8 +254,26 @@ describe("MGGM defaults", () => {
       ).toThrow();
     }
     expect(
+      decodeServerSettingsPatch({ fogbugzCaseGitDirectory: "\\\\server\\share\\cases" })
+        .fogbugzCaseGitDirectory,
+    ).toBe("\\\\server\\share\\cases");
+    expect(
+      decodeServerSettingsPatch({ fogbugzCaseGitDirectory: "/data/cases" }).fogbugzCaseGitDirectory,
+    ).toBe("/data/cases");
+    expect(
       decodeServerSettingsPatch({ fogbugzCaseGitDirectory: "  " }).fogbugzCaseGitDirectory,
     ).toBe("");
+    expect(
+      decodeServerSettings({
+        defaultRuntimeMode: "full-access",
+        requireConnectDeviceApproval: false,
+        projectSettingsOverrides: { [projectId]: { fogbugzCaseGitDirectory: "/" } },
+      }),
+    ).toMatchObject({
+      defaultRuntimeMode: "full-access",
+      requireConnectDeviceApproval: false,
+      projectSettingsOverrides: { [projectId]: { fogbugzCaseGitDirectory: "/" } },
+    });
     expect(requiredScopesForServerSettingsPatch({ fogbugzAutoAnalyze: "assigned" })).toContain(
       "orchestration:operate",
     );

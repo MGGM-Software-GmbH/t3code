@@ -755,11 +755,23 @@ export const layer = Layer.effect(
         const { current } = yield* authenticated();
         const includeAssigned = options?.includeAssigned !== false;
         const includeLinked = options?.includeLinked !== false;
-        const links = yield* resolveProjectLinks(
-          (yield* projectLinks()).filter((link) => link.projectId === projectId),
-        );
         const threads = includeLinked
           ? (yield* threadLinks()).filter((thread) => thread.projectId === projectId)
+          : [];
+        const links = includeAssigned
+          ? yield* resolveProjectLinks(
+              (yield* projectLinks()).filter((link) => link.projectId === projectId),
+            ).pipe(
+              Effect.catchTags({
+                FogBugzError: (error) =>
+                  error.code === "project_groups_unsupported" && threads.length > 0
+                    ? Effect.logWarning(
+                        "Skipped FogBugz assigned-case scan because project groups are unsupported",
+                        { projectId },
+                      ).pipe(Effect.as([]))
+                    : Effect.fail(error),
+              }),
+            )
           : [];
         const fetchAssigned = includeAssigned && links.length > 0;
         if (!fetchAssigned && !threads.length) {
@@ -812,7 +824,13 @@ export const layer = Layer.effect(
           ...new Map(requests.map((item) => [item.projectId, item])).values(),
         ];
         const requestedIds = new Set(uniqueRequests.map((item) => item.projectId));
-        const rawLinks = (yield* projectLinks()).filter((link) => requestedIds.has(link.projectId));
+        const assignedRequestedIds = new Set(
+          uniqueRequests.filter((item) => item.includeAssigned).map((item) => item.projectId),
+        );
+        const rawLinks =
+          assignedRequestedIds.size > 0
+            ? (yield* projectLinks()).filter((link) => assignedRequestedIds.has(link.projectId))
+            : [];
         const rawLinksByProject = new Map<
           ProjectId,
           Array<(typeof FogBugzStatus.Type.projects)[number]>
@@ -842,22 +860,44 @@ export const layer = Layer.effect(
           readonly fetchAssigned: boolean;
         }> = [];
         for (const request of uniqueRequests) {
+          const threads = request.includeLinked
+            ? (threadsByProject.get(request.projectId) ?? [])
+            : [];
+          if (!request.includeAssigned) {
+            resolvedEntries.push({
+              request,
+              links: [],
+              threads,
+              fetchAssigned: false,
+            });
+            continue;
+          }
           const expanded = expandProjectLinks(
             rawLinksByProject.get(request.projectId) ?? [],
             catalog,
           );
           if (isFogBugzError(expanded)) {
+            if (expanded.code === "project_groups_unsupported" && threads.length > 0) {
+              yield* Effect.logWarning(
+                "Skipped FogBugz assigned-case scan because project groups are unsupported",
+                { projectId: request.projectId },
+              );
+              resolvedEntries.push({
+                request,
+                links: [],
+                threads,
+                fetchAssigned: false,
+              });
+              continue;
+            }
             results.set(request.projectId, expanded);
             continue;
           }
-          const threads = request.includeLinked
-            ? (threadsByProject.get(request.projectId) ?? [])
-            : [];
           resolvedEntries.push({
             request,
             links: expanded,
             threads,
-            fetchAssigned: request.includeAssigned && expanded.length > 0,
+            fetchAssigned: expanded.length > 0,
           });
         }
         const needsAssigned = resolvedEntries.some((entry) => entry.fetchAssigned);
@@ -1150,7 +1190,6 @@ export const layer = Layer.effect(
                       if (!sameIdentity) {
                         yield* sql`DELETE FROM fogbugz_automation`;
                         yield* sql`DELETE FROM fogbugz_threads`;
-                        yield* sql`DELETE FROM fogbugz_thread_auto_link_suppressed`;
                         yield* sql`DELETE FROM fogbugz_projects`;
                         yield* sql`DELETE FROM fogbugz_project_groups`;
                       }
@@ -1226,7 +1265,6 @@ export const layer = Layer.effect(
               .withTransaction(
                 Effect.gen(function* () {
                   yield* sql`DELETE FROM fogbugz_threads`;
-                  yield* sql`DELETE FROM fogbugz_thread_auto_link_suppressed`;
                   yield* sql`DELETE FROM fogbugz_projects`;
                   yield* sql`DELETE FROM fogbugz_project_groups`;
                   yield* sql`DELETE FROM fogbugz_connection`;
@@ -2143,6 +2181,8 @@ export const layer = Layer.effect(
           ),
         );
         if (item !== null) {
+          // Bind the insert to the exact connection snapshot used for the lookup so a concurrent
+          // connect/disconnect cannot attach a case title from a previous account.
           const inserted = yield* lock.withPermit(
             sql<{
               id: ThreadId;
@@ -2151,6 +2191,14 @@ export const layer = Layer.effect(
               FROM orchestration_v2_projection_threads
               WHERE thread_id = ${input.threadId}
                 AND deleted_at IS NULL
+                AND EXISTS (
+                  SELECT 1 FROM fogbugz_connection
+                  WHERE id = 1
+                    AND json_extract(payload, '$.id') = ${current.id}
+                    AND json_extract(payload, '$.baseUrl') = ${current.baseUrl}
+                    AND json_extract(payload, '$.personId') = ${current.personId}
+                    AND json_extract(payload, '$.authenticated') = 1
+                )
                 AND NOT EXISTS (
                   SELECT 1 FROM fogbugz_thread_auto_link_suppressed WHERE thread_id = ${input.threadId}
                 )
@@ -2160,6 +2208,15 @@ export const layer = Layer.effect(
           if (inserted.length > 0) {
             yield* notifyThreadLinksChanged;
           }
+        }
+        const afterConnection = yield* connection();
+        if (!afterConnection?.authenticated) {
+          return {
+            authenticated: false,
+            linkedCase: null,
+            autoLink: input.autoLink,
+            suppressed: false,
+          };
         }
         const linkedCase = (yield* threadLinks(input.threadId))[0] ?? null;
         const suppressedAfter =

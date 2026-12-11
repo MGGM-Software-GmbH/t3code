@@ -60,7 +60,14 @@ export const layer = Layer.effect(
     const projects = yield* ProjectStoreV2;
     const settings = yield* ServerSettingsService;
     const crypto = yield* Digest.Digest;
-    const locations = new Map<RunId, { cwd: string; shared: boolean }>();
+    const locations = new Map<
+      RunId,
+      {
+        cwd: string;
+        shared: boolean;
+        repository: Effect.Success<ReturnType<FogBugzService["Service"]["caseGitRepository"]>>;
+      }
+    >();
     const location = Effect.fn("FogBugzCaseGit.location")(
       function* (
         threadId: ThreadId,
@@ -125,8 +132,11 @@ export const layer = Layer.effect(
       push = false,
       action?: typeof FogBugzCaseGitInput.Type.action,
     ) {
-      const repository = yield* fogbugz.caseGitRepository(threadId);
-      const target = yield* location(threadId, repository, runId);
+      const pinned = runId ? locations.get(runId) : undefined;
+      const repository = pinned ? pinned.repository : yield* fogbugz.caseGitRepository(threadId);
+      const target = pinned
+        ? { cwd: pinned.cwd, shared: pinned.shared }
+        : yield* location(threadId, repository, runId);
       return yield* withWorkspaceLease(
         `fogbugz:${target.cwd}`,
         Effect.gen(function* () {
@@ -226,7 +236,9 @@ export const layer = Layer.effect(
             cwd,
             canWrite: repository.canWrite,
           };
-          if (runId && !push && !busy) locations.set(runId, target);
+          if (runId && !push && !busy) {
+            locations.set(runId, { cwd: target.cwd, shared: target.shared, repository });
+          }
           if (busy && action) return yield* new FogBugzError({ code: "case_files_busy" });
           if (busy)
             return {
@@ -531,8 +543,7 @@ export const layer = Layer.effect(
         };
       }),
       finishTurn: Effect.fn("FogBugzCaseGit.finishTurn")(function* (threadId, runId) {
-        if (!(yield* fogbugz.thread(threadId))) {
-          locations.delete(runId);
+        if (!locations.has(runId) && !(yield* fogbugz.thread(threadId))) {
           return;
         }
         const synchronized = yield* synchronize(threadId, runId, true).pipe(
