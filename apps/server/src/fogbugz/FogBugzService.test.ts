@@ -2895,4 +2895,25 @@ describe("FogBugz integration persistence and access", () => {
       expect(yield* service.xtTimerSubscriberCount()).toBe(0);
     }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
   });
+  it.effect("tracks active thread-case stream subscribers and broadcasts refresh revisions", () => {
+    const test = fixture();
+    return Effect.gen(function* () {
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+      yield* seed;
+      const service = yield* FogBugzService;
+      expect(yield* service.threadCaseSubscriberCount()).toBe(0);
+      const fiber = yield* service.subscribeThreadCaseRefreshes.pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
+      expect(yield* service.threadCaseSubscriberCount()).toBe(1);
+      yield* service.notifyThreadCasesChanged();
+      const revisions = [...(yield* Fiber.join(fiber))];
+      expect(revisions).toEqual([1]);
+      yield* Effect.yieldNow;
+      expect(yield* service.threadCaseSubscriberCount()).toBe(0);
+    }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+  });
 });

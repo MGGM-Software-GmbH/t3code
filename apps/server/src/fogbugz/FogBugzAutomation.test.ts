@@ -123,6 +123,7 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
     failCaseId: null as number | null,
     assignmentEventCalls: 0,
     invalidatedStatuses: 0,
+    threadCaseNotifications: 0,
     xtTimerNotifications: 0,
     snapshotBatchCalls: 0,
     snapshotCalls: [] as Array<{ includeAssigned?: boolean; includeLinked?: boolean } | undefined>,
@@ -134,6 +135,7 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
   const settingsSignal = createTestSignal(0);
   const automationConfigSignal = createTestSignal(0);
   const connectionChangeSignal = createTestSignal(0);
+  const threadCaseSubscribersSignal = createTestSignal(0);
   const xtTimerSubscribersSignal = createTestSignal(0);
   const currentConnection = () => ({
     id: state.connectionId,
@@ -217,6 +219,11 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
         Effect.sync(() => {
           state.invalidatedStatuses += 1;
         }),
+      threadCaseSubscriberCount: () => threadCaseSubscribersSignal.get(),
+      notifyThreadCasesChanged: () =>
+        Effect.sync(() => {
+          state.threadCaseNotifications += 1;
+        }),
       xtTimerSubscriberCount: () => xtTimerSubscribersSignal.get(),
       notifyXtTimerChanged: () =>
         Effect.sync(() => {
@@ -224,6 +231,7 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
         }),
       subscribeAutomationConfigChanges: automationConfigSignal.changes(false),
       subscribeConnectionChanges: connectionChangeSignal.changes(false),
+      subscribeThreadCaseSubscriberCount: threadCaseSubscribersSignal.changes(true),
       subscribeXtTimerSubscriberCount: xtTimerSubscribersSignal.changes(true),
       assignmentEvents: () =>
         Effect.sync(() => {
@@ -297,6 +305,7 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
       connectionChangeSignal
         .update((value) => value + 1)
         .pipe(Effect.andThen(automationConfigSignal.update((value) => value + 1))),
+    setThreadCaseSubscribers: (count: number) => threadCaseSubscribersSignal.set(count),
     setXtTimerSubscribers: (count: number) => xtTimerSubscribersSignal.set(count),
   };
 }
@@ -316,6 +325,20 @@ const flushMicrotasks = Effect.gen(function* () {
     yield* Effect.yieldNow;
   }
 });
+
+const advanceWithKeepalives = (stream: RecordedSseRequest, totalSeconds: number) =>
+  Effect.gen(function* () {
+    let remaining = totalSeconds;
+    while (remaining > 0) {
+      const step = Math.min(25, remaining);
+      yield* TestClock.adjust(`${step} seconds`);
+      remaining -= step;
+      if (remaining > 0) {
+        stream.push(": keepalive\n\n");
+      }
+      yield* flushMicrotasks;
+    }
+  });
 
 function createSseMockFetch(
   responder?: (attempt: number, request: RecordedSseRequest) => Response | undefined,
@@ -1133,6 +1156,268 @@ describe("FogBugz automation", () => {
         expect(mock.requests[1]!.signal?.aborted).toBe(true);
         expect(mock.requests).toHaveLength(3);
         expect(mock.requests[2]!.url).toBe("https://fogbugz.example/events/stream?topics=cases");
+
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
+
+  it.effect(
+    "downgrades topics=cases,xt_timer to topics=cases on HTTP 403 without invalidating cached statuses and keeps conservative XT timer refreshes until connection changes",
+    () => {
+      const test = fixture("initial");
+      let denyXtTimer = true;
+      let rejectCombinedWith401 = false;
+      const mock = createSseMockFetch((_attempt, request) => {
+        if (rejectCombinedWith401) {
+          return new Response(null, { status: 401 });
+        }
+        if (denyXtTimer && request.url.includes("xt_timer")) {
+          return new Response(null, { status: 403 });
+        }
+        return undefined;
+      });
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(mock.impl);
+        yield* test.setXtTimerSubscribers(1);
+        const service = yield* FogBugzAutomation;
+        const scope = yield* Scope.make();
+        yield* service.start().pipe(Scope.provide(scope));
+        yield* flushMicrotasks;
+
+        expect(mock.requests.map((request) => request.url)).toEqual([
+          "https://fogbugz.example/events/stream?topics=cases,xt_timer",
+          "https://fogbugz.example/events/stream?topics=cases",
+        ]);
+        expect(test.state.invalidatedStatuses).toBe(0);
+
+        const downgraded = mock.requests[1]!;
+        downgraded.push(
+          'id: inst-1:1\nevent: ready\ndata: {"serverInstanceId":"inst-1","personId":7,"topics":["cases"],"ts":"2026-12-11T12:30:00Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(1);
+
+        // cases automation remains active after dropping xt_timer.
+        downgraded.push(
+          'id: inst-1:2\nevent: cases_changed\ndata: {"kind":"assigned","ts":"2026-12-11T12:30:01Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("1 second");
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(2);
+
+        // Active XT timer subscribers still receive the conservative 5-minute connected safety refresh.
+        yield* advanceWithKeepalives(downgraded, 314);
+        expect(mock.requests).toHaveLength(2);
+        expect(test.state.xtTimerNotifications).toBe(1);
+
+        // Bouncing the XT timer subscriber on the same connection does not re-probe xt_timer.
+        yield* test.setXtTimerSubscribers(0);
+        yield* TestClock.adjust("60 millis");
+        yield* flushMicrotasks;
+        yield* test.setXtTimerSubscribers(1);
+        yield* TestClock.adjust("60 millis");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(2);
+
+        // Re-verifying or replacing the connection clears the per-connection xt_timer 403 block.
+        denyXtTimer = false;
+        yield* test.emitConnectionChange();
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(3);
+        expect(mock.requests[2]!.url).toBe(
+          "https://fogbugz.example/events/stream?topics=cases,xt_timer",
+        );
+
+        // Countercheck: HTTP 401 on topics=cases,xt_timer pauses immediately and invalidates cached statuses.
+        rejectCombinedWith401 = true;
+        test.state.token = "revoked-token";
+        yield* test.emitConnectionChange();
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(4);
+        expect(mock.requests[3]!.url).toBe(
+          "https://fogbugz.example/events/stream?topics=cases,xt_timer",
+        );
+        expect(test.state.invalidatedStatuses).toBe(1);
+        yield* TestClock.adjust("10 minutes");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(4);
+
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
+
+  it.effect(
+    "pauses SSE and invalidates cached statuses when downgraded topics=cases also returns HTTP 403",
+    () => {
+      const test = fixture("initial");
+      let denyAll = true;
+      const mock = createSseMockFetch(() =>
+        denyAll ? new Response(null, { status: 403 }) : undefined,
+      );
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(mock.impl);
+        yield* test.setXtTimerSubscribers(1);
+        const service = yield* FogBugzAutomation;
+        const scope = yield* Scope.make();
+        yield* service.start().pipe(Scope.provide(scope));
+        yield* flushMicrotasks;
+
+        expect(mock.requests.map((request) => request.url)).toEqual([
+          "https://fogbugz.example/events/stream?topics=cases,xt_timer",
+          "https://fogbugz.example/events/stream?topics=cases",
+        ]);
+        expect(test.state.invalidatedStatuses).toBe(1);
+
+        yield* TestClock.adjust("10 minutes");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(2);
+
+        denyAll = false;
+        yield* test.emitConnectionChange();
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(3);
+        expect(mock.requests[2]!.url).toBe(
+          "https://fogbugz.example/events/stream?topics=cases,xt_timer",
+        );
+
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
+
+  it.effect(
+    "pauses xt_timer-only SSE on HTTP 403 without invalidating cached statuses until connection changes",
+    () => {
+      const test = fixture("never");
+      let denyXtTimer = true;
+      const mock = createSseMockFetch(() =>
+        denyXtTimer ? new Response(null, { status: 403 }) : undefined,
+      );
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(mock.impl);
+        yield* test.setXtTimerSubscribers(1);
+        const service = yield* FogBugzAutomation;
+        const scope = yield* Scope.make();
+        yield* service.start().pipe(Scope.provide(scope));
+        yield* flushMicrotasks;
+
+        expect(mock.requests.map((request) => request.url)).toEqual([
+          "https://fogbugz.example/events/stream?topics=xt_timer",
+        ]);
+        expect(test.state.invalidatedStatuses).toBe(0);
+
+        yield* TestClock.adjust("10 minutes");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(1);
+
+        // Unsubscribing and resubscribing on the same connection keeps xt_timer paused.
+        yield* test.setXtTimerSubscribers(0);
+        yield* TestClock.adjust("60 millis");
+        yield* flushMicrotasks;
+        yield* test.setXtTimerSubscribers(1);
+        yield* TestClock.adjust("60 millis");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(1);
+
+        denyXtTimer = false;
+        yield* test.emitConnectionChange();
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(2);
+        expect(mock.requests[1]!.url).toBe("https://fogbugz.example/events/stream?topics=xt_timer");
+
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
+
+  it.effect(
+    "keeps cases SSE open for thread-case subscribers without automation, pushes invalidations on cases events and resync, honors 5-minute connected and 120-second disconnected cadences, and closes when idle",
+    () => {
+      const test = fixture("never");
+      let unavailable = false;
+      const mock = createSseMockFetch(() =>
+        unavailable ? new Response("Not found", { status: 404 }) : undefined,
+      );
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(mock.impl);
+        const service = yield* FogBugzAutomation;
+        const scope = yield* Scope.make();
+        yield* service.start().pipe(Scope.provide(scope));
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(0);
+
+        yield* test.setThreadCaseSubscribers(1);
+        yield* TestClock.adjust("60 millis");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(1);
+        const stream = mock.requests[0]!;
+        expect(stream.url).toBe("https://fogbugz.example/events/stream?topics=cases");
+
+        stream.push(
+          'id: inst-1:1\nevent: ready\ndata: {"serverInstanceId":"inst-1","personId":7,"topics":["cases"],"ts":"2026-12-11T12:30:00Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        expect(test.state.threadCaseNotifications).toBe(0);
+        expect(test.state.snapshotBatchCalls).toBe(0);
+
+        // Both updated and assigned cases_changed events notify mounted threadCases/thread views.
+        stream.push(
+          'id: inst-1:2\nevent: cases_changed\ndata: {"kind":"updated","ts":"2026-12-11T12:30:01Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("1 second");
+        yield* flushMicrotasks;
+        expect(test.state.threadCaseNotifications).toBe(1);
+
+        stream.push(
+          'id: inst-1:3\nevent: cases_changed\ndata: {"kind":"assigned","ts":"2026-12-11T12:30:02Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("1 second");
+        yield* flushMicrotasks;
+        expect(test.state.threadCaseNotifications).toBe(2);
+
+        stream.push(
+          'id: inst-1:4\nevent: resync\ndata: {"reason":"gap","topics":["cases"],"ts":"2026-12-11T12:30:03Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("300 millis");
+        yield* flushMicrotasks;
+        expect(test.state.threadCaseNotifications).toBe(3);
+
+        // Connected safety resync does not fire before 5 minutes (297.7s remain after 2.3s elapsed).
+        yield* advanceWithKeepalives(stream, 297);
+        expect(mock.requests).toHaveLength(1);
+        expect(test.state.threadCaseNotifications).toBe(3);
+        yield* TestClock.adjust("16 seconds");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(1);
+        expect(test.state.threadCaseNotifications).toBe(4);
+
+        // Disconnected transition switches thread-case notifications to the 120s + 10s jitter cadence.
+        unavailable = true;
+        stream.close();
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("119 seconds");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(2);
+        expect(test.state.threadCaseNotifications).toBe(4);
+        yield* TestClock.adjust("11 seconds");
+        yield* flushMicrotasks;
+        expect(test.state.threadCaseNotifications).toBe(5);
+        expect(test.state.snapshotBatchCalls).toBe(0);
+
+        // Closing the last subscriber tears down the stream and suppresses further refreshes.
+        yield* test.setThreadCaseSubscribers(0);
+        yield* TestClock.adjust("60 millis");
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("5 minutes");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(2);
+        expect(test.state.threadCaseNotifications).toBe(5);
 
         yield* Scope.close(scope, Exit.void);
       }).pipe(Effect.provide(test.service));

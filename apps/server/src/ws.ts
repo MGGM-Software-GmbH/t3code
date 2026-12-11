@@ -3575,6 +3575,8 @@ export const layerWsRpc = (
         [WS_METHODS.fogbugzLinkThread]: (input) => fogbugz.linkThread(input),
         [WS_METHODS.fogbugzSubscribeThreadLinkRefreshes]: () =>
           fogbugz.subscribeThreadLinkRefreshes,
+        [WS_METHODS.fogbugzSubscribeThreadCaseRefreshes]: () =>
+          fogbugz.subscribeThreadCaseRefreshes,
         [WS_METHODS.fogbugzSubscribeXtTimerRefreshes]: () => fogbugz.subscribeXtTimerRefreshes,
         [WS_METHODS.fogbugzCreateThread]: (input) =>
           startup

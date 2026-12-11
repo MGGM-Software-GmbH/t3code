@@ -102,12 +102,13 @@ interface DesiredStreamTarget {
   readonly token: string;
   readonly topics: ReadonlyArray<FogBugzEventTopic>;
   readonly tracksThreads: boolean;
-  readonly needsCases: boolean;
-  readonly needsXtTimer: boolean;
+  readonly needsAutomationCases: boolean;
+  readonly needsThreadCaseRefreshes: boolean;
+  readonly wantsXtTimer: boolean;
 }
 
 type StreamPollMode = "connecting" | "connected" | "disconnected";
-type ReconcileSignal = "config" | "connection";
+type ReconcileSignal = "config" | "immediate" | "connection";
 
 function matchesSettleTarget(
   mode: "never" | "resolved" | "closed",
@@ -583,8 +584,12 @@ const make = Effect.gen(function* () {
 
   const startSupervisor = Effect.fn("FogBugzAutomation.supervisor")(function* () {
     const tracksThreadsRef = yield* Ref.make(false);
+    const needsAutomationCasesRef = yield* Ref.make(false);
+    const needsThreadCaseRefreshesRef = yield* Ref.make(false);
+    const wantsXtTimerRef = yield* Ref.make(false);
     const reconcileQueue = yield* Queue.unbounded<ReconcileSignal>();
     const lastWarnings = new Map<string, number>();
+    let xtTimerForbiddenConnectionKey: string | null = null;
 
     // Untraced logging helper sharing the enclosing supervisor operation span.
     const logWarningThrottled = Effect.fnUntraced(function* (
@@ -605,8 +610,10 @@ const make = Effect.gen(function* () {
 
     const clearWarningsForConnection = (connectionKey: string) => {
       const prefix = `${connectionKey}|`;
+      const keepXtTimerForbidden =
+        xtTimerForbiddenConnectionKey === connectionKey ? `${prefix}xt_timer_forbidden` : null;
       for (const key of lastWarnings.keys()) {
-        if (key.startsWith(prefix)) {
+        if (key.startsWith(prefix) && key !== keepXtTimerForbidden) {
           lastWarnings.delete(key);
         }
       }
@@ -614,9 +621,11 @@ const make = Effect.gen(function* () {
 
     const readDesiredTarget = Effect.fn("FogBugzAutomation.readDesiredTarget")(function* () {
       const credentials = yield* fogbugz.eventStreamCredentials();
-      if (credentials === null) return null;
+      if (credentials === null) return { connectionKey: null, target: null };
       const status = yield* fogbugz.status();
-      if (!status.connection?.authenticated) return null;
+      if (!status.connection?.authenticated) return { connectionKey: null, target: null };
+      const tokenHash = yield* sha256Hex(credentials.token);
+      const connectionKey = `${credentials.connectionId}|${credentials.baseUrl}|${credentials.personId}|${tokenHash}`;
       const linkedProjectIds = new Set(status.projects.map((link) => link.projectId));
       const projectIds = yield* fogbugz.automationProjectIds();
       const serverSettings = yield* settingsStore.getSettings;
@@ -635,30 +644,34 @@ const make = Effect.gen(function* () {
         }
         if (needsAnalyze && tracksThreads) break;
       }
-      const needsCases = needsAnalyze || tracksThreads;
-      const needsXtTimer = (yield* fogbugz.xtTimerSubscriberCount()) > 0;
+      const needsAutomationCases = needsAnalyze || tracksThreads;
+      const needsThreadCaseRefreshes = (yield* fogbugz.threadCaseSubscriberCount()) > 0;
+      const wantsXtTimer = (yield* fogbugz.xtTimerSubscriberCount()) > 0;
       const topics: FogBugzEventTopic[] = [];
-      if (needsCases) topics.push("cases");
-      if (needsXtTimer) topics.push("xt_timer");
-      if (topics.length === 0) return null;
-      const tokenHash = yield* sha256Hex(credentials.token);
-      const connectionKey = `${credentials.connectionId}|${credentials.baseUrl}|${credentials.personId}|${tokenHash}`;
+      if (needsAutomationCases || needsThreadCaseRefreshes) topics.push("cases");
+      if (wantsXtTimer && xtTimerForbiddenConnectionKey !== connectionKey) topics.push("xt_timer");
+      if (topics.length === 0) return { connectionKey, target: null };
       return {
-        key: `${connectionKey}|${topics.join(",")}`,
         connectionKey,
-        baseUrl: credentials.baseUrl,
-        personId: credentials.personId,
-        token: credentials.token,
-        topics,
-        tracksThreads,
-        needsCases,
-        needsXtTimer,
-      } satisfies DesiredStreamTarget;
+        target: {
+          key: `${connectionKey}|${topics.join(",")}`,
+          connectionKey,
+          baseUrl: credentials.baseUrl,
+          personId: credentials.personId,
+          token: credentials.token,
+          topics,
+          tracksThreads,
+          needsAutomationCases,
+          needsThreadCaseRefreshes,
+          wantsXtTimer,
+        } satisfies DesiredStreamTarget,
+      };
     });
 
     const runTargetSession = (
       target: DesiredStreamTarget,
       pausedOnAuthRef: Ref.Ref<boolean>,
+      onXtTimerForbidden: (connectionKey: string) => Effect.Effect<void>,
       onScheduleReady: (
         schedule: (delayMs: number, urgent: boolean) => Effect.Effect<void>,
       ) => void,
@@ -670,6 +683,11 @@ const make = Effect.gen(function* () {
           const scheduleCasesRun = createDebouncedTrigger(
             sessionScope,
             run,
+            CASES_CHANGED_MAX_WAIT_MS,
+          );
+          const scheduleThreadCaseRefresh = createDebouncedTrigger(
+            sessionScope,
+            () => fogbugz.notifyThreadCasesChanged(),
             CASES_CHANGED_MAX_WAIT_MS,
           );
           const scheduleXtTimerRefresh = createDebouncedTrigger(
@@ -701,10 +719,13 @@ const make = Effect.gen(function* () {
             pollFiber = yield* Effect.forever(
               Effect.gen(function* () {
                 yield* Effect.sleep(yield* withJitter(baseMs, jitterMs));
-                if (target.needsCases) {
+                if (yield* Ref.get(needsAutomationCasesRef)) {
                   yield* scheduleCasesRun(0, true);
                 }
-                if (target.needsXtTimer) {
+                if (yield* Ref.get(needsThreadCaseRefreshesRef)) {
+                  yield* fogbugz.notifyThreadCasesChanged();
+                }
+                if (yield* Ref.get(wantsXtTimerRef)) {
                   yield* fogbugz.notifyXtTimerChanged();
                 }
               }),
@@ -781,7 +802,7 @@ const make = Effect.gen(function* () {
                   streamCursor.lastServerInstanceId = event.serverInstanceId;
                 }
                 if (!gaplessReplay) {
-                  if (target.needsCases) {
+                  if (yield* Ref.get(needsAutomationCasesRef)) {
                     if (!hasInitialCasesSync) {
                       hasInitialCasesSync = true;
                       yield* scheduleCasesRun(0, true);
@@ -789,7 +810,11 @@ const make = Effect.gen(function* () {
                       yield* scheduleCasesRun(RESYNC_DEBOUNCE_MS, true);
                     }
                   }
-                  if (target.needsXtTimer && (sentLastEventId !== null || wasEverDisconnected)) {
+                  const reconnected = sentLastEventId !== null || wasEverDisconnected;
+                  if (reconnected && (yield* Ref.get(needsThreadCaseRefreshesRef))) {
+                    yield* scheduleThreadCaseRefresh(RESYNC_DEBOUNCE_MS, true);
+                  }
+                  if (reconnected && (yield* Ref.get(wantsXtTimerRef))) {
                     yield* scheduleXtTimerRefresh(XT_TIMER_DEBOUNCE_MS, true);
                   }
                 }
@@ -799,23 +824,33 @@ const make = Effect.gen(function* () {
                 if (!readyThisAttempt) {
                   yield* setPollMode("connected");
                 }
-                if (target.needsCases && event.topics.includes("cases")) {
-                  hasInitialCasesSync = true;
-                  yield* scheduleCasesRun(RESYNC_DEBOUNCE_MS, true);
+                if (event.topics.includes("cases")) {
+                  if (yield* Ref.get(needsAutomationCasesRef)) {
+                    hasInitialCasesSync = true;
+                    yield* scheduleCasesRun(RESYNC_DEBOUNCE_MS, true);
+                  }
+                  if (yield* Ref.get(needsThreadCaseRefreshesRef)) {
+                    yield* scheduleThreadCaseRefresh(RESYNC_DEBOUNCE_MS, true);
+                  }
                 }
-                if (target.needsXtTimer && event.topics.includes("xt_timer")) {
+                if (event.topics.includes("xt_timer") && (yield* Ref.get(wantsXtTimerRef))) {
                   yield* scheduleXtTimerRefresh(XT_TIMER_DEBOUNCE_MS, true);
                 }
                 return;
               }
               if (event.type === "cases_changed") {
-                if (!target.needsCases) return;
-                if (event.kind === "assigned" || (yield* Ref.get(tracksThreadsRef))) {
+                if (
+                  (yield* Ref.get(needsAutomationCasesRef)) &&
+                  (event.kind === "assigned" || (yield* Ref.get(tracksThreadsRef)))
+                ) {
                   yield* scheduleCasesRun(CASES_CHANGED_DEBOUNCE_MS, false);
+                }
+                if (yield* Ref.get(needsThreadCaseRefreshesRef)) {
+                  yield* scheduleThreadCaseRefresh(CASES_CHANGED_DEBOUNCE_MS, false);
                 }
                 return;
               }
-              if (target.needsXtTimer) {
+              if (yield* Ref.get(wantsXtTimerRef)) {
                 yield* scheduleXtTimerRefresh(XT_TIMER_DEBOUNCE_MS, false);
               }
             });
@@ -830,9 +865,28 @@ const make = Effect.gen(function* () {
               onEvent,
             });
 
+            // fogbugz-events rejects the whole SSE request with 403 when the user lacks XpertTimer access.
+            if (
+              outcome.kind === "auth_error" &&
+              outcome.status === 403 &&
+              target.topics.includes("xt_timer")
+            ) {
+              const includesCases = target.topics.includes("cases");
+              yield* logWarningThrottled(
+                target.connectionKey,
+                "xt_timer_forbidden",
+                includesCases
+                  ? "FogBugz event stream denied xt_timer topic; retrying with cases topic only"
+                  : "FogBugz event stream denied xt_timer topic; pausing xt_timer stream until connection changes",
+                { origin, status: 403 },
+              );
+              yield* onXtTimerForbidden(target.connectionKey);
+              return yield* Effect.never;
+            }
+
             wasEverDisconnected = true;
             yield* setPollMode("disconnected");
-            if (target.needsCases && !hasInitialCasesSync) {
+            if ((yield* Ref.get(needsAutomationCasesRef)) && !hasInitialCasesSync) {
               hasInitialCasesSync = true;
               yield* scheduleCasesRun(0, true);
             }
@@ -911,6 +965,9 @@ const make = Effect.gen(function* () {
     yield* Stream.runForEach(fogbugz.subscribeConnectionChanges, () => enqueue("connection")).pipe(
       Effect.forkScoped,
     );
+    yield* Stream.runForEach(Stream.drop(fogbugz.subscribeThreadCaseSubscriberCount, 1), () =>
+      enqueue("config"),
+    ).pipe(Effect.forkScoped);
     yield* Stream.runForEach(Stream.drop(fogbugz.subscribeXtTimerSubscriberCount, 1), () =>
       enqueue("config"),
     ).pipe(Effect.forkScoped);
@@ -920,15 +977,27 @@ const make = Effect.gen(function* () {
       readonly pausedOnAuthRef: Ref.Ref<boolean>;
       readonly fiber: Fiber.Fiber<void>;
       tracksThreads: boolean;
+      needsAutomationCases: boolean;
       readonly scheduleRef: {
         current: ((delayMs: number, urgent: boolean) => Effect.Effect<void>) | null;
       };
     } | null = null;
     let lastConnectionKey: string | null = null;
 
+    // Untraced callback invoked from the active SSE session before immediate reconcile.
+    const markXtTimerForbidden = Effect.fnUntraced(function* (connectionKey: string) {
+      if (lastConnectionKey === connectionKey) {
+        xtTimerForbiddenConnectionKey = connectionKey;
+      }
+      yield* enqueue("immediate");
+    });
+
     const reconcile = Effect.fn("FogBugzAutomation.reconcile")(function* (
       connectionChanged: boolean,
     ) {
+      if (connectionChanged) {
+        xtTimerForbiddenConnectionKey = null;
+      }
       const nextResult = yield* readDesiredTarget().pipe(
         Effect.matchEffect({
           onSuccess: (value) => Effect.succeed({ ok: true as const, value }),
@@ -942,21 +1011,29 @@ const make = Effect.gen(function* () {
         }),
       );
       if (!nextResult.ok) return;
-      const next = nextResult.value;
+      const { connectionKey: nextConnectionKey, target: next } = nextResult.value;
       yield* Ref.set(tracksThreadsRef, next?.tracksThreads ?? false);
+      yield* Ref.set(needsAutomationCasesRef, next?.needsAutomationCases ?? false);
+      yield* Ref.set(needsThreadCaseRefreshesRef, next?.needsThreadCaseRefreshes ?? false);
+      yield* Ref.set(wantsXtTimerRef, next?.wantsXtTimer ?? false);
 
-      const nextConnectionKey = next?.connectionKey ?? null;
-      if (lastConnectionKey !== null && lastConnectionKey !== nextConnectionKey) {
+      if (
+        nextConnectionKey === null ||
+        (lastConnectionKey !== null && lastConnectionKey !== nextConnectionKey)
+      ) {
         lastWarnings.clear();
+        if (xtTimerForbiddenConnectionKey !== nextConnectionKey) {
+          xtTimerForbiddenConnectionKey = null;
+        }
       }
       lastConnectionKey = nextConnectionKey;
 
-      const prevHadCases = activeSession?.target.needsCases ?? false;
+      const prevHadAutomationCases = activeSession?.needsAutomationCases ?? false;
       if (next === null) {
         if (activeSession !== null) {
           yield* Fiber.interrupt(activeSession.fiber);
           activeSession = null;
-          if (prevHadCases) {
+          if (prevHadAutomationCases) {
             yield* Effect.forkScoped(run());
           }
         }
@@ -972,7 +1049,7 @@ const make = Effect.gen(function* () {
       ) {
         if (activeSession !== null) {
           yield* Fiber.interrupt(activeSession.fiber);
-          if (prevHadCases && !next.needsCases) {
+          if (prevHadAutomationCases && !next.needsAutomationCases) {
             yield* Effect.forkScoped(run());
           }
         }
@@ -980,20 +1057,44 @@ const make = Effect.gen(function* () {
         const scheduleRef: {
           current: ((delayMs: number, urgent: boolean) => Effect.Effect<void>) | null;
         } = { current: null };
-        const fiber = yield* runTargetSession(next, pausedOnAuthRef, (schedule) => {
-          scheduleRef.current = schedule;
-        }).pipe(Effect.forkScoped);
+        const fiber = yield* runTargetSession(
+          next,
+          pausedOnAuthRef,
+          markXtTimerForbidden,
+          (schedule) => {
+            scheduleRef.current = schedule;
+          },
+        ).pipe(Effect.forkScoped);
         activeSession = {
           target: next,
           pausedOnAuthRef,
           fiber,
           tracksThreads: next.tracksThreads,
+          needsAutomationCases: next.needsAutomationCases,
           scheduleRef,
         };
         return;
       }
 
-      if (!activeSession.tracksThreads && next.tracksThreads) {
+      if (!activeSession.needsAutomationCases && next.needsAutomationCases) {
+        activeSession.needsAutomationCases = true;
+        activeSession.tracksThreads = next.tracksThreads;
+        if (activeSession.scheduleRef.current !== null) {
+          yield* activeSession.scheduleRef.current(0, true);
+        } else {
+          yield* Effect.forkScoped(run());
+        }
+        return;
+      }
+
+      if (activeSession.needsAutomationCases && !next.needsAutomationCases) {
+        activeSession.needsAutomationCases = false;
+        activeSession.tracksThreads = false;
+        yield* Effect.forkScoped(run());
+        return;
+      }
+
+      if (next.needsAutomationCases && !activeSession.tracksThreads && next.tracksThreads) {
         activeSession.tracksThreads = true;
         if (activeSession.scheduleRef.current !== null) {
           yield* activeSession.scheduleRef.current(RESYNC_DEBOUNCE_MS, true);
@@ -1007,8 +1108,9 @@ const make = Effect.gen(function* () {
 
     yield* reconcile(false);
     while (true) {
-      let hasConnectionChange = (yield* Queue.take(reconcileQueue)) === "connection";
-      if (!hasConnectionChange) {
+      const firstSignal = yield* Queue.take(reconcileQueue);
+      let hasConnectionChange = firstSignal === "connection";
+      if (firstSignal === "config") {
         yield* Effect.sleep(CONFIG_CHANGE_COALESCE_MS);
       }
       const queued = yield* Queue.clear(reconcileQueue);

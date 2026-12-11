@@ -328,6 +328,82 @@ it("shows a case linked by an agent while thread details are open", async () => 
   await expect.element(title).toBeVisible();
 });
 
+it("refreshes thread and threadCases from the pushed thread-case stream without 30-second client polling", async () => {
+  const thread = threadWithHistory("pushed-thread-case-refresh", 1);
+  let threadCalls = 0;
+  let threadCasesCalls = 0;
+  let linkedTitle = "Initial title";
+  let pushCaseRefresh: ((revision: number) => void) | undefined;
+  using _environment = installFakeEnvironment([thread], {
+    [WS_METHODS.fogbugzStatus]: () =>
+      Effect.succeed({
+        connection: {
+          id: "connection",
+          baseUrl: "https://fogbugz.example/",
+          username: "test@example.test",
+          personId: 7,
+          personName: "Test User",
+          authenticated: true,
+          capabilities: { projectGroups: true, browserSession: true, caseGit: false },
+        },
+        projects: [],
+      }),
+    [WS_METHODS.fogbugzThread]: () => {
+      threadCalls += 1;
+      return Effect.succeed({
+        threadId: thread.id,
+        projectId: ProjectId.make("project-render"),
+        caseId: 54232,
+        title: linkedTitle,
+        url: "https://fogbugz.example/default.asp?ixBug=54232",
+      });
+    },
+    [WS_METHODS.fogbugzThreadCases]: () => {
+      threadCasesCalls += 1;
+      return Effect.succeed([]);
+    },
+    [WS_METHODS.fogbugzSubscribeThreadCaseRefreshes]: () =>
+      Stream.unwrap(
+        Effect.map(Queue.unbounded<number>(), (queue) => {
+          pushCaseRefresh = (revision) => {
+            Queue.offerUnsafe(queue, revision);
+          };
+          return Stream.fromQueue(queue);
+        }),
+      ),
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    panelAnimationDurationMs: 0,
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  using _timers = fakeTimers();
+  await using screen = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(screen.getByText("#54232: Initial title", { exact: true })).toBeVisible();
+  await vi.waitFor(() => {
+    expect(pushCaseRefresh).toBeTypeOf("function");
+    expect(threadCalls).toBeGreaterThanOrEqual(1);
+    expect(threadCasesCalls).toBeGreaterThanOrEqual(1);
+  });
+  const initialThreadCalls = threadCalls;
+  const initialThreadCasesCalls = threadCasesCalls;
+
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(threadCalls).toBe(initialThreadCalls);
+  expect(threadCasesCalls).toBe(initialThreadCasesCalls);
+
+  linkedTitle = "Updated via SSE";
+  pushCaseRefresh!(1);
+  await expect.element(screen.getByText("#54232: Updated via SSE", { exact: true })).toBeVisible();
+  expect(threadCalls).toBeGreaterThan(initialThreadCalls);
+  expect(threadCasesCalls).toBeGreaterThan(initialThreadCasesCalls);
+});
+
 it("links, opens and unlinks a case without a project mapping on wide and narrow screens", async () => {
   const thread = threadWithHistory("case-details-actions", 1);
   let linked: typeof FogBugzThreadLink.Type | null = null;

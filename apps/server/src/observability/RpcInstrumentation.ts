@@ -33,6 +33,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.fogbugzThread]: "server",
   [WS_METHODS.fogbugzThreadCases]: "server",
   [WS_METHODS.fogbugzSubscribeThreadLinkRefreshes]: "server",
+  [WS_METHODS.fogbugzSubscribeThreadCaseRefreshes]: "server",
   [WS_METHODS.fogbugzSubscribeXtTimerRefreshes]: "server",
   [WS_METHODS.fogbugzLinkThread]: "server",
   [WS_METHODS.fogbugzCreateThread]: "server",

@@ -23,6 +23,7 @@ export function createFogBugzEnvironmentAtoms<R, E>(
   let nextSessionId = 0;
   const threadLinkStream = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "fogbugz:thread-link-refreshes",
+    idleTtlMs: 0,
     subscribe: (_input: Record<string, never>) =>
       subscribeDynamicWithSession(
         WS_METHODS.fogbugzSubscribeThreadLinkRefreshes,
@@ -53,8 +54,47 @@ export function createFogBugzEnvironmentAtoms<R, E>(
   );
   const threadLinkRefreshTrigger = ({ environmentId }: { environmentId: EnvironmentId }) =>
     threadLinkRevisions(environmentId);
+  const threadCaseStream = createEnvironmentSubscriptionAtomFamily(runtime, {
+    label: "fogbugz:thread-case-refreshes",
+    // Detach immediately on unmount so the server-side subscriber count drops without a 5-minute linger.
+    idleTtlMs: 0,
+    subscribe: (_input: Record<string, never>) =>
+      subscribeDynamicWithSession(
+        WS_METHODS.fogbugzSubscribeThreadCaseRefreshes,
+        () => Effect.succeed({}),
+        // Park per session if an older server lacks this optional refresh RPC, so reconnects resubscribe.
+        { onDefect: () => Effect.void },
+      ).pipe(
+        Stream.map(([session, revision]) => {
+          let sessionId = sessionIds.get(session);
+          if (sessionId === undefined) {
+            sessionId = nextSessionId += 1;
+            sessionIds.set(session, sessionId);
+          }
+          return `${sessionId}:${revision}`;
+        }),
+        Stream.changes,
+      ),
+  });
+  const threadCaseRevisions = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const manual = get(revisions(environmentId));
+      const linkPushed = AsyncResult.getOrElse(
+        get(threadLinkStream({ environmentId, input: {} })),
+        () => null,
+      );
+      const casePushed = AsyncResult.getOrElse(
+        get(threadCaseStream({ environmentId, input: {} })),
+        () => null,
+      );
+      return `${manual}|${linkPushed ?? ""}|${casePushed ?? ""}`;
+    }),
+  );
+  const threadCaseRefreshTrigger = ({ environmentId }: { environmentId: EnvironmentId }) =>
+    threadCaseRevisions(environmentId);
   const xtTimerStream = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "fogbugz:xt-timer-refreshes",
+    idleTtlMs: 0,
     subscribe: (_input: Record<string, never>) =>
       subscribeDynamicWithSession(WS_METHODS.fogbugzSubscribeXtTimerRefreshes, () =>
         Effect.succeed({}),
@@ -132,8 +172,7 @@ export function createFogBugzEnvironmentAtoms<R, E>(
     threadCases: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "fogbugz:thread-cases",
       tag: WS_METHODS.fogbugzThreadCases,
-      refreshTrigger: threadLinkRefreshTrigger,
-      refreshIntervalMs: 30_000,
+      refreshTrigger: threadCaseRefreshTrigger,
     }),
     issueCandidates: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "fogbugz:issue-candidates",
@@ -188,8 +227,7 @@ export function createFogBugzEnvironmentAtoms<R, E>(
     thread: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "fogbugz:thread",
       tag: WS_METHODS.fogbugzThread,
-      refreshTrigger: threadLinkRefreshTrigger,
-      refreshIntervalMs: 30_000,
+      refreshTrigger: threadCaseRefreshTrigger,
     }),
     connect: createEnvironmentRpcCommand(runtime, {
       label: "fogbugz:connect",

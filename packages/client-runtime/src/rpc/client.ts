@@ -85,6 +85,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.pullRequestsSubscribeRefreshes
   | typeof WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes
   | typeof WS_METHODS.fogbugzSubscribeThreadLinkRefreshes
+  | typeof WS_METHODS.fogbugzSubscribeThreadCaseRefreshes
   | typeof WS_METHODS.fogbugzSubscribeXtTimerRefreshes
   | typeof WS_METHODS.subscribeVcsStatus
   | typeof WS_METHODS.subscribeVcsBranch

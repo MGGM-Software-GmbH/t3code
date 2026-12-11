@@ -99,10 +99,14 @@ export class FogBugzService extends Context.Service<
     >;
     eventStreamCredentials: () => Effect.Effect<FogBugzEventStreamCredentials | null, FogBugzError>;
     invalidateResolvedStatuses: () => Effect.Effect<void>;
+    threadCaseSubscriberCount: () => Effect.Effect<number>;
+    notifyThreadCasesChanged: () => Effect.Effect<void>;
     xtTimerSubscriberCount: () => Effect.Effect<number>;
     notifyXtTimerChanged: () => Effect.Effect<void>;
     readonly subscribeAutomationConfigChanges: Stream.Stream<number>;
     readonly subscribeConnectionChanges: Stream.Stream<number>;
+    readonly subscribeThreadCaseSubscriberCount: Stream.Stream<number>;
+    readonly subscribeThreadCaseRefreshes: Stream.Stream<number>;
     readonly subscribeXtTimerSubscriberCount: Stream.Stream<number>;
     readonly subscribeXtTimerRefreshes: Stream.Stream<number>;
     assignmentEvents: (
@@ -348,6 +352,8 @@ export const layer = Layer.effect(
     const threadLinkRefreshes = yield* SubscriptionRef.make(0);
     const automationConfigChanges = yield* SubscriptionRef.make(0);
     const connectionChanges = yield* SubscriptionRef.make(0);
+    const threadCaseRefreshes = yield* SubscriptionRef.make(0);
+    const threadCaseSubscribers = yield* SubscriptionRef.make(0);
     const xtTimerRefreshes = yield* SubscriptionRef.make(0);
     const xtTimerSubscribers = yield* SubscriptionRef.make(0);
     const notifyAutomationConfigChanged = SubscriptionRef.update(
@@ -358,6 +364,10 @@ export const layer = Layer.effect(
       connectionChanges,
       (revision) => revision + 1,
     ).pipe(Effect.andThen(notifyAutomationConfigChanged));
+    const notifyThreadCasesChanged = SubscriptionRef.update(
+      threadCaseRefreshes,
+      (revision) => revision + 1,
+    );
     const notifyXtTimerChanged = SubscriptionRef.update(
       xtTimerRefreshes,
       (revision) => revision + 1,
@@ -459,6 +469,7 @@ export const layer = Layer.effect(
                   ),
                 ),
                 Effect.andThen(notifyConnectionChanged),
+                Effect.andThen(notifyThreadCasesChanged),
                 Effect.andThen(notifyXtTimerChanged),
               )
             : error.code === "project_groups_unsupported" ||
@@ -991,6 +1002,12 @@ export const layer = Layer.effect(
       invalidateResolvedStatuses: Effect.fn("FogBugz.invalidateResolvedStatuses")(function* () {
         yield* Effect.sync(clearResolvedStatusCache);
       }),
+      threadCaseSubscriberCount: Effect.fn("FogBugz.threadCaseSubscriberCount")(function* () {
+        return yield* SubscriptionRef.get(threadCaseSubscribers);
+      }),
+      notifyThreadCasesChanged: Effect.fn("FogBugz.notifyThreadCasesChanged")(function* () {
+        yield* notifyThreadCasesChanged;
+      }),
       xtTimerSubscriberCount: Effect.fn("FogBugz.xtTimerSubscriberCount")(function* () {
         return yield* SubscriptionRef.get(xtTimerSubscribers);
       }),
@@ -1002,6 +1019,19 @@ export const layer = Layer.effect(
       ),
       subscribeConnectionChanges: SubscriptionRef.changes(connectionChanges).pipe(
         Stream.filter((revision) => revision > 0),
+      ),
+      subscribeThreadCaseSubscriberCount: SubscriptionRef.changes(threadCaseSubscribers),
+      subscribeThreadCaseRefreshes: Stream.unwrap(
+        Effect.acquireRelease(
+          SubscriptionRef.update(threadCaseSubscribers, (count) => count + 1),
+          () => SubscriptionRef.update(threadCaseSubscribers, (count) => Math.max(0, count - 1)),
+        ).pipe(
+          Effect.as(
+            SubscriptionRef.changes(threadCaseRefreshes).pipe(
+              Stream.filter((revision) => revision > 0),
+            ),
+          ),
+        ),
       ),
       subscribeXtTimerSubscriberCount: SubscriptionRef.changes(xtTimerSubscribers),
       subscribeXtTimerRefreshes: Stream.unwrap(
@@ -1151,6 +1181,7 @@ export const layer = Layer.effect(
                 yield* registerVerifiedEndpoint;
                 yield* saveConnection(next, mcpRegistration);
                 yield* notifyConnectionChanged;
+                yield* notifyThreadCasesChanged;
                 yield* notifyXtTimerChanged;
                 return next;
               }
@@ -1215,6 +1246,7 @@ export const layer = Layer.effect(
               yield* secrets.remove(`fogbugz-${previous.id}`).pipe(Effect.mapError(storageError));
             if (!sameIdentity) yield* notifyThreadLinksChanged;
             yield* notifyConnectionChanged;
+            yield* notifyThreadCasesChanged;
             yield* notifyXtTimerChanged;
             return next;
           }),
@@ -1276,6 +1308,7 @@ export const layer = Layer.effect(
               yield* secrets.remove(`fogbugz-${previous.id}`).pipe(Effect.mapError(storageError));
             clearCachedSessionState();
             yield* notifyConnectionChanged;
+            yield* notifyThreadCasesChanged;
             yield* notifyXtTimerChanged;
             yield* notifyThreadLinksChanged;
           }),
