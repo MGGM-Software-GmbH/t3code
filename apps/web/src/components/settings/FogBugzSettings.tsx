@@ -10,6 +10,7 @@ import { Input } from "../ui/input";
 import { SecretInput } from "./SecretInput";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { FogBugzAutomationSettings } from "./FogBugzAutomationSettings";
+import { FogBugzCaseGitSettings } from "./FogBugzCaseGitSettings";
 
 export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentId }) {
   const uebersetzen = useGT();
@@ -252,6 +253,7 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
       </form>
       <SettingsSection title={uebersetzen`FogBugz automation`}>
         <FogBugzAutomationSettings />
+        <FogBugzCaseGitSettings />
       </SettingsSection>
     </>
   );

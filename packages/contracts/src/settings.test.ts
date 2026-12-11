@@ -231,6 +231,17 @@ describe("MGGM defaults", () => {
       decodeServerSettingsPatch({ fogbugzAutoSettle: "closed", fogbugzAutoAnalyze: "initial" }),
     ).toMatchObject({ fogbugzAutoSettle: "closed", fogbugzAutoAnalyze: "initial" });
     expect(() => decodeServerSettingsPatch({ fogbugzAutoAnalyze: "always" })).toThrow();
+    for (const invalidDir of ["/", "\\", "C:\\", "docs/.git/cases", "docs/.svn", "docs/\u0000x"]) {
+      expect(() => decodeServerSettingsPatch({ fogbugzCaseGitDirectory: invalidDir })).toThrow();
+      expect(() =>
+        decodeServerSettingsPatch({
+          projectSettingsOverrides: { [projectId]: { fogbugzCaseGitDirectory: invalidDir } },
+        }),
+      ).toThrow();
+    }
+    expect(
+      decodeServerSettingsPatch({ fogbugzCaseGitDirectory: "  " }).fogbugzCaseGitDirectory,
+    ).toBe("");
     expect(requiredScopesForServerSettingsPatch({ fogbugzAutoAnalyze: "assigned" })).toContain(
       "orchestration:operate",
     );

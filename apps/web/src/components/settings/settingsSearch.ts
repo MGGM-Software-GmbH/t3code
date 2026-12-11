@@ -602,6 +602,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["fogbugz cases assigned initial analysis agent"],
   },
   {
+    id: "fogbugz-case-git-directory",
+    title: msg("Case-Git checkout folder"),
+    to: "/settings/mggm",
+    scope: "environment-defaults",
+    searchTerms: ["fogbugz case git artifacts folder directory checkout"],
+  },
+  {
     id: "snooze-options",
     title: msg("Snooze options"),
     to: "/settings/threads",

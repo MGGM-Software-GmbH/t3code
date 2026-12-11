@@ -768,7 +768,7 @@ const layerServerRestart = Layer.effect(
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(
     Effect.flatMap(FogBugzAutomation.FogBugzAutomation, (service) => service.start()),
-  ).pipe(Layer.provide(FogBugzAutomation.layer)),
+  ).pipe(Layer.provide(FogBugzAutomation.layer.pipe(Layer.provide(ProjectStore.layer)))),
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,

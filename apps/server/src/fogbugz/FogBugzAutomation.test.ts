@@ -11,9 +11,11 @@ import {
 import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import {
   ThreadLaunchService,
   type ThreadLaunchInput,
@@ -44,14 +46,19 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
       defaultModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
       fogbugzAutoAnalyze: mode,
     } as ServerSettings,
+    legacyProjectModel: null as ServerSettings["defaultModelSelection"],
     cases: [{ ...caseState }],
+    linkedCases: undefined as Array<typeof caseState> | undefined,
     events: [
       { id: 1, verb: "Opened", assignedTo: 0, createdAt: eventAt },
       { id: 2, verb: "Assigned", assignedTo: 7, createdAt: eventAt },
     ],
     linked: false,
+    linkedCaseId: 42,
     active: false,
+    settled: false,
     failed: false,
+    snapshotCalls: [] as Array<{ includeAssigned?: boolean; includeLinked?: boolean } | undefined>,
     launches: [] as ThreadLaunchInput[],
     settles: [] as string[],
     unsettles: [] as string[],
@@ -60,6 +67,17 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
   const dependencies = Layer.mergeAll(
     Sqlite.layerMemory,
     Layer.mock(ServerSettingsService)({ getSettings: Effect.sync(() => state.settings) }),
+    Layer.mock(ProjectStoreV2)({
+      getShell: (id) =>
+        Effect.sync(() =>
+          state.legacyProjectModel === null
+            ? Option.none()
+            : Option.some({
+                id,
+                defaultModelSelection: state.legacyProjectModel,
+              } as never),
+        ),
+    }),
     Layer.mock(FogBugzService)({
       status: () =>
         Effect.succeed({
@@ -73,32 +91,38 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
           },
           projects: [{ projectId, fogbugzProjectId: 12, fogbugzProjectGroupId: null }],
         }),
-      automationSnapshot: () =>
-        Effect.succeed({
-          connection: {
-            id: "test",
-            baseUrl: "https://fogbugz.example/",
-            personId: 7,
-            personName: "Tester",
-            username: "tester",
-            authenticated: true,
-          },
-          mapping: "12",
-          cases: state.cases,
-          threads: state.linked
+      automationProjectIds: () => Effect.succeed([projectId]),
+      automationSnapshot: (_projectId, options) =>
+        Effect.sync(() => {
+          state.snapshotCalls.push(options);
+          const linked = state.linked
             ? [
                 {
                   threadId,
                   projectId,
-                  caseId: 42,
+                  caseId: state.linkedCaseId,
                   title: "Test",
-                  url: "https://fogbugz.example/default.asp?42",
+                  url: `https://fogbugz.example/default.asp?${state.linkedCaseId}`,
                 },
               ]
-            : [],
+            : [];
+          return {
+            connection: {
+              id: "test",
+              baseUrl: "https://fogbugz.example/",
+              personId: 7,
+              personName: "Tester",
+              username: "tester",
+              authenticated: true,
+            },
+            mapping: "12",
+            cases: state.cases,
+            linkedCases: state.linkedCases ?? (state.linked ? state.cases : []),
+            threads: linked,
+          };
         }),
       assignmentEvents: () => Effect.succeed(state.events),
-      prepareThread: () =>
+      prepareThread: (_input) =>
         Effect.succeed({
           ...caseState,
           title: "New case",
@@ -124,16 +148,28 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
     }),
     Layer.mock(ThreadManagementService)({
       getThreadShell: () =>
-        Effect.succeed({ activeRunId: state.active ? "run" : null, archivedAt: null } as never),
+        Effect.sync(
+          () =>
+            ({
+              activeRunId: state.active ? "run" : null,
+              archivedAt: null,
+              settledOverride: state.settled ? "settled" : null,
+              settledAt: state.settled ? eventAt : null,
+            }) as never,
+        ),
       settleThread: (input) =>
         Effect.sync(() => {
+          state.settled = true;
           state.settles.push(input.commandId);
           return { sequence: 1 };
         }),
       dispatch: (input) =>
         Effect.sync(() => {
-          state.unsettles.push(input.commandId);
-          if (input.type === "thread.unsettle") state.unsettleReasons.push(input.reason);
+          if (input.type === "thread.unsettle") {
+            state.settled = false;
+            state.unsettles.push(input.commandId);
+            state.unsettleReasons.push(input.reason);
+          }
           return { sequence: 1, storedEvents: [] };
         }),
     }),
@@ -144,6 +180,8 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
 describe("FogBugz automation", () => {
   it("distinguishes initial assignment, reassignment and comment-only events", () => {
     const opened = { id: 1, verb: "Opened", assignedTo: 0, createdAt: eventAt };
+    const directOpened = { id: 1, verb: "Opened", assignedTo: 7, createdAt: eventAt };
+    const openedForOther = { id: 1, verb: "Opened", assignedTo: 8, createdAt: eventAt };
     const initial = { id: 2, verb: "Assigned", assignedTo: 8, createdAt: eventAt };
     const assignment = { id: 3, verb: "Assigned", assignedTo: 7, createdAt: eventAt };
     const events = [
@@ -154,6 +192,10 @@ describe("FogBugz automation", () => {
       { id: 5, verb: "Assigned", assignedTo: 7, createdAt: eventAt },
     ];
     expect(analysisAssignment(events, 7, "initial", baselineAt)).toBeUndefined();
+    expect(analysisAssignment([directOpened], 7, "initial", baselineAt)).toBe(directOpened);
+    expect(
+      analysisAssignment([openedForOther, assignment], 7, "initial", baselineAt),
+    ).toBeUndefined();
     expect(analysisAssignment(events, 7, "assigned", baselineAt)).toBe(assignment);
     expect(analysisAssignment(events, 7, "assigned", "2026-10-31T00:00:00.000Z")).toBeUndefined();
     expect(analysisAssignment([opened, assignment], 7, "initial", baselineAt)).toBe(assignment);
@@ -196,6 +238,7 @@ describe("FogBugz automation", () => {
         expect(test.state.launches[0]).toMatchObject({
           projectId,
           interactionMode: "plan",
+          runtimeMode: "approval-required",
           modelSelection: test.state.settings.defaultModelSelection,
           reuseExistingThread: true,
         });
@@ -258,6 +301,7 @@ describe("FogBugz automation", () => {
     return Effect.gen(function* () {
       const service = yield* FogBugzAutomation;
       yield* service.run();
+      expect(test.state.snapshotCalls).toEqual([{ includeAssigned: false, includeLinked: true }]);
       test.state.cases[0] = { ...caseState, resolved: true, eventId: 3 };
       test.state.active = true;
       yield* service.run();
@@ -274,6 +318,42 @@ describe("FogBugz automation", () => {
       expect(test.state.launches).toHaveLength(0);
     }).pipe(Effect.provide(test.service));
   });
+
+  it.effect(
+    "baselines already resolved threads, avoids re-settling resolved-to-closed, and unsettles only settled threads",
+    () => {
+      const test = fixture("never");
+      test.state.settings = {
+        ...test.state.settings,
+        fogbugzAutoSettle: "resolved",
+        fogbugzAutoUnsettle: true,
+      };
+      test.state.linked = true;
+      test.state.cases[0] = { ...caseState, resolved: true, open: true, eventId: 3 };
+      return Effect.gen(function* () {
+        const service = yield* FogBugzAutomation;
+        // Initial observation of an already-resolved case records a baseline without settling.
+        yield* service.run();
+        expect(test.state.settles).toHaveLength(0);
+        // Closing an already-resolved case under fogbugzAutoSettle="resolved" must not settle again.
+        test.state.cases[0] = { ...caseState, resolved: true, open: false, eventId: 4 };
+        yield* service.run();
+        expect(test.state.settles).toHaveLength(0);
+        // Reactivating a thread that was never settled must not pin or mark it reactivated.
+        test.state.cases[0] = { ...caseState, resolved: false, open: true, eventId: 5 };
+        yield* service.run();
+        expect(test.state.unsettles).toHaveLength(0);
+        // Resolving from open settles once; closing after manual unsettle does not settle again.
+        test.state.cases[0] = { ...caseState, resolved: true, open: true, eventId: 6 };
+        yield* service.run();
+        expect(test.state.settles).toHaveLength(1);
+        test.state.settled = false;
+        test.state.cases[0] = { ...caseState, resolved: true, open: false, eventId: 7 };
+        yield* service.run();
+        expect(test.state.settles).toHaveLength(1);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
 
   it.effect("waits for closed status and respects project opt-outs", () => {
     const test = fixture("never");
@@ -292,12 +372,94 @@ describe("FogBugz automation", () => {
       test.state.cases[0] = { ...caseState, resolved: true, open: false, eventId: 4 };
       yield* service.run();
       expect(test.state.settles).toHaveLength(0);
+      // Re-enabling baselines the closed state without settling retroactively, then settles on the next close.
       test.state.settings = { ...test.state.settings, projectSettingsOverrides: {} };
+      yield* service.run();
+      expect(test.state.settles).toHaveLength(0);
+      test.state.cases[0] = { ...caseState, resolved: false, open: true, eventId: 5 };
+      yield* service.run();
+      test.state.cases[0] = { ...caseState, resolved: true, open: false, eventId: 6 };
       yield* service.run();
       yield* service.run();
       expect(test.state.settles).toHaveLength(1);
     }).pipe(Effect.provide(test.service));
   });
+
+  it.effect(
+    "isolates missing default model and auto-analyze launch failures from linked-thread settling",
+    () => {
+      const test = fixture("initial");
+      test.state.settings = {
+        ...test.state.settings,
+        fogbugzAutoSettle: "resolved",
+      };
+      test.state.linked = true;
+      test.state.linkedCaseId = 99;
+      test.state.linkedCases = [{ ...caseState, id: 99, projectId: 77, eventId: 1 }];
+      return Effect.gen(function* () {
+        const service = yield* FogBugzAutomation;
+        yield* TestClock.setTime(Date.parse(baselineAt));
+        yield* service.run();
+        const model = test.state.settings.defaultModelSelection;
+        test.state.settings = { ...test.state.settings, defaultModelSelection: null };
+        test.state.cases[0] = { ...caseState, id: 43 };
+        test.state.linkedCases = [
+          { ...caseState, id: 99, projectId: 77, resolved: true, eventId: 2 },
+        ];
+        yield* service.run();
+        expect(test.state.launches).toHaveLength(0);
+        // Cross-project linked thread still settles even though auto-analyze lacks a model.
+        expect(test.state.settles).toHaveLength(1);
+        test.state.settings = { ...test.state.settings, defaultModelSelection: model };
+        test.state.failed = true;
+        yield* service.run();
+        expect(test.state.launches).toHaveLength(1);
+        test.state.failed = false;
+        yield* service.run();
+        expect(test.state.launches).toHaveLength(2);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
+
+  it.effect(
+    "resolves legacy project default model and prunes removed threads plus excess case entries",
+    () => {
+      const test = fixture("initial");
+      const legacyModel = { instanceId: ProviderInstanceId.make("codex"), model: "legacy-project" };
+      test.state.settings = {
+        ...test.state.settings,
+        defaultModelSelection: null,
+        projectSettingsFolded: false,
+        fogbugzAutoSettle: "resolved",
+      };
+      test.state.legacyProjectModel = legacyModel;
+      test.state.linked = true;
+      return Effect.gen(function* () {
+        const service = yield* FogBugzAutomation;
+        yield* TestClock.setTime(Date.parse(baselineAt));
+        test.state.cases = Array.from({ length: 1_005 }, (_, index) => ({
+          ...caseState,
+          id: index + 1,
+          eventId: index + 1,
+        }));
+        yield* service.run();
+        test.state.linked = false;
+        test.state.cases = [{ ...caseState, id: 2_000, eventId: 2_000 }];
+        yield* service.run();
+        expect(test.state.launches).toHaveLength(1);
+        expect(test.state.launches[0]!.modelSelection).toEqual(legacyModel);
+        const sql = yield* SqlClient.SqlClient;
+        const rows = yield* sql<{
+          payload: string;
+        }>`SELECT payload FROM fogbugz_automation WHERE project_id = ${projectId}`;
+        const cursor = JSON.parse(rows[0]!.payload);
+        expect(Object.keys(cursor.threads)).toEqual([]);
+        expect(Object.keys(cursor.cases)).toHaveLength(1_000);
+        expect(cursor.cases["2000"]).toBeDefined();
+        expect(cursor.cases["1"]).toBeUndefined();
+      }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(test.dependencies))));
+    },
+  );
 
   it.effect("retains an unprocessed assignment when a launch prerequisite is missing", () => {
     const test = fixture();

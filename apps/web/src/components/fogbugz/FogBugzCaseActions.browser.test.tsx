@@ -612,6 +612,22 @@ it("saves global and project FogBugz automation choices", async () => {
   await vi.waitFor(() =>
     expect(patches).toContainEqual(expect.objectContaining({ fogbugzAutoAnalyze: "initial" })),
   );
+  const globalDirectoryInput = page.getByRole("textbox", { name: "Case-Git checkout folder" });
+  await expect.element(globalDirectoryInput).toBeVisible();
+  const patchCountBeforeInvalid = patches.length;
+  await userEvent.fill(globalDirectoryInput, "docs/.git");
+  await userEvent.tab();
+  await expect
+    .element(page.getByText("Use an empty value or a directory path", { exact: false }))
+    .toBeVisible();
+  expect(patches).toHaveLength(patchCountBeforeInvalid);
+  await userEvent.fill(globalDirectoryInput, "docs/cases");
+  await userEvent.tab();
+  await vi.waitFor(() =>
+    expect(patches).toContainEqual(
+      expect.objectContaining({ fogbugzCaseGitDirectory: "docs/cases" }),
+    ),
+  );
   await page.screenshot({ path: ".t3/fogbugz-settings-wide.png" });
   await page.viewport(390, 900);
   screen.container.className = "h-[900px] w-[390px]";

@@ -814,7 +814,9 @@ describe("FogBugz integration persistence and access", () => {
         expect(queries.at(-1)).toContain("(project:=12 area:=1)");
         area = 2;
         expect((yield* service.threadCases()).map((item) => item.case.id)).toEqual([42]);
-        expect((yield* service.automationSnapshot(projectId)).cases).toEqual([]);
+        const movedSnapshot = yield* service.automationSnapshot(projectId);
+        expect(movedSnapshot.cases).toEqual([]);
+        expect(movedSnapshot.linkedCases.map((item) => item.id)).toEqual([42]);
         expect((yield* service.caseGitRepository(threadId)).caseId).toBe(42);
         yield* sql`INSERT INTO fogbugz_automation (project_id, payload) VALUES (${projectId}, '{}')`;
         yield* service.linkProject({ projectId, fogbugzProjectId: 12, fogbugzAreaId: 2 });
@@ -940,10 +942,12 @@ describe("FogBugz integration persistence and access", () => {
     return Effect.gen(function* () {
       using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
         const parameters = new URLSearchParams(String(init?.body));
-        if (parameters.get("cmd") === "listStatuses")
+        if (parameters.get("cmd") === "listStatuses") {
+          queries.push("listStatuses");
           return new Response(
             "<response><statuses><status><ixStatus>9</ixStatus></status></statuses></response>",
           );
+        }
         if (parameters.get("cols")?.startsWith("ixBug,ixProject,ixArea,ixStatus,")) {
           const query = parameters.get("q")!;
           queries.push(query);
@@ -964,11 +968,46 @@ describe("FogBugz integration persistence and access", () => {
       expect(snapshot.cases).toHaveLength(201);
       expect(new Set(snapshot.cases.map((item) => item.id)).size).toBe(201);
       expect(queries).toEqual([
-        "(project:=12) assignedto:me case:1..2147483647",
-        "(project:=12) assignedto:me case:1..300",
+        "listStatuses",
+        '(project:=12) status:open assignedto:me case:1..2147483647 orderby:"-ixBug"',
+        '(project:=12) status:open assignedto:me case:1..300 orderby:"-ixBug"',
       ]);
     }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
   });
+  it.effect(
+    "returns linked case states for unmapped projects and skips assigned scans when auto-analyze is off",
+    () => {
+      const test = fixture();
+      const queries: string[] = [];
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+          const parameters = new URLSearchParams(String(init?.body));
+          if (parameters.get("cmd") === "listStatuses") {
+            return new Response(
+              "<response><statuses><status><ixStatus>9</ixStatus></status></statuses></response>",
+            );
+          }
+          if (parameters.get("cols")?.startsWith("ixBug,ixProject,ixArea,ixStatus,")) {
+            queries.push(parameters.get("q")!);
+            return new Response(
+              "<response><cases><case><ixBug>42</ixBug><ixProject>12</ixProject><ixArea>1</ixArea><ixStatus>1</ixStatus><fOpen>true</fOpen><ixPersonAssignedTo>7</ixPersonAssignedTo><ixBugEventLatest>2</ixBugEventLatest><dtOpened>2026-10-30T12:00:00Z</dtOpened></case></cases></response>",
+            );
+          }
+          return test.fetch(url, init);
+        });
+        yield* seed;
+        const service = yield* FogBugzService;
+        yield* service.connect(credentials);
+        yield* service.linkThread({ threadId, caseId: 42 });
+        expect(yield* service.automationProjectIds()).toEqual([projectId]);
+        const snapshot = yield* service.automationSnapshot(projectId, { includeAssigned: false });
+        expect(snapshot.cases).toEqual([]);
+        expect(snapshot.linkedCases.map((item) => item.id)).toEqual([42]);
+        expect(snapshot.threads.map((thread) => thread.threadId)).toEqual([threadId]);
+        expect(queries).toEqual(["(case:42)"]);
+      }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+    },
+  );
   it.effect("batches accessible linked cases even after a project move", () => {
     const test = fixture();
     return Effect.gen(function* () {

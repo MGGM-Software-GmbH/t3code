@@ -1322,10 +1322,31 @@ export const ProjectProviderInstanceOverride = Schema.Struct({
 });
 export type ProjectProviderInstanceOverride = typeof ProjectProviderInstanceOverride.Type;
 
+const FOGBUGZ_CASE_GIT_CONTROL_CHARS_RE = /[\u0000-\u001f]/;
+const FOGBUGZ_CASE_GIT_ROOT_RE = /^(?:[/\\]+|[a-zA-Z]:[/\\]*)$/;
+
+/** Rejects control characters, bare filesystem roots, and .git/.svn segments before saving. */
+export function isValidFogBugzCaseGitDirectory(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed === "") return true;
+  if (FOGBUGZ_CASE_GIT_CONTROL_CHARS_RE.test(trimmed) || FOGBUGZ_CASE_GIT_ROOT_RE.test(trimmed)) {
+    return false;
+  }
+  return !trimmed.split(/[/\\]/).some((segment) => segment === ".git" || segment === ".svn");
+}
+
+export const FogBugzCaseGitDirectory = TrimmedString.check(
+  Schema.makeFilter(isValidFogBugzCaseGitDirectory, {
+    title: "valid FogBugz Case-Git directory",
+    description:
+      "Must not contain control characters, point to a filesystem root, or include .git or .svn segments.",
+  }),
+);
+
 /** Absent keys inherit; null is a value for nullable settings.
  * providerInstances overrides fields per instance; other keys replace the whole setting. */
 export const ProjectSettingsOverrides = Schema.Struct({
-  fogbugzCaseGitDirectory: Schema.optionalKey(TrimmedString),
+  fogbugzCaseGitDirectory: Schema.optionalKey(FogBugzCaseGitDirectory),
   fogbugzAutoLink: Schema.optionalKey(Schema.Boolean),
   fogbugzAutoSettle: Schema.optionalKey(Schema.Literals(["never", "resolved", "closed"])),
   fogbugzAutoUnsettle: Schema.optionalKey(Schema.Boolean),
@@ -2389,7 +2410,7 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
-  fogbugzCaseGitDirectory: Schema.optionalKey(TrimmedString),
+  fogbugzCaseGitDirectory: Schema.optionalKey(FogBugzCaseGitDirectory),
   fogbugzAutoLink: Schema.optionalKey(Schema.Boolean),
   fogbugzAutoSettle: Schema.optionalKey(Schema.Literals(["never", "resolved", "closed"])),
   fogbugzAutoUnsettle: Schema.optionalKey(Schema.Boolean),

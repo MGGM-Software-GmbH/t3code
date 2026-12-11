@@ -1714,12 +1714,16 @@ export class FogBugzApi {
       }));
   }
 
-  async caseStates(token: string, query: string) {
+  async resolvedStatusIds(token: string): Promise<ReadonlySet<number>> {
     const statuses = child(
       await this.request({ cmd: "listStatuses", token, fResolved: "1" }),
       "statuses",
     );
-    const resolved = new Set(statuses.children.map((status) => id(value(status, "ixStatus"))));
+    return new Set(statuses.children.map((status) => id(value(status, "ixStatus"))));
+  }
+
+  async caseStates(token: string, query: string, resolvedStatusIds?: ReadonlySet<number>) {
+    const resolved = resolvedStatusIds ?? (await this.resolvedStatusIds(token));
     const cases = child(
       await this.request({
         cmd: "search",

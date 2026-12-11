@@ -18988,6 +18988,7 @@
     "/FB12345; empty keeps per-thread checkouts. For SVN projects, adding this folder to svn:ignore is recommended."
   ],
   "b2902e7cd64fee60": "Separate per-thread checkouts",
+  "5917bf4419cd7bec": "Use an empty value or a directory path that is not a filesystem root and does not contain control characters, .git, or .svn.",
   "35be0309491c34c8": "FogBugz project or group",
   "f6db4e15d7516603": ["FogBugz project for ", ["wert1"]],
   "2e17df79c02c38bb": "FogBugz project",

@@ -64,11 +64,16 @@ export class FogBugzService extends Context.Service<
     status: () => Effect.Effect<typeof FogBugzStatus.Type, FogBugzError>;
     threadCases: () => Effect.Effect<ReadonlyArray<typeof FogBugzThreadCase.Type>, FogBugzError>;
     caseThreadIds: (caseId: number) => Effect.Effect<ReadonlyArray<ThreadId>, FogBugzError>;
-    automationSnapshot: (projectId: ProjectId) => Effect.Effect<
+    automationProjectIds: () => Effect.Effect<ReadonlyArray<ProjectId>, FogBugzError>;
+    automationSnapshot: (
+      projectId: ProjectId,
+      options?: { readonly includeAssigned?: boolean; readonly includeLinked?: boolean },
+    ) => Effect.Effect<
       {
         connection: FogBugzConnection;
         mapping: string;
         cases: ReadonlyArray<FogBugzCaseState>;
+        linkedCases: ReadonlyArray<FogBugzCaseState>;
         threads: ReadonlyArray<typeof FogBugzThreadLink.Type>;
       },
       FogBugzError
@@ -519,58 +524,124 @@ export const layer = Layer.effect(
         }
         return result;
       }),
-      automationSnapshot: Effect.fn("FogBugz.automationSnapshot")(function* (projectId) {
+      automationProjectIds: Effect.fn("FogBugz.automationProjectIds")(function* () {
+        const rows = yield* sql<{ projectId: ProjectId }>`
+          SELECT links.project_id AS "projectId"
+          FROM fogbugz_projects links
+          JOIN projection_projects project ON project.project_id = links.project_id
+          WHERE project.deleted_at IS NULL
+          UNION
+          SELECT links.project_id AS "projectId"
+          FROM fogbugz_project_groups links
+          JOIN projection_projects project ON project.project_id = links.project_id
+          WHERE project.deleted_at IS NULL
+          UNION
+          SELECT links.project_id AS "projectId"
+          FROM fogbugz_threads links
+          JOIN orchestration_v2_projection_threads thread ON thread.thread_id = links.thread_id
+          JOIN projection_projects project ON project.project_id = links.project_id
+          WHERE thread.deleted_at IS NULL AND thread.archived_at IS NULL AND project.deleted_at IS NULL
+        `.pipe(Effect.mapError(storageError));
+        return rows.map((row) => row.projectId);
+      }),
+      automationSnapshot: Effect.fn("FogBugz.automationSnapshot")(function* (projectId, options) {
         const { current } = yield* authenticated();
+        const includeAssigned = options?.includeAssigned !== false;
+        const includeLinked = options?.includeLinked !== false;
         const links = yield* resolveProjectLinks(
           (yield* projectLinks()).filter((link) => link.projectId === projectId),
         );
-        const threads = (yield* threadLinks()).filter((thread) => thread.projectId === projectId);
-        if (!links.length) return { connection: current, mapping: "", cases: [], threads: [] };
-        const scope = projectScope(links);
-        const cases: FogBugzCaseState[] = [];
-        // Page by case number, which is stable while assignments and statuses change.
-        let before = 2147483647;
-        while (true) {
-          const page = yield* call((api, token) =>
-            api.caseStates(token, `(${scope}) assignedto:me case:1..${before}`),
-          );
-          cases.push(...page.slice(0, 200));
-          if (page.length <= 200) break;
-          const next = page[199]!.id;
-          if (
-            next >= before ||
-            page.some((item, index) => index > 0 && item.id >= page[index - 1]!.id)
-          )
-            return yield* new FogBugzError({ code: "response" });
-          before = next - 1;
+        const threads = includeLinked
+          ? (yield* threadLinks()).filter((thread) => thread.projectId === projectId)
+          : [];
+        const fetchAssigned = includeAssigned && links.length > 0;
+        if (!fetchAssigned && !threads.length) {
+          return { connection: current, mapping: "", cases: [], linkedCases: [], threads: [] };
         }
-        const missing = [...new Set(threads.map((thread) => thread.caseId))].filter(
-          (caseId) => !cases.some((item) => item.id === caseId),
+        let resolvedStatuses: ReadonlySet<number> | undefined;
+        const loadResolvedStatuses = () =>
+          resolvedStatuses !== undefined
+            ? Effect.succeed(resolvedStatuses)
+            : call((api, token) => api.resolvedStatusIds(token)).pipe(
+                Effect.tap((loaded) =>
+                  Effect.sync(() => {
+                    resolvedStatuses = loaded;
+                  }),
+                ),
+              );
+        const fetchedAssigned: FogBugzCaseState[] = [];
+        if (fetchAssigned) {
+          const scope = projectScope(links);
+          const resolved = yield* loadResolvedStatuses();
+          // Page descending by case number; status:open excludes closed history while working with custom active names.
+          let before = 2147483647;
+          while (true) {
+            const page = yield* call((api, token) =>
+              api.caseStates(
+                token,
+                `(${scope}) status:open assignedto:me case:1..${before} orderby:"-ixBug"`,
+                resolved,
+              ),
+            );
+            fetchedAssigned.push(...page.slice(0, 200));
+            if (page.length <= 200) break;
+            const next = page[199]!.id;
+            if (
+              next >= before ||
+              page.some((item, index) => index > 0 && item.id >= page[index - 1]!.id)
+            )
+              return yield* new FogBugzError({ code: "response" });
+            before = next - 1;
+          }
+        }
+        const byId = new Map<number, FogBugzCaseState>(
+          fetchedAssigned.map((item) => [item.id, item]),
         );
-        for (let offset = 0; offset < missing.length; offset += 100) {
-          cases.push(
-            ...(yield* call((api, token) =>
+        const linkedIds = [...new Set(threads.map((thread) => thread.caseId))];
+        const missing = linkedIds.filter((caseId) => !byId.has(caseId));
+        if (missing.length > 0) {
+          const resolved = yield* loadResolvedStatuses();
+          for (let offset = 0; offset < missing.length; offset += 100) {
+            const batch = yield* call((api, token) =>
               api.caseStates(
                 token,
                 `(${missing
                   .slice(offset, offset + 100)
                   .map((caseId) => `case:${caseId}`)
                   .join(" OR ")})`,
+                resolved,
               ),
-            )),
-          );
+            );
+            for (const item of batch) {
+              byId.set(item.id, item);
+            }
+          }
         }
+        // Keep auto-analyze candidates restricted to the configured project/area scope, while
+        // linked threads always receive their case state so settle/unsettle follow cross-scope links.
+        const cases = fetchedAssigned.filter((item) =>
+          links.some((link) => matchesCase(link, item)),
+        );
+        const linkedCases = linkedIds.flatMap((caseId) => {
+          const item = byId.get(caseId);
+          return item === undefined ? [] : [item];
+        });
         return {
           connection: current,
           mapping: links
-            .toSorted((left, right) => left.fogbugzProjectId - right.fogbugzProjectId)
+            .toSorted(
+              (left, right) =>
+                left.fogbugzProjectId - right.fogbugzProjectId ||
+                (left.fogbugzAreaId ?? -1) - (right.fogbugzAreaId ?? -1),
+            )
             .map((link) =>
               link.fogbugzAreaId === null
                 ? String(link.fogbugzProjectId)
                 : `${link.fogbugzProjectId}:${link.fogbugzAreaId}`,
             )
             .join(","),
-          cases: cases.filter((item) => links.some((link) => matchesCase(link, item))),
+          cases,
+          linkedCases,
           threads,
         };
       }),
