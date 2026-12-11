@@ -10,9 +10,14 @@ import {
 } from "@t3tools/contracts";
 import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import { vi } from "vite-plus/test";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
@@ -21,6 +26,13 @@ import {
   type ThreadLaunchInput,
 } from "../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import {
+  buildFogBugzEventsUrl,
+  createSseParser,
+  parseFogBugzSseEvent,
+  parseRetryAfterMs,
+  type RawSseFrame,
+} from "./FogBugzEvents.ts";
 import { FogBugzService } from "./FogBugzService.ts";
 import { FogBugzAutomation, analysisAssignment, layer } from "./FogBugzAutomation.ts";
 
@@ -39,6 +51,50 @@ const caseState = {
   openedAt: eventAt,
 };
 
+function createTestSignal<Value>(initial: Value) {
+  let current = initial;
+  const listeners = new Set<(value: Value) => void>();
+  return {
+    get: () => Effect.sync(() => current),
+    set: (next: Value) =>
+      Effect.sync(() => {
+        current = next;
+        for (const listener of listeners) {
+          listener(next);
+        }
+      }),
+    update: (transform: (value: Value) => Value) =>
+      Effect.sync(() => {
+        current = transform(current);
+        for (const listener of listeners) {
+          listener(current);
+        }
+      }),
+    changes: (emitInitial: boolean) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const queue = yield* Queue.unbounded<Value>();
+          const listener = (value: Value) => {
+            Queue.offerUnsafe(queue, value);
+          };
+          yield* Effect.acquireRelease(
+            Effect.sync(() => {
+              listeners.add(listener);
+              if (emitInitial) {
+                Queue.offerUnsafe(queue, current);
+              }
+            }),
+            () =>
+              Effect.sync(() => {
+                listeners.delete(listener);
+              }),
+          );
+          return Stream.fromQueue(queue);
+        }),
+      ),
+  };
+}
+
 function fixture(mode: "initial" | "assigned" | "never" = "initial") {
   const state = {
     settings: {
@@ -46,6 +102,12 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
       defaultModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
       fogbugzAutoAnalyze: mode,
     } as ServerSettings,
+    connectionId: "test",
+    baseUrl: "https://fogbugz.example/",
+    personId: 7,
+    authenticated: true,
+    token: "secret-api-token",
+    projectMapped: true,
     legacyProjectModel: null as ServerSettings["defaultModelSelection"],
     cases: [{ ...caseState }],
     linkedCases: undefined as Array<typeof caseState> | undefined,
@@ -58,15 +120,35 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
     active: false,
     settled: false,
     failed: false,
+    invalidatedStatuses: 0,
+    xtTimerNotifications: 0,
+    snapshotBatchCalls: 0,
     snapshotCalls: [] as Array<{ includeAssigned?: boolean; includeLinked?: boolean } | undefined>,
     launches: [] as ThreadLaunchInput[],
     settles: [] as string[],
     unsettles: [] as string[],
     unsettleReasons: [] as string[],
   };
+  const settingsSignal = createTestSignal(0);
+  const automationConfigSignal = createTestSignal(0);
+  const connectionChangeSignal = createTestSignal(0);
+  const xtTimerSubscribersSignal = createTestSignal(0);
+  const currentConnection = () => ({
+    id: state.connectionId,
+    baseUrl: state.baseUrl,
+    personId: state.personId,
+    personName: "Tester",
+    username: "tester",
+    authenticated: state.authenticated,
+  });
   const dependencies = Layer.mergeAll(
     Sqlite.layerMemory,
-    Layer.mock(ServerSettingsService)({ getSettings: Effect.sync(() => state.settings) }),
+    Layer.mock(ServerSettingsService)({
+      getSettings: Effect.sync(() => state.settings),
+      subscribeChanges: Effect.succeed(
+        settingsSignal.changes(false).pipe(Stream.map(() => state.settings)),
+      ),
+    }),
     Layer.mock(ProjectStoreV2)({
       getShell: (id) =>
         Effect.sync(() =>
@@ -80,47 +162,67 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
     }),
     Layer.mock(FogBugzService)({
       status: () =>
-        Effect.succeed({
-          connection: {
-            id: "test",
-            baseUrl: "https://fogbugz.example/",
-            personId: 7,
-            personName: "Tester",
-            username: "tester",
-            authenticated: true,
-          },
-          projects: [{ projectId, fogbugzProjectId: 12, fogbugzProjectGroupId: null }],
-        }),
-      automationProjectIds: () => Effect.succeed([projectId]),
-      automationSnapshot: (_projectId, options) =>
+        Effect.sync(() => ({
+          connection: currentConnection(),
+          projects: state.projectMapped
+            ? [{ projectId, fogbugzProjectId: 12, fogbugzProjectGroupId: null }]
+            : [],
+        })),
+      automationProjectIds: () =>
+        Effect.sync(() => (state.projectMapped || state.linked ? [projectId] : [])),
+      automationSnapshots: (requests) =>
         Effect.sync(() => {
-          state.snapshotCalls.push(options);
-          const linked = state.linked
-            ? [
-                {
-                  threadId,
-                  projectId,
-                  caseId: state.linkedCaseId,
-                  title: "Test",
-                  url: `https://fogbugz.example/default.asp?${state.linkedCaseId}`,
-                },
-              ]
-            : [];
-          return {
-            connection: {
-              id: "test",
-              baseUrl: "https://fogbugz.example/",
-              personId: 7,
-              personName: "Tester",
-              username: "tester",
-              authenticated: true,
-            },
-            mapping: "12",
-            cases: state.cases,
-            linkedCases: state.linkedCases ?? (state.linked ? state.cases : []),
-            threads: linked,
-          };
+          state.snapshotBatchCalls += 1;
+          const result = new Map();
+          for (const request of requests) {
+            state.snapshotCalls.push({
+              includeAssigned: request.includeAssigned,
+              includeLinked: request.includeLinked,
+            });
+            const linked = state.linked
+              ? [
+                  {
+                    threadId,
+                    projectId: request.projectId,
+                    caseId: state.linkedCaseId,
+                    title: "Test",
+                    url: `${state.baseUrl}default.asp?${state.linkedCaseId}`,
+                  },
+                ]
+              : [];
+            result.set(request.projectId, {
+              connection: currentConnection(),
+              mapping: state.projectMapped ? "12" : "",
+              cases: state.cases,
+              linkedCases: state.linkedCases ?? (state.linked ? state.cases : []),
+              threads: linked,
+            });
+          }
+          return result;
         }),
+      eventStreamCredentials: () =>
+        Effect.sync(() =>
+          state.authenticated
+            ? {
+                connectionId: state.connectionId,
+                baseUrl: state.baseUrl,
+                personId: state.personId,
+                token: state.token,
+              }
+            : null,
+        ),
+      invalidateResolvedStatuses: () =>
+        Effect.sync(() => {
+          state.invalidatedStatuses += 1;
+        }),
+      xtTimerSubscriberCount: () => xtTimerSubscribersSignal.get(),
+      notifyXtTimerChanged: () =>
+        Effect.sync(() => {
+          state.xtTimerNotifications += 1;
+        }),
+      subscribeAutomationConfigChanges: automationConfigSignal.changes(false),
+      subscribeConnectionChanges: connectionChangeSignal.changes(false),
+      subscribeXtTimerSubscriberCount: xtTimerSubscribersSignal.changes(true),
       assignmentEvents: () => Effect.succeed(state.events),
       prepareThread: (_input) =>
         Effect.succeed({
@@ -174,7 +276,78 @@ function fixture(mode: "initial" | "assigned" | "never" = "initial") {
         }),
     }),
   ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
-  return { state, dependencies, service: layer.pipe(Layer.provide(dependencies)) };
+  return {
+    state,
+    dependencies,
+    service: layer.pipe(Layer.provide(dependencies)),
+    emitSettings: () => settingsSignal.update((value) => value + 1),
+    emitConfigChange: () => automationConfigSignal.update((value) => value + 1),
+    emitConnectionChange: () =>
+      connectionChangeSignal
+        .update((value) => value + 1)
+        .pipe(Effect.andThen(automationConfigSignal.update((value) => value + 1))),
+    setXtTimerSubscribers: (count: number) => xtTimerSubscribersSignal.set(count),
+  };
+}
+
+interface RecordedSseRequest {
+  readonly url: string;
+  readonly method: string | undefined;
+  readonly headers: Headers;
+  readonly signal: AbortSignal | null | undefined;
+  readonly push: (text: string) => void;
+  readonly close: () => void;
+}
+
+const flushMicrotasks = Effect.gen(function* () {
+  for (let step = 0; step < 8; step += 1) {
+    yield* Effect.promise(() => Promise.resolve());
+    yield* Effect.yieldNow;
+  }
+});
+
+function createSseMockFetch(
+  responder?: (attempt: number, request: RecordedSseRequest) => Response | undefined,
+) {
+  const encoder = new TextEncoder();
+  const requests: RecordedSseRequest[] = [];
+  const impl: typeof globalThis.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const headers = new Headers(init?.headers);
+    let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controllerRef = controller;
+      },
+    });
+    const recorded: RecordedSseRequest = {
+      url,
+      method: init?.method,
+      headers,
+      signal: init?.signal,
+      push: (text) => {
+        controllerRef?.enqueue(encoder.encode(text));
+      },
+      close: () => {
+        try {
+          controllerRef?.close();
+        } catch {
+          // Ignore closing an already cancelled stream in tests.
+        }
+      },
+    };
+    const attempt = requests.length;
+    requests.push(recorded);
+    const custom = responder?.(attempt, recorded);
+    if (custom !== undefined) {
+      return custom;
+    }
+    return new Response(stream, {
+      status: 200,
+      headers: { "content-type": "text/event-stream; charset=utf-8" },
+    });
+  };
+  return { requests, impl };
 }
 
 describe("FogBugz automation", () => {
@@ -477,4 +650,413 @@ describe("FogBugz automation", () => {
       expect(test.state.launches).toHaveLength(1);
     }).pipe(Effect.provide(test.service));
   });
+
+  it("parses SSE contract v1 URLs, split UTF-8/CRLF frames, comments, events, and Retry-After", () => {
+    expect(buildFogBugzEventsUrl("https://fogbugz.example/sub/", ["xt_timer", "cases"])).toBe(
+      "https://fogbugz.example/sub/events/stream?topics=cases,xt_timer",
+    );
+    expect(buildFogBugzEventsUrl("https://fogbugz.example", ["cases", "cases"])).toBe(
+      "https://fogbugz.example/events/stream?topics=cases",
+    );
+
+    const frames: RawSseFrame[] = [];
+    const parser = createSseParser((frame) => frames.push(frame));
+    const encoder = new TextEncoder();
+    const umlautBytes = encoder.encode("Ü");
+    expect(parser.push(encoder.encode("\uFEFF: keepalive\r\n\r\n"))).toBe(true);
+    expect(parser.push(encoder.encode("id: srv-1:1\revent: ready\r"))).toBe(true);
+    expect(
+      parser.push(
+        encoder.encode(
+          '\ndata: {"serverInstanceId":"srv-1","personId":7,"topics":["cases"],"ts":"2026-12-11T12:30:00Z"}\r\n\r\n',
+        ),
+      ),
+    ).toBe(true);
+    expect(parser.push(encoder.encode("id: bad\0id\nevent: note\ndata: "))).toBe(true);
+    expect(parser.push(umlautBytes.slice(0, 1))).toBe(true);
+    expect(parser.push(umlautBytes.slice(1))).toBe(true);
+    expect(parser.push(encoder.encode("\ndata: line2\n\n"))).toBe(true);
+    // Unterminated trailing frame is discarded on flush.
+    expect(parser.push(encoder.encode("id: srv-1:9\nevent: resync\ndata: {}"))).toBe(true);
+    parser.flush();
+
+    expect(frames).toEqual([
+      {
+        id: "srv-1:1",
+        event: "ready",
+        data: '{"serverInstanceId":"srv-1","personId":7,"topics":["cases"],"ts":"2026-12-11T12:30:00Z"}',
+      },
+      {
+        event: "note",
+        data: "Ü\nline2",
+      },
+    ]);
+    expect(parseFogBugzSseEvent(frames[0]!)).toEqual({
+      kind: "ok",
+      event: {
+        type: "ready",
+        id: "srv-1:1",
+        serverInstanceId: "srv-1",
+        personId: 7,
+        topics: ["cases"],
+        ts: "2026-12-11T12:30:00Z",
+      },
+    });
+    expect(
+      parseFogBugzSseEvent({
+        id: "srv-1:2",
+        event: "cases_changed",
+        data: '{"kind":"assigned","ts":"2026-12-11T12:30:01Z"}',
+      }),
+    ).toEqual({
+      kind: "ok",
+      event: { type: "cases_changed", id: "srv-1:2", kind: "assigned", ts: "2026-12-11T12:30:01Z" },
+    });
+    expect(
+      parseFogBugzSseEvent({
+        id: "srv-1:3",
+        event: "resync",
+        data: '{"reason":"pg_reconnected","topics":["cases"],"ts":"2026-12-11T12:30:02Z"}',
+      }),
+    ).toEqual({
+      kind: "ok",
+      event: {
+        type: "resync",
+        id: "srv-1:3",
+        reason: "pg_reconnected",
+        topics: ["cases"],
+        ts: "2026-12-11T12:30:02Z",
+      },
+    });
+    expect(
+      parseFogBugzSseEvent({
+        id: "srv-1:4",
+        event: "xt_timer_changed",
+        data: '{"ts":"2026-12-11T12:30:03Z"}',
+      }),
+    ).toEqual({
+      kind: "ok",
+      event: { type: "xt_timer_changed", id: "srv-1:4", ts: "2026-12-11T12:30:03Z" },
+    });
+    expect(parseFogBugzSseEvent({ event: "future_event", data: "{}" })).toEqual({ kind: "ignore" });
+    expect(parseFogBugzSseEvent({ event: "cases_changed", data: '{"kind":"unknown"}' })).toEqual({
+      kind: "invalid",
+      eventType: "cases_changed",
+    });
+
+    const tinyParser = createSseParser(() => undefined, 16);
+    expect(tinyParser.push(encoder.encode("data: 0123456789abcdef"))).toBe(false);
+
+    const nowMs = Date.parse("2026-12-11T12:30:00Z");
+    expect(parseRetryAfterMs("12", nowMs)).toBe(12_000);
+    expect(parseRetryAfterMs("Fri, 11 Dec 2026 12:30:25 GMT", nowMs)).toBe(25_000);
+    expect(parseRetryAfterMs("not-a-date", nowMs)).toBeNull();
+  });
+
+  it.effect(
+    "streams FogBugz cases SSE with Bearer auth header, keepalive tolerance, debounced assigned/resync triggers, and thread-tracking gate for updated events",
+    () => {
+      const test = fixture("initial");
+      const mock = createSseMockFetch();
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(mock.impl);
+        const service = yield* FogBugzAutomation;
+        const scope = yield* Scope.make();
+        yield* service.start().pipe(Scope.provide(scope));
+        yield* flushMicrotasks;
+
+        expect(mock.requests).toHaveLength(1);
+        const first = mock.requests[0]!;
+        expect(first.method).toBe("GET");
+        expect(first.url).toBe("https://fogbugz.example/events/stream?topics=cases");
+        expect(first.url).not.toContain("secret-api-token");
+        expect(first.headers.get("accept")).toBe("text/event-stream");
+        expect(first.headers.get("authorization")).toBe("Bearer secret-api-token");
+        expect(first.headers.get("last-event-id")).toBeNull();
+
+        first.push(
+          'id: inst-1:1\nevent: ready\ndata: {"serverInstanceId":"inst-1","personId":7,"topics":["cases"],"ts":"2026-12-11T12:30:00Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(1);
+
+        // Keepalive comments past the 70s stall window retain the stream without running a sync.
+        for (let tick = 0; tick < 3; tick += 1) {
+          yield* TestClock.adjust("25 seconds");
+          first.push(": keepalive\n\n");
+          yield* flushMicrotasks;
+        }
+        expect(mock.requests).toHaveLength(1);
+        expect(test.state.snapshotBatchCalls).toBe(1);
+
+        // updated events are ignored while no project has thread tracking active.
+        first.push(
+          'id: inst-1:2\nevent: cases_changed\ndata: {"kind":"updated","ts":"2026-12-11T12:31:15Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("2 seconds");
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(1);
+
+        // Bursting assigned events collapses into a single debounced bundled run.
+        first.push(
+          'id: inst-1:3\nevent: cases_changed\ndata: {"kind":"assigned","ts":"2026-12-11T12:31:17Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("500 millis");
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(1);
+        first.push(
+          'id: inst-1:4\nevent: cases_changed\ndata: {"kind":"assigned","ts":"2026-12-11T12:31:18Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("1 second");
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(2);
+
+        // Enabling thread tracking allows updated events without reopening the SSE stream.
+        test.state.settings = { ...test.state.settings, fogbugzAutoSettle: "resolved" };
+        yield* test.emitSettings();
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("50 millis");
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("300 millis");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(1);
+        const countAfterEnable = test.state.snapshotBatchCalls;
+        expect(countAfterEnable).toBe(3);
+
+        first.push(
+          'id: inst-1:5\nevent: cases_changed\ndata: {"kind":"updated","ts":"2026-12-11T12:31:20Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("1 second");
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(countAfterEnable + 1);
+
+        // resync triggers on the shorter 300 ms debounce window.
+        first.push(
+          'id: inst-1:6\nevent: resync\ndata: {"reason":"gap","topics":["cases"],"ts":"2026-12-11T12:31:21Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("300 millis");
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(countAfterEnable + 2);
+
+        yield* Scope.close(scope, Exit.void);
+        expect(first.signal?.aborted).toBe(true);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
+
+  it.effect(
+    "reconnects with Last-Event-ID on stall timeout and EOF, skips redundant sync on gapless replay, and resets cursor on server restart or logout",
+    () => {
+      const test = fixture("initial");
+      const mock = createSseMockFetch();
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(mock.impl);
+        const service = yield* FogBugzAutomation;
+        const scope = yield* Scope.make();
+        yield* service.start().pipe(Scope.provide(scope));
+        yield* flushMicrotasks;
+
+        const first = mock.requests[0]!;
+        first.push(
+          'id: inst-1:10\nevent: ready\ndata: {"serverInstanceId":"inst-1","personId":7,"topics":["cases"],"ts":"2026-12-11T12:30:00Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(1);
+
+        // 70s of silence aborts the stalled stream and triggers backoff reconnect carrying Last-Event-ID.
+        yield* TestClock.adjust("70 seconds");
+        yield* flushMicrotasks;
+        expect(first.signal?.aborted).toBe(true);
+        yield* TestClock.adjust("2 seconds");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(2);
+        const second = mock.requests[1]!;
+        expect(second.headers.get("last-event-id")).toBe("inst-1:10");
+
+        // Matching serverInstanceId indicates gapless replay with no extra full run.
+        second.push(
+          'id: inst-1:11\nevent: ready\ndata: {"serverInstanceId":"inst-1","personId":7,"topics":["cases"],"ts":"2026-12-11T12:31:12Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("1 second");
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(1);
+
+        // EOF followed by a new serverInstanceId triggers a resync run.
+        second.close();
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("2 seconds");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(3);
+        const third = mock.requests[2]!;
+        expect(third.headers.get("last-event-id")).toBe("inst-1:11");
+        third.push(
+          'id: inst-2:1\nevent: ready\ndata: {"serverInstanceId":"inst-2","personId":7,"topics":["cases"],"ts":"2026-12-11T12:31:15Z"}\n\n',
+        );
+        yield* flushMicrotasks;
+        yield* TestClock.adjust("300 millis");
+        yield* flushMicrotasks;
+        expect(test.state.snapshotBatchCalls).toBe(2);
+
+        // Switching baseUrl closes the active stream and clears Last-Event-ID.
+        test.state.baseUrl = "https://fogbugz-alt.example/";
+        yield* test.emitConnectionChange();
+        yield* flushMicrotasks;
+        expect(third.signal?.aborted).toBe(true);
+        expect(mock.requests).toHaveLength(4);
+        const fourth = mock.requests[3]!;
+        expect(fourth.url).toBe("https://fogbugz-alt.example/events/stream?topics=cases");
+        expect(fourth.headers.get("last-event-id")).toBeNull();
+
+        // Logout closes the stream and leaves no reconnection active.
+        test.state.authenticated = false;
+        yield* test.emitConnectionChange();
+        yield* flushMicrotasks;
+        expect(fourth.signal?.aborted).toBe(true);
+        yield* TestClock.adjust("5 minutes");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(4);
+
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
+
+  it.effect(
+    "pauses SSE on HTTP 401 and 403 until connection state changes and invalidates cached resolved statuses",
+    () => {
+      const test = fixture("initial");
+      let statusCode: number = 401;
+      const mock = createSseMockFetch((_attempt) =>
+        statusCode === 200 ? undefined : new Response(null, { status: statusCode }),
+      );
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(mock.impl);
+        const service = yield* FogBugzAutomation;
+        const scope = yield* Scope.make();
+        yield* service.start().pipe(Scope.provide(scope));
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(1);
+        expect(test.state.invalidatedStatuses).toBe(1);
+
+        yield* TestClock.adjust("10 minutes");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(1);
+
+        statusCode = 403;
+        yield* test.emitConnectionChange();
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(2);
+        expect(test.state.invalidatedStatuses).toBe(2);
+
+        yield* TestClock.adjust("10 minutes");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(2);
+
+        statusCode = 200;
+        yield* test.emitConnectionChange();
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(3);
+
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
+
+  it.effect(
+    "falls back to 120s bundled polling and 5-minute SSE re-probes on HTTP 404 transition mode",
+    () => {
+      const test = fixture("initial");
+      const mock = createSseMockFetch(() => new Response("Not found", { status: 404 }));
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(mock.impl);
+        const service = yield* FogBugzAutomation;
+        const scope = yield* Scope.make();
+        yield* service.start().pipe(Scope.provide(scope));
+        yield* flushMicrotasks;
+
+        expect(mock.requests).toHaveLength(1);
+        expect(test.state.snapshotBatchCalls).toBe(1);
+
+        // Before 120 seconds, no second poll or second SSE probe fires.
+        yield* TestClock.adjust("119 seconds");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(1);
+        expect(test.state.snapshotBatchCalls).toBe(1);
+
+        // Within the 120s + 10s jitter window, the bundled transition poll fires while SSE stays quiet.
+        yield* TestClock.adjust("11 seconds");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(1);
+        expect(test.state.snapshotBatchCalls).toBe(2);
+
+        // After 5 full minutes, SSE is probed a second time.
+        yield* TestClock.adjust("170 seconds");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(2);
+
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
+
+  it.effect(
+    "stays closed when automation and XT timer are idle, subscribes to xt_timer only while observed, and forwards xt_timer_changed refreshes",
+    () => {
+      const test = fixture("never");
+      const mock = createSseMockFetch();
+      return Effect.gen(function* () {
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(mock.impl);
+        const service = yield* FogBugzAutomation;
+        const scope = yield* Scope.make();
+        yield* service.start().pipe(Scope.provide(scope));
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(0);
+
+        // Subscribing an active XT timer viewer opens topics=xt_timer alone.
+        yield* test.setXtTimerSubscribers(1);
+        yield* TestClock.adjust("60 millis");
+        yield* flushMicrotasks;
+        expect(mock.requests).toHaveLength(1);
+        const timerOnly = mock.requests[0]!;
+        expect(timerOnly.url).toBe("https://fogbugz.example/events/stream?topics=xt_timer");
+        timerOnly.push(
+          'id: inst-1:1\nevent: ready\ndata: {"serverInstanceId":"inst-1","personId":7,"topics":["xt_timer"],"ts":"2026-12-11T12:30:00Z"}\n\n',
+        );
+        timerOnly.push(
+          'id: inst-1:2\nevent: xt_timer_changed\ndata: {"ts":"2026-12-11T12:30:01Z"}\n\n',
+        );
+        yield* TestClock.adjust("250 millis");
+        yield* flushMicrotasks;
+        expect(test.state.xtTimerNotifications).toBe(1);
+        expect(test.state.snapshotBatchCalls).toBe(0);
+
+        // Enabling automation expands the single stream to topics=cases,xt_timer.
+        test.state.settings = { ...test.state.settings, fogbugzAutoAnalyze: "assigned" };
+        yield* test.emitSettings();
+        yield* TestClock.adjust("60 millis");
+        yield* flushMicrotasks;
+        expect(timerOnly.signal?.aborted).toBe(true);
+        expect(mock.requests).toHaveLength(2);
+        expect(mock.requests[1]!.url).toBe(
+          "https://fogbugz.example/events/stream?topics=cases,xt_timer",
+        );
+
+        // Dropping the last XT timer viewer narrows the stream back to topics=cases.
+        yield* test.setXtTimerSubscribers(0);
+        yield* TestClock.adjust("60 millis");
+        yield* flushMicrotasks;
+        expect(mock.requests[1]!.signal?.aborted).toBe(true);
+        expect(mock.requests).toHaveLength(3);
+        expect(mock.requests[2]!.url).toBe("https://fogbugz.example/events/stream?topics=cases");
+
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.provide(test.service));
+    },
+  );
 });

@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
@@ -2473,4 +2474,282 @@ describe("FogBugz integration persistence and access", () => {
       );
     },
   );
+  it.effect(
+    "bundles automationSnapshots across multiple projects into one status lookup, one assigned search, and one deduplicated linked batch while preserving scoping",
+    () => {
+      const test = fixture();
+      const projectA = ProjectId.make("bundle-project-a");
+      const projectB = ProjectId.make("bundle-project-b");
+      const projectC = ProjectId.make("bundle-project-c");
+      const threadA1 = ThreadId.make("bundle-thread-a1");
+      const threadA2 = ThreadId.make("bundle-thread-a2");
+      const threadArchived = ThreadId.make("bundle-thread-archived");
+      const threadB1 = ThreadId.make("bundle-thread-b1");
+      const threadB2 = ThreadId.make("bundle-thread-b2");
+      const threadC1 = ThreadId.make("bundle-thread-c1");
+      const threadC2 = ThreadId.make("bundle-thread-c2");
+      const commands: string[] = [];
+      let statusCalls = 0;
+      const caseStateXml = (
+        caseId: number,
+        fogbugzProjectId: number,
+        areaId: number,
+        statusId = 1,
+        assignedTo = 7,
+      ) =>
+        `<case><ixBug>${caseId}</ixBug><ixProject>${fogbugzProjectId}</ixProject><ixArea>${areaId}</ixArea><ixStatus>${statusId}</ixStatus><fOpen>true</fOpen><ixPersonAssignedTo>${assignedTo}</ixPersonAssignedTo><ixBugEventLatest>${caseId * 10}</ixBugEventLatest><dtOpened>2026-10-30T12:00:00Z</dtOpened></case>`;
+      return Effect.gen(function* () {
+        let nonMonotonic = false;
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+          const parameters = new URLSearchParams(String(init?.body));
+          if (parameters.get("cmd") === "listStatuses") {
+            statusCalls += 1;
+            commands.push("listStatuses");
+            return new Response(
+              "<response><statuses><status><ixStatus>9</ixStatus></status></statuses></response>",
+            );
+          }
+          if (parameters.get("cols")?.startsWith("ixBug,ixProject,ixArea,ixStatus,")) {
+            const query = parameters.get("q")!;
+            commands.push(query);
+            if (nonMonotonic) {
+              const items = Array.from({ length: 201 }, (_, index) =>
+                caseStateXml(index === 10 ? 500 : 600 - index, 12, 1),
+              );
+              return new Response(`<response><cases>${items.join("")}</cases></response>`);
+            }
+            if (query.includes("assignedto:me")) {
+              return new Response(
+                `<response><cases>${[
+                  caseStateXml(42, 12, 1),
+                  caseStateXml(43, 12, 2),
+                  caseStateXml(44, 13, 5),
+                  caseStateXml(45, 99, 1),
+                ].join("")}</cases></response>`,
+              );
+            }
+            return new Response(
+              `<response><cases>${[
+                caseStateXml(100, 50, 1, 9, 8),
+                caseStateXml(101, 51, 1, 1, 8),
+                caseStateXml(102, 52, 1, 9, 8),
+              ].join("")}</cases></response>`,
+            );
+          }
+          if (parameters.get("cmd") === "listAreas") {
+            return new Response(
+              "<response><areas><area><ixArea>1</ixArea><ixProject>12</ixProject><sArea>Area 1</sArea></area></areas></response>",
+            );
+          }
+          if (parameters.get("cmd") === "listProjects") {
+            return new Response(
+              "<response><projects><project><ixProject>12</ixProject><sProject>Project 12</sProject></project><project><ixProject>13</ixProject><sProject>Project 13</sProject></project></projects></response>",
+            );
+          }
+          if (parameters.get("cmd") === "search" && /^\d+$/.test(parameters.get("q") ?? "")) {
+            const requestedId = Number(parameters.get("q"));
+            return new Response(`<response><cases>${caseXml(requestedId, 12)}</cases></response>`);
+          }
+          return test.fetch(url, init);
+        });
+        const sql = yield* SqlClient.SqlClient;
+        for (const id of [projectA, projectB, projectC]) {
+          yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at) VALUES (${id}, ${id}, ${`/tmp/${id}`}, '[]', '2026-01-01', '2026-01-01')`;
+        }
+        for (const [id, owner, archivedAt] of [
+          [threadA1, projectA, null],
+          [threadA2, projectA, null],
+          [threadArchived, projectA, "2026-02-01T00:00:00Z"],
+          [threadB1, projectB, null],
+          [threadB2, projectB, null],
+          [threadC1, projectC, null],
+          [threadC2, projectC, null],
+        ] as const) {
+          yield* sql`INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, archived_at, payload_json) VALUES (${id}, ${owner}, ${id}, 'codex', 'full-access', 'default', '2026-01-01', '2026-01-01', ${archivedAt}, '{}')`;
+        }
+        const service = yield* FogBugzService;
+        yield* service.connect(credentials);
+        yield* service.linkProject({ projectId: projectA, fogbugzProjectId: 12, fogbugzAreaId: 1 });
+        yield* service.linkProject({ projectId: projectB, fogbugzProjectId: 13 });
+        yield* service.linkThread({ threadId: threadA1, caseId: 42 });
+        yield* service.linkThread({ threadId: threadA2, caseId: 100 });
+        yield* service.linkThread({ threadId: threadArchived, caseId: 103 });
+        yield* service.linkThread({ threadId: threadB1, caseId: 100 });
+        yield* service.linkThread({ threadId: threadB2, caseId: 101 });
+        yield* service.linkThread({ threadId: threadC1, caseId: 101 });
+        yield* service.linkThread({ threadId: threadC2, caseId: 102 });
+
+        const snapshots = yield* service.automationSnapshots([
+          { projectId: projectA, includeAssigned: true, includeLinked: true },
+          { projectId: projectB, includeAssigned: true, includeLinked: true },
+          { projectId: projectC, includeAssigned: false, includeLinked: true },
+        ]);
+
+        expect(statusCalls).toBe(1);
+        expect(commands).toEqual([
+          "listStatuses",
+          'status:open assignedto:me case:1..2147483647 orderby:"-ixBug"',
+          "(case:100 OR case:101 OR case:102)",
+        ]);
+
+        const snapA = snapshots.get(projectA)!;
+        const snapB = snapshots.get(projectB)!;
+        const snapC = snapshots.get(projectC)!;
+        expect("_tag" in snapA).toBe(false);
+        expect("_tag" in snapB).toBe(false);
+        expect("_tag" in snapC).toBe(false);
+        if ("cases" in snapA && "cases" in snapB && "cases" in snapC) {
+          expect(snapA.mapping).toBe("12:1");
+          expect(snapA.cases.map((item) => item.id)).toEqual([42]);
+          expect(snapA.linkedCases.map((item) => item.id)).toEqual([42, 100]);
+          expect(snapB.mapping).toBe("13");
+          expect(snapB.cases.map((item) => item.id)).toEqual([44]);
+          expect(snapB.linkedCases.map((item) => item.id)).toEqual([100, 101]);
+          expect(snapC.mapping).toBe("");
+          expect(snapC.cases).toEqual([]);
+          expect(snapC.linkedCases.map((item) => item.id)).toEqual([101, 102]);
+          expect(snapC.linkedCases.find((item) => item.id === 102)?.resolved).toBe(true);
+        }
+
+        // Unmapped project requesting assigned only with no linked lookup issues no search requests.
+        commands.length = 0;
+        const emptySnapshots = yield* service.automationSnapshots([
+          { projectId: projectC, includeAssigned: true, includeLinked: false },
+        ]);
+        expect(commands).toEqual([]);
+        const emptyC = emptySnapshots.get(projectC)!;
+        expect("cases" in emptyC && emptyC.cases).toEqual([]);
+
+        // Non-monotonic descending pagination still fails closed with response error.
+        nonMonotonic = true;
+        const error = yield* service
+          .automationSnapshots([
+            { projectId: projectA, includeAssigned: true, includeLinked: false },
+          ])
+          .pipe(Effect.flip);
+        expect(error.code).toBe("response");
+      }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+    },
+  );
+  it.effect(
+    "caches resolvedStatusIds for 30 minutes per connection and invalidates on expiry, token change, disconnect, and authentication errors",
+    () => {
+      const test = fixture();
+      let statusCalls = 0;
+      let resolvedId = 9;
+      let rejectAuth = false;
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-11T12:00:00Z"));
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+          const parameters = new URLSearchParams(String(init?.body));
+          if (rejectAuth) {
+            return new Response('<response><error code="3">Not logged on</error></response>');
+          }
+          if (parameters.get("cmd") === "listStatuses") {
+            statusCalls += 1;
+            return new Response(
+              `<response><statuses><status><ixStatus>${resolvedId}</ixStatus></status></statuses></response>`,
+            );
+          }
+          if (parameters.get("cols")?.startsWith("ixBug,ixProject,ixArea,ixStatus,")) {
+            return new Response(
+              "<response><cases><case><ixBug>42</ixBug><ixProject>12</ixProject><ixArea>1</ixArea><ixStatus>10</ixStatus><fOpen>true</fOpen><ixPersonAssignedTo>7</ixPersonAssignedTo><ixBugEventLatest>2</ixBugEventLatest><dtOpened>2026-10-30T12:00:00Z</dtOpened></case></cases></response>",
+            );
+          }
+          return test.fetch(url, init);
+        });
+        yield* seed;
+        const service = yield* FogBugzService;
+        const connected = yield* service.connect(credentials);
+        yield* service.linkProject({ projectId, fogbugzProjectId: 12 });
+
+        const first = yield* service.automationSnapshots([
+          { projectId, includeAssigned: true, includeLinked: false },
+        ]);
+        expect(statusCalls).toBe(1);
+        const firstEntry = first.get(projectId);
+        expect(firstEntry !== undefined && "cases" in firstEntry).toBe(true);
+        if (firstEntry !== undefined && "cases" in firstEntry) {
+          expect(firstEntry.cases[0]?.resolved).toBe(false);
+        }
+
+        // Within the 30-minute TTL, listStatuses is reused from memory.
+        yield* TestClock.adjust("29 minutes");
+        yield* service.automationSnapshots([
+          { projectId, includeAssigned: true, includeLinked: false },
+        ]);
+        expect(statusCalls).toBe(1);
+
+        // At expiry (30 minutes), listStatuses refreshes.
+        resolvedId = 10;
+        yield* TestClock.adjust("1 minute");
+        const refreshed = yield* service.automationSnapshots([
+          { projectId, includeAssigned: true, includeLinked: false },
+        ]);
+        expect(statusCalls).toBe(2);
+        const refreshedEntry = refreshed.get(projectId);
+        expect(refreshedEntry !== undefined && "cases" in refreshedEntry).toBe(true);
+        if (refreshedEntry !== undefined && "cases" in refreshedEntry) {
+          expect(refreshedEntry.cases[0]?.resolved).toBe(true);
+        }
+
+        // Rotating the stored token invalidates the cached statuses immediately.
+        test.secrets.set(`fogbugz-${connected.id}`, new TextEncoder().encode("rotated-token"));
+        yield* service.automationSnapshots([
+          { projectId, includeAssigned: true, includeLinked: false },
+        ]);
+        expect(statusCalls).toBe(3);
+
+        // Explicit invalidation (used on SSE 401/403) drops the cached entry.
+        yield* service.invalidateResolvedStatuses();
+        yield* service.automationSnapshots([
+          { projectId, includeAssigned: true, includeLinked: false },
+        ]);
+        expect(statusCalls).toBe(4);
+
+        // Disconnect clears the cache before the next connection.
+        yield* service.disconnect();
+        yield* service.connect(credentials);
+        yield* service.linkProject({ projectId, fogbugzProjectId: 12 });
+        yield* service.automationSnapshots([
+          { projectId, includeAssigned: true, includeLinked: false },
+        ]);
+        expect(statusCalls).toBe(5);
+
+        // An API authentication failure invalidates the cache and marks the connection signed out.
+        rejectAuth = true;
+        const authFailure = yield* service
+          .automationSnapshots([{ projectId, includeAssigned: true, includeLinked: false }])
+          .pipe(Effect.flip);
+        expect(authFailure.code).toBe("authentication");
+        rejectAuth = false;
+        yield* service.connect(credentials);
+        yield* service.automationSnapshots([
+          { projectId, includeAssigned: true, includeLinked: false },
+        ]);
+        expect(statusCalls).toBe(6);
+      }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+    },
+  );
+  it.effect("tracks active XT timer stream subscribers and broadcasts refresh revisions", () => {
+    const test = fixture();
+    return Effect.gen(function* () {
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+      yield* seed;
+      const service = yield* FogBugzService;
+      expect(yield* service.xtTimerSubscriberCount()).toBe(0);
+      const fiber = yield* service.subscribeXtTimerRefreshes.pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
+      expect(yield* service.xtTimerSubscriberCount()).toBe(1);
+      yield* service.notifyXtTimerChanged();
+      const revisions = [...(yield* Fiber.join(fiber))];
+      expect(revisions).toEqual([1]);
+      yield* Effect.yieldNow;
+      expect(yield* service.xtTimerSubscriberCount()).toBe(0);
+    }).pipe(Effect.provide(test.service.pipe(Layer.provideMerge(test.dependencies))));
+  });
 });

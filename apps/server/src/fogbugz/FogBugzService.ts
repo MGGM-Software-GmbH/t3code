@@ -57,6 +57,28 @@ export type FogBugzAttachmentDownloadResult =
   | { readonly kind: "invalid" | "not_found" | "too_large" | "upstream_error" };
 
 const BROWSER_SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
+const RESOLVED_STATUS_CACHE_TTL_MS = 30 * 60 * 1000;
+
+export interface FogBugzAutomationProjectRequest {
+  readonly projectId: ProjectId;
+  readonly includeAssigned: boolean;
+  readonly includeLinked: boolean;
+}
+
+export interface FogBugzAutomationProjectSnapshot {
+  readonly connection: FogBugzConnection;
+  readonly mapping: string;
+  readonly cases: ReadonlyArray<FogBugzCaseState>;
+  readonly linkedCases: ReadonlyArray<FogBugzCaseState>;
+  readonly threads: ReadonlyArray<typeof FogBugzThreadLink.Type>;
+}
+
+export interface FogBugzEventStreamCredentials {
+  readonly connectionId: string;
+  readonly baseUrl: string;
+  readonly personId: number;
+  readonly token: string;
+}
 
 export class FogBugzService extends Context.Service<
   FogBugzService,
@@ -68,16 +90,21 @@ export class FogBugzService extends Context.Service<
     automationSnapshot: (
       projectId: ProjectId,
       options?: { readonly includeAssigned?: boolean; readonly includeLinked?: boolean },
+    ) => Effect.Effect<FogBugzAutomationProjectSnapshot, FogBugzError>;
+    automationSnapshots: (
+      requests: ReadonlyArray<FogBugzAutomationProjectRequest>,
     ) => Effect.Effect<
-      {
-        connection: FogBugzConnection;
-        mapping: string;
-        cases: ReadonlyArray<FogBugzCaseState>;
-        linkedCases: ReadonlyArray<FogBugzCaseState>;
-        threads: ReadonlyArray<typeof FogBugzThreadLink.Type>;
-      },
+      ReadonlyMap<ProjectId, FogBugzAutomationProjectSnapshot | FogBugzError>,
       FogBugzError
     >;
+    eventStreamCredentials: () => Effect.Effect<FogBugzEventStreamCredentials | null, FogBugzError>;
+    invalidateResolvedStatuses: () => Effect.Effect<void>;
+    xtTimerSubscriberCount: () => Effect.Effect<number>;
+    notifyXtTimerChanged: () => Effect.Effect<void>;
+    readonly subscribeAutomationConfigChanges: Stream.Stream<number>;
+    readonly subscribeConnectionChanges: Stream.Stream<number>;
+    readonly subscribeXtTimerSubscriberCount: Stream.Stream<number>;
+    readonly subscribeXtTimerRefreshes: Stream.Stream<number>;
     assignmentEvents: (
       projectId: ProjectId,
       caseId: number,
@@ -221,6 +248,81 @@ function projectScope(links: ReadonlyArray<ResolvedProjectLink>) {
   ].join(" OR ");
 }
 
+function formatProjectMapping(links: ReadonlyArray<ResolvedProjectLink>): string {
+  return links
+    .toSorted(
+      (left, right) =>
+        left.fogbugzProjectId - right.fogbugzProjectId ||
+        (left.fogbugzAreaId ?? -1) - (right.fogbugzAreaId ?? -1),
+    )
+    .map((link) =>
+      link.fogbugzAreaId === null
+        ? String(link.fogbugzProjectId)
+        : `${link.fogbugzProjectId}:${link.fogbugzAreaId}`,
+    )
+    .join(",");
+}
+
+async function tokenDigest(token: string): Promise<string> {
+  const bytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Buffer.from(bytes).toString("hex");
+}
+
+async function resolvedStatusCacheKey(current: FogBugzConnection, token: string) {
+  return {
+    connectionId: current.id,
+    origin: new URL(current.baseUrl).origin,
+    baseUrl: current.baseUrl,
+    personId: current.personId,
+    tokenHash: await tokenDigest(token),
+  };
+}
+
+function expandProjectLinks(
+  links: ReadonlyArray<(typeof FogBugzStatus.Type.projects)[number]>,
+  catalog: {
+    readonly supported: boolean;
+    readonly projects: ReadonlyArray<typeof FogBugzProject.Type>;
+  } | null,
+): ReadonlyArray<ResolvedProjectLink> | FogBugzError {
+  const direct: ResolvedProjectLink[] = links.flatMap((link) =>
+    link.fogbugzProjectId === null
+      ? []
+      : [
+          {
+            projectId: link.projectId,
+            fogbugzProjectId: link.fogbugzProjectId,
+            fogbugzAreaId: link.fogbugzAreaId ?? null,
+          },
+        ],
+  );
+  if (!links.some((link) => link.fogbugzProjectGroupId !== null)) {
+    return direct;
+  }
+  if (!catalog?.supported) {
+    return direct.length > 0 ? direct : new FogBugzError({ code: "project_groups_unsupported" });
+  }
+  return links.flatMap((link) =>
+    link.fogbugzProjectId !== null
+      ? [
+          {
+            projectId: link.projectId,
+            fogbugzProjectId: link.fogbugzProjectId,
+            fogbugzAreaId: link.fogbugzAreaId ?? null,
+          },
+        ]
+      : catalog.projects
+          .filter((project) =>
+            project.groups.some((group) => group.id === link.fogbugzProjectGroupId),
+          )
+          .map((project) => ({
+            projectId: link.projectId,
+            fogbugzProjectId: project.id,
+            fogbugzAreaId: null,
+          })),
+  );
+}
+
 function fogbugzMcpServerEndpoint(baseUrl: string): {
   readonly name: string;
   readonly url: string;
@@ -242,11 +344,28 @@ export const layer = Layer.effect(
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const lock = yield* Semaphore.make(1);
     const browserSessionLock = yield* Semaphore.make(1);
+    const resolvedStatusLock = yield* Semaphore.make(1);
     const threadLinkRefreshes = yield* SubscriptionRef.make(0);
+    const automationConfigChanges = yield* SubscriptionRef.make(0);
+    const connectionChanges = yield* SubscriptionRef.make(0);
+    const xtTimerRefreshes = yield* SubscriptionRef.make(0);
+    const xtTimerSubscribers = yield* SubscriptionRef.make(0);
+    const notifyAutomationConfigChanged = SubscriptionRef.update(
+      automationConfigChanges,
+      (revision) => revision + 1,
+    );
+    const notifyConnectionChanged = SubscriptionRef.update(
+      connectionChanges,
+      (revision) => revision + 1,
+    ).pipe(Effect.andThen(notifyAutomationConfigChanged));
+    const notifyXtTimerChanged = SubscriptionRef.update(
+      xtTimerRefreshes,
+      (revision) => revision + 1,
+    );
     const notifyThreadLinksChanged = SubscriptionRef.update(
       threadLinkRefreshes,
       (revision) => revision + 1,
-    );
+    ).pipe(Effect.andThen(notifyAutomationConfigChanged));
     const isAutoLinkSuppressed = Effect.fn("FogBugz.isAutoLinkSuppressed")((threadId: ThreadId) =>
       sql<{ threadId: ThreadId }>`
         SELECT thread_id AS "threadId"
@@ -264,6 +383,24 @@ export const layer = Layer.effect(
       readonly cookie: string;
       readonly expiresAt: number;
     } | null = null;
+    let cachedResolvedStatuses: {
+      readonly connectionId: string;
+      readonly origin: string;
+      readonly baseUrl: string;
+      readonly personId: number;
+      readonly tokenHash: string;
+      readonly statuses: ReadonlySet<number>;
+      readonly expiresAt: number;
+    } | null = null;
+    let resolvedStatusGeneration = 0;
+    const clearResolvedStatusCache = () => {
+      cachedResolvedStatuses = null;
+      resolvedStatusGeneration += 1;
+    };
+    const clearCachedSessionState = () => {
+      cachedBrowserSession = null;
+      clearResolvedStatusCache();
+    };
     const crypto = yield* SecureRandom.SecureRandom;
     const decodeConnection = Schema.decodeEffect(Schema.fromJsonString(FogBugzConnection));
     const encodeConnection = Schema.encodeEffect(Schema.fromJsonString(FogBugzConnection));
@@ -274,9 +411,7 @@ export const layer = Layer.effect(
       return rows[0] ? yield* decodeConnection(rows[0].payload) : null;
     }, Effect.mapError(storageError));
     const saveConnection = (value: FogBugzConnection, mcpRegistration: string) =>
-      Effect.sync(() => {
-        cachedBrowserSession = null;
-      }).pipe(
+      Effect.sync(clearCachedSessionState).pipe(
         Effect.andThen(
           sql`INSERT INTO fogbugz_connection (id, payload) VALUES (1, ${JSON.stringify({ ...value, mcpRegistration })}) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload`.pipe(
             Effect.asVoid,
@@ -286,10 +421,19 @@ export const layer = Layer.effect(
       );
     const authenticated = Effect.fn("FogBugz.authenticated")(function* () {
       const current = yield* connection();
-      if (!current) return yield* new FogBugzError({ code: "connection_required" });
-      if (!current.authenticated) return yield* new FogBugzError({ code: "authentication" });
+      if (!current) {
+        clearCachedSessionState();
+        return yield* new FogBugzError({ code: "connection_required" });
+      }
+      if (!current.authenticated) {
+        clearCachedSessionState();
+        return yield* new FogBugzError({ code: "authentication" });
+      }
       const token = yield* secrets.get(`fogbugz-${current.id}`).pipe(Effect.mapError(storageError));
-      if (Option.isNone(token)) return yield* new FogBugzError({ code: "authentication" });
+      if (Option.isNone(token)) {
+        clearCachedSessionState();
+        return yield* new FogBugzError({ code: "authentication" });
+      }
       return {
         current,
         api: new FogBugzApi(current.baseUrl),
@@ -307,15 +451,15 @@ export const layer = Layer.effect(
       }).pipe(
         Effect.tapError((error) =>
           error.code === "authentication"
-            ? Effect.sync(() => {
-                cachedBrowserSession = null;
-              }).pipe(
+            ? Effect.sync(clearCachedSessionState).pipe(
                 Effect.andThen(
                   sql`UPDATE fogbugz_connection SET payload = json_set(payload, '$.authenticated', json('false')) WHERE id = 1 AND json_extract(payload, '$.id') = ${current.id} AND json_extract(payload, '$.baseUrl') = ${current.baseUrl} AND json_extract(payload, '$.authenticated') = 1`.pipe(
                     Effect.asVoid,
                     Effect.mapError(storageError),
                   ),
                 ),
+                Effect.andThen(notifyConnectionChanged),
+                Effect.andThen(notifyXtTimerChanged),
               )
             : error.code === "project_groups_unsupported" ||
                 (invalidateUnsupported && error.code === "unsupported")
@@ -349,58 +493,121 @@ export const layer = Layer.effect(
       UNION ALL SELECT links.project_id AS "projectId", NULL AS "fogbugzProjectId", links.fogbugz_project_group_id AS "fogbugzProjectGroupId", NULL AS "fogbugzAreaId" FROM fogbugz_project_groups links JOIN projection_projects project ON project.project_id = links.project_id WHERE project.deleted_at IS NULL`.pipe(
         Effect.mapError(storageError),
       );
-    const resolveProjectLinks = Effect.fn("FogBugz.resolveProjectLinks")(function* (
-      links: ReadonlyArray<(typeof FogBugzStatus.Type.projects)[number]>,
-    ) {
-      const direct = links.flatMap((link) =>
-        link.fogbugzProjectId === null
-          ? []
-          : [
-              {
-                projectId: link.projectId,
-                fogbugzProjectId: link.fogbugzProjectId,
-                fogbugzAreaId: link.fogbugzAreaId ?? null,
-              },
-            ],
-      );
-      if (links.some((link) => link.fogbugzProjectGroupId !== null)) {
-        const current = yield* checkCapabilities();
-        if (!current.capabilities?.projectGroups) {
-          if (direct.length) return direct;
-          return yield* new FogBugzError({ code: "project_groups_unsupported" });
-        }
+    const fetchProjectGroupCatalog = Effect.fn("FogBugz.fetchProjectGroupCatalog")(function* () {
+      const current = yield* checkCapabilities();
+      if (!current.capabilities?.projectGroups) {
+        return { supported: false as const, projects: [] as const };
       }
-      const projects = links.some((link) => link.fogbugzProjectGroupId !== null)
-        ? yield* call((api, token) => api.projects(token, true)).pipe(
-            Effect.catchTags({
-              FogBugzError: (error) =>
-                error.code === "project_groups_unsupported" && direct.length > 0
-                  ? Effect.succeed([])
-                  : Effect.fail(error),
-            }),
-          )
-        : [];
-      return links.flatMap((link) =>
-        link.fogbugzProjectId !== null
-          ? [
-              {
-                projectId: link.projectId,
-                fogbugzProjectId: link.fogbugzProjectId,
-                fogbugzAreaId: link.fogbugzAreaId ?? null,
-              },
-            ]
-          : projects
-              .filter((project) =>
-                project.groups.some((group) => group.id === link.fogbugzProjectGroupId),
-              )
-              .map((project) => ({
-                projectId: link.projectId,
-                fogbugzProjectId: project.id,
-                fogbugzAreaId: null,
-              })),
+      return yield* call((api, token) => api.projects(token, true)).pipe(
+        Effect.map((projects) => ({ supported: true as const, projects })),
+        Effect.catchTags({
+          FogBugzError: (error) =>
+            error.code === "project_groups_unsupported"
+              ? Effect.succeed({ supported: false as const, projects: [] as const })
+              : Effect.fail(error),
+        }),
       );
     });
-    const threadLinks = Effect.fn("FogBugz.threadLinks")(function* (threadId?: ThreadId) {
+    const resolveProjectLinks = Effect.fn("FogBugz.resolveProjectLinks")(function* (
+      links: ReadonlyArray<(typeof FogBugzStatus.Type.projects)[number]>,
+    ): Effect.fn.Return<ReadonlyArray<ResolvedProjectLink>, FogBugzError> {
+      const catalog = links.some((link) => link.fogbugzProjectGroupId !== null)
+        ? yield* fetchProjectGroupCatalog()
+        : null;
+      const expanded = expandProjectLinks(links, catalog);
+      if ("_tag" in expanded) {
+        return yield* expanded;
+      }
+      return expanded;
+    });
+    const loadCachedResolvedStatuses = Effect.fn("FogBugz.resolvedStatusIds")(() =>
+      resolvedStatusLock.withPermit(
+        Effect.gen(function* () {
+          const { current, token } = yield* authenticated();
+          const key = yield* Effect.promise(() => resolvedStatusCacheKey(current, token));
+          const now = yield* Clock.currentTimeMillis;
+          if (
+            cachedResolvedStatuses !== null &&
+            cachedResolvedStatuses.connectionId === key.connectionId &&
+            cachedResolvedStatuses.origin === key.origin &&
+            cachedResolvedStatuses.baseUrl === key.baseUrl &&
+            cachedResolvedStatuses.personId === key.personId &&
+            cachedResolvedStatuses.tokenHash === key.tokenHash &&
+            cachedResolvedStatuses.expiresAt > now
+          ) {
+            return cachedResolvedStatuses.statuses;
+          }
+          const generation = resolvedStatusGeneration;
+          const fresh = yield* call(async (freshApi, freshToken, freshConnection) => ({
+            key: await resolvedStatusCacheKey(freshConnection, freshToken),
+            statuses: await freshApi.resolvedStatusIds(freshToken),
+          }));
+          const loadedAt = yield* Clock.currentTimeMillis;
+          // Guard against repopulating with an in-flight response fetched before an invalidation.
+          if (resolvedStatusGeneration === generation) {
+            cachedResolvedStatuses = {
+              ...fresh.key,
+              statuses: fresh.statuses,
+              expiresAt: loadedAt + RESOLVED_STATUS_CACHE_TTL_MS,
+            };
+          }
+          return fresh.statuses;
+        }),
+      ),
+    );
+    const fetchAssignedOpenCases = Effect.fn("FogBugz.fetchAssignedOpenCases")(function* (
+      resolved: ReadonlySet<number>,
+      scope?: string,
+    ) {
+      const prefix = scope === undefined ? "" : `(${scope}) `;
+      const fetched: FogBugzCaseState[] = [];
+      // Page descending by case number; status:open excludes closed history while working with custom active names.
+      let before = 2147483647;
+      while (true) {
+        const page = yield* call((api, token) =>
+          api.caseStates(
+            token,
+            `${prefix}status:open assignedto:me case:1..${before} orderby:"-ixBug"`,
+            resolved,
+          ),
+        );
+        fetched.push(...page.slice(0, 200));
+        if (page.length <= 200) break;
+        const next = page[199]!.id;
+        if (
+          next >= before ||
+          page.some((item, index) => index > 0 && item.id >= page[index - 1]!.id)
+        )
+          return yield* new FogBugzError({ code: "response" });
+        before = next - 1;
+      }
+      return fetched;
+    });
+    const fetchMissingLinkedCases = Effect.fn("FogBugz.fetchMissingLinkedCases")(function* (
+      missing: ReadonlyArray<number>,
+      byId: Map<number, FogBugzCaseState>,
+      resolved: ReadonlySet<number>,
+    ) {
+      for (let offset = 0; offset < missing.length; offset += 100) {
+        const batch = yield* call((api, token) =>
+          api.caseStates(
+            token,
+            `(${missing
+              .slice(offset, offset + 100)
+              .map((caseId) => `case:${caseId}`)
+              .join(" OR ")})`,
+            resolved,
+          ),
+        );
+        for (const item of batch) {
+          byId.set(item.id, item);
+        }
+      }
+    });
+    const threadLinks = Effect.fn("FogBugz.threadLinks")(function* (
+      threadId?: ThreadId,
+      excludeArchived = false,
+    ) {
       const current = yield* connection();
       if (!current) return [];
       // Case lists label each linked thread. Thread details label its linked case.
@@ -412,7 +619,7 @@ export const layer = Layer.effect(
       }>`SELECT links.thread_id AS "threadId", links.project_id AS "projectId", links.case_id AS "caseId",
                 ${threadId === undefined ? sql`thread.title` : sql`links.title`} AS title
            FROM fogbugz_threads links JOIN orchestration_v2_projection_threads thread ON thread.thread_id = links.thread_id
-          WHERE thread.deleted_at IS NULL ${threadId === undefined ? sql`` : sql`AND links.thread_id = ${threadId}`}`.pipe(
+          WHERE thread.deleted_at IS NULL ${excludeArchived ? sql`AND thread.archived_at IS NULL` : sql``} ${threadId === undefined ? sql`` : sql`AND links.thread_id = ${threadId}`}`.pipe(
         Effect.mapError(storageError),
       );
       return rows.map((row) => ({
@@ -559,63 +766,26 @@ export const layer = Layer.effect(
           return { connection: current, mapping: "", cases: [], linkedCases: [], threads: [] };
         }
         let resolvedStatuses: ReadonlySet<number> | undefined;
-        const loadResolvedStatuses = () =>
+        const ensureResolvedStatuses = () =>
           resolvedStatuses !== undefined
             ? Effect.succeed(resolvedStatuses)
-            : call((api, token) => api.resolvedStatusIds(token)).pipe(
+            : loadCachedResolvedStatuses().pipe(
                 Effect.tap((loaded) =>
                   Effect.sync(() => {
                     resolvedStatuses = loaded;
                   }),
                 ),
               );
-        const fetchedAssigned: FogBugzCaseState[] = [];
-        if (fetchAssigned) {
-          const scope = projectScope(links);
-          const resolved = yield* loadResolvedStatuses();
-          // Page descending by case number; status:open excludes closed history while working with custom active names.
-          let before = 2147483647;
-          while (true) {
-            const page = yield* call((api, token) =>
-              api.caseStates(
-                token,
-                `(${scope}) status:open assignedto:me case:1..${before} orderby:"-ixBug"`,
-                resolved,
-              ),
-            );
-            fetchedAssigned.push(...page.slice(0, 200));
-            if (page.length <= 200) break;
-            const next = page[199]!.id;
-            if (
-              next >= before ||
-              page.some((item, index) => index > 0 && item.id >= page[index - 1]!.id)
-            )
-              return yield* new FogBugzError({ code: "response" });
-            before = next - 1;
-          }
-        }
+        const fetchedAssigned = fetchAssigned
+          ? yield* fetchAssignedOpenCases(yield* ensureResolvedStatuses(), projectScope(links))
+          : [];
         const byId = new Map<number, FogBugzCaseState>(
           fetchedAssigned.map((item) => [item.id, item]),
         );
         const linkedIds = [...new Set(threads.map((thread) => thread.caseId))];
         const missing = linkedIds.filter((caseId) => !byId.has(caseId));
         if (missing.length > 0) {
-          const resolved = yield* loadResolvedStatuses();
-          for (let offset = 0; offset < missing.length; offset += 100) {
-            const batch = yield* call((api, token) =>
-              api.caseStates(
-                token,
-                `(${missing
-                  .slice(offset, offset + 100)
-                  .map((caseId) => `case:${caseId}`)
-                  .join(" OR ")})`,
-                resolved,
-              ),
-            );
-            for (const item of batch) {
-              byId.set(item.id, item);
-            }
-          }
+          yield* fetchMissingLinkedCases(missing, byId, yield* ensureResolvedStatuses());
         }
         // Keep auto-analyze candidates restricted to the configured project/area scope, while
         // linked threads always receive their case state so settle/unsettle follow cross-scope links.
@@ -628,23 +798,184 @@ export const layer = Layer.effect(
         });
         return {
           connection: current,
-          mapping: links
-            .toSorted(
-              (left, right) =>
-                left.fogbugzProjectId - right.fogbugzProjectId ||
-                (left.fogbugzAreaId ?? -1) - (right.fogbugzAreaId ?? -1),
-            )
-            .map((link) =>
-              link.fogbugzAreaId === null
-                ? String(link.fogbugzProjectId)
-                : `${link.fogbugzProjectId}:${link.fogbugzAreaId}`,
-            )
-            .join(","),
+          mapping: formatProjectMapping(links),
           cases,
           linkedCases,
           threads,
         };
       }),
+      automationSnapshots: Effect.fn("FogBugz.automationSnapshots")(function* (requests) {
+        const { current } = yield* authenticated();
+        const results = new Map<ProjectId, FogBugzAutomationProjectSnapshot | FogBugzError>();
+        if (requests.length === 0) return results;
+        const uniqueRequests = [
+          ...new Map(requests.map((item) => [item.projectId, item])).values(),
+        ];
+        const requestedIds = new Set(uniqueRequests.map((item) => item.projectId));
+        const rawLinks = (yield* projectLinks()).filter((link) => requestedIds.has(link.projectId));
+        const rawLinksByProject = new Map<
+          ProjectId,
+          Array<(typeof FogBugzStatus.Type.projects)[number]>
+        >();
+        for (const link of rawLinks) {
+          const bucket = rawLinksByProject.get(link.projectId);
+          if (bucket) bucket.push(link);
+          else rawLinksByProject.set(link.projectId, [link]);
+        }
+        const catalog = rawLinks.some((link) => link.fogbugzProjectGroupId !== null)
+          ? yield* fetchProjectGroupCatalog()
+          : null;
+        const allThreads = uniqueRequests.some((item) => item.includeLinked)
+          ? yield* threadLinks(undefined, true)
+          : [];
+        const threadsByProject = new Map<ProjectId, Array<typeof FogBugzThreadLink.Type>>();
+        for (const thread of allThreads) {
+          if (!requestedIds.has(thread.projectId)) continue;
+          const bucket = threadsByProject.get(thread.projectId);
+          if (bucket) bucket.push(thread);
+          else threadsByProject.set(thread.projectId, [thread]);
+        }
+        const resolvedEntries: Array<{
+          readonly request: FogBugzAutomationProjectRequest;
+          readonly links: ReadonlyArray<ResolvedProjectLink>;
+          readonly threads: ReadonlyArray<typeof FogBugzThreadLink.Type>;
+          readonly fetchAssigned: boolean;
+        }> = [];
+        for (const request of uniqueRequests) {
+          const expanded = expandProjectLinks(
+            rawLinksByProject.get(request.projectId) ?? [],
+            catalog,
+          );
+          if (isFogBugzError(expanded)) {
+            results.set(request.projectId, expanded);
+            continue;
+          }
+          const threads = request.includeLinked
+            ? (threadsByProject.get(request.projectId) ?? [])
+            : [];
+          resolvedEntries.push({
+            request,
+            links: expanded,
+            threads,
+            fetchAssigned: request.includeAssigned && expanded.length > 0,
+          });
+        }
+        const needsAssigned = resolvedEntries.some((entry) => entry.fetchAssigned);
+        const allLinkedIds = [
+          ...new Set(
+            resolvedEntries.flatMap((entry) => entry.threads.map((thread) => thread.caseId)),
+          ),
+        ];
+        if (!needsAssigned && allLinkedIds.length === 0) {
+          for (const entry of resolvedEntries) {
+            results.set(entry.request.projectId, {
+              connection: current,
+              mapping: "",
+              cases: [],
+              linkedCases: [],
+              threads: [],
+            });
+          }
+          return results;
+        }
+        let resolvedStatuses: ReadonlySet<number> | undefined;
+        const ensureResolvedStatuses = () =>
+          resolvedStatuses !== undefined
+            ? Effect.succeed(resolvedStatuses)
+            : loadCachedResolvedStatuses().pipe(
+                Effect.tap((loaded) =>
+                  Effect.sync(() => {
+                    resolvedStatuses = loaded;
+                  }),
+                ),
+              );
+        const fetchedAssigned = needsAssigned
+          ? yield* fetchAssignedOpenCases(yield* ensureResolvedStatuses())
+          : [];
+        const byId = new Map<number, FogBugzCaseState>(
+          fetchedAssigned.map((item) => [item.id, item]),
+        );
+        const missing = allLinkedIds.filter((caseId) => !byId.has(caseId));
+        if (missing.length > 0) {
+          yield* fetchMissingLinkedCases(missing, byId, yield* ensureResolvedStatuses());
+        }
+        for (const entry of resolvedEntries) {
+          if (!entry.fetchAssigned && entry.threads.length === 0) {
+            results.set(entry.request.projectId, {
+              connection: current,
+              mapping: "",
+              cases: [],
+              linkedCases: [],
+              threads: [],
+            });
+            continue;
+          }
+          const linkedIds = [...new Set(entry.threads.map((thread) => thread.caseId))];
+          results.set(entry.request.projectId, {
+            connection: current,
+            mapping: formatProjectMapping(entry.links),
+            cases: entry.fetchAssigned
+              ? fetchedAssigned.filter((item) =>
+                  entry.links.some((link) => matchesCase(link, item)),
+                )
+              : [],
+            linkedCases: linkedIds.flatMap((caseId) => {
+              const item = byId.get(caseId);
+              return item === undefined ? [] : [item];
+            }),
+            threads: entry.threads,
+          });
+        }
+        return results;
+      }),
+      eventStreamCredentials: Effect.fn("FogBugz.eventStreamCredentials")(function* () {
+        const current = yield* connection();
+        if (!current || !current.authenticated) {
+          clearCachedSessionState();
+          return null;
+        }
+        const token = yield* secrets
+          .get(`fogbugz-${current.id}`)
+          .pipe(Effect.mapError(storageError));
+        if (Option.isNone(token)) {
+          clearCachedSessionState();
+          return null;
+        }
+        return {
+          connectionId: current.id,
+          baseUrl: current.baseUrl,
+          personId: current.personId,
+          token: new TextDecoder().decode(token.value),
+        };
+      }),
+      invalidateResolvedStatuses: Effect.fn("FogBugz.invalidateResolvedStatuses")(function* () {
+        yield* Effect.sync(clearResolvedStatusCache);
+      }),
+      xtTimerSubscriberCount: Effect.fn("FogBugz.xtTimerSubscriberCount")(function* () {
+        return yield* SubscriptionRef.get(xtTimerSubscribers);
+      }),
+      notifyXtTimerChanged: Effect.fn("FogBugz.notifyXtTimerChanged")(function* () {
+        yield* notifyXtTimerChanged;
+      }),
+      subscribeAutomationConfigChanges: SubscriptionRef.changes(automationConfigChanges).pipe(
+        Stream.filter((revision) => revision > 0),
+      ),
+      subscribeConnectionChanges: SubscriptionRef.changes(connectionChanges).pipe(
+        Stream.filter((revision) => revision > 0),
+      ),
+      subscribeXtTimerSubscriberCount: SubscriptionRef.changes(xtTimerSubscribers),
+      subscribeXtTimerRefreshes: Stream.unwrap(
+        Effect.acquireRelease(
+          SubscriptionRef.update(xtTimerSubscribers, (count) => count + 1),
+          () => SubscriptionRef.update(xtTimerSubscribers, (count) => Math.max(0, count - 1)),
+        ).pipe(
+          Effect.as(
+            SubscriptionRef.changes(xtTimerRefreshes).pipe(
+              Stream.filter((revision) => revision > 0),
+            ),
+          ),
+        ),
+      ),
       assignmentEvents: Effect.fn("FogBugz.assignmentEvents")(function* (projectId, caseId) {
         yield* caseForProject(projectId, caseId);
         return yield* call((api, token) => api.assignmentEvents(token, caseId));
@@ -779,6 +1110,8 @@ export const layer = Layer.effect(
                 };
                 yield* registerVerifiedEndpoint;
                 yield* saveConnection(next, mcpRegistration);
+                yield* notifyConnectionChanged;
+                yield* notifyXtTimerChanged;
                 return next;
               }
             }
@@ -842,6 +1175,8 @@ export const layer = Layer.effect(
             if (previous)
               yield* secrets.remove(`fogbugz-${previous.id}`).pipe(Effect.mapError(storageError));
             if (!sameIdentity) yield* notifyThreadLinksChanged;
+            yield* notifyConnectionChanged;
+            yield* notifyXtTimerChanged;
             return next;
           }),
         );
@@ -901,7 +1236,9 @@ export const layer = Layer.effect(
               .pipe(Effect.mapError(storageError));
             if (previous)
               yield* secrets.remove(`fogbugz-${previous.id}`).pipe(Effect.mapError(storageError));
-            cachedBrowserSession = null;
+            clearCachedSessionState();
+            yield* notifyConnectionChanged;
+            yield* notifyXtTimerChanged;
             yield* notifyThreadLinksChanged;
           }),
         );
@@ -910,7 +1247,9 @@ export const layer = Layer.effect(
         yield* call(async (api, token) => {
           await api.person(token);
         });
-        return yield* checkCapabilities(true);
+        const checked = yield* checkCapabilities(true);
+        yield* notifyConnectionChanged;
+        return checked;
       }),
       projects: Effect.fn("FogBugz.projects")(function* () {
         return yield* call((api, token) => api.projects(token));
@@ -975,6 +1314,7 @@ export const layer = Layer.effect(
                 }),
               )
               .pipe(Effect.mapError(storageError));
+            yield* notifyAutomationConfigChanged;
           }),
         );
       }),
@@ -1451,7 +1791,9 @@ export const layer = Layer.effect(
             const item = yield* editTarget(input);
             const requestId =
               input.requestId ?? (yield* crypto.uuidV4().pipe(Effect.mapError(storageError)));
-            return yield* call((api, token) => api.startXtTimer(token, item.id, requestId));
+            const result = yield* call((api, token) => api.startXtTimer(token, item.id, requestId));
+            yield* notifyXtTimerChanged;
+            return result;
           }),
         );
       }),
@@ -1466,7 +1808,11 @@ export const layer = Layer.effect(
             ) {
               return yield* new FogBugzError({ code: "case_conflict" });
             }
-            return yield* call((api, token) => api.stopActiveXtTimer(token, input.uuidXtTime));
+            const result = yield* call((api, token) =>
+              api.stopActiveXtTimer(token, input.uuidXtTime),
+            );
+            yield* notifyXtTimerChanged;
+            return result;
           }),
         );
       }),

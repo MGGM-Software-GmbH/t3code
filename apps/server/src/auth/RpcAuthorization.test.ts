@@ -98,6 +98,8 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.fogbugzActiveXtTimer,
       WS_METHODS.fogbugzThread,
       WS_METHODS.fogbugzThreadCases,
+      WS_METHODS.fogbugzSubscribeThreadLinkRefreshes,
+      WS_METHODS.fogbugzSubscribeXtTimerRefreshes,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
     }

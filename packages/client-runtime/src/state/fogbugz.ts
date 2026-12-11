@@ -50,6 +50,35 @@ export function createFogBugzEnvironmentAtoms<R, E>(
   );
   const threadLinkRefreshTrigger = ({ environmentId }: { environmentId: EnvironmentId }) =>
     threadLinkRevisions(environmentId);
+  const xtTimerStream = createEnvironmentSubscriptionAtomFamily(runtime, {
+    label: "fogbugz:xt-timer-refreshes",
+    subscribe: (_input: Record<string, never>) =>
+      subscribeDynamicWithSession(WS_METHODS.fogbugzSubscribeXtTimerRefreshes, () =>
+        Effect.succeed({}),
+      ).pipe(
+        Stream.map(([session, revision]) => {
+          let sessionId = sessionIds.get(session);
+          if (sessionId === undefined) {
+            sessionId = nextSessionId += 1;
+            sessionIds.set(session, sessionId);
+          }
+          return `${sessionId}:${revision}`;
+        }),
+        Stream.changes,
+      ),
+  });
+  const xtTimerRevisions = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const manual = get(revisions(environmentId));
+      const pushed = AsyncResult.getOrElse(
+        get(xtTimerStream({ environmentId, input: {} })),
+        () => null,
+      );
+      return `${manual}|${pushed ?? ""}`;
+    }),
+  );
+  const xtTimerRefreshTrigger = ({ environmentId }: { environmentId: EnvironmentId }) =>
+    xtTimerRevisions(environmentId);
   const onSuccess = (
     { environmentId }: { environmentId: EnvironmentId },
     registry: AtomRegistry.AtomRegistry,
@@ -73,8 +102,7 @@ export function createFogBugzEnvironmentAtoms<R, E>(
     activeXtTimer: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "fogbugz:active-xt-timer",
       tag: WS_METHODS.fogbugzActiveXtTimer,
-      refreshTrigger,
-      refreshIntervalMs: 30_000,
+      refreshTrigger: xtTimerRefreshTrigger,
     }),
     startXtTimer: createEnvironmentRpcCommand(runtime, {
       label: "fogbugz:start-xt-timer",

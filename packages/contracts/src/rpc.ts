@@ -616,6 +616,7 @@ export const WS_METHODS = {
   fogbugzThread: "fogbugz.thread",
   fogbugzThreadCases: "fogbugz.thread-cases",
   fogbugzSubscribeThreadLinkRefreshes: "fogbugz.subscribe-thread-link-refreshes",
+  fogbugzSubscribeXtTimerRefreshes: "fogbugz.subscribe-xt-timer-refreshes",
   fogbugzLinkThread: "fogbugz.link-thread",
   fogbugzCreateThread: "fogbugz.create-thread",
   fogbugzOpenCase: "fogbugz.open-case",
@@ -2929,6 +2930,12 @@ export const WsRpcGroup = RpcGroup.make(
     error: FogBugzError,
   }),
   Rpc.make(WS_METHODS.fogbugzSubscribeThreadLinkRefreshes, {
+    payload: Schema.Struct({}),
+    success: NonNegativeInt,
+    error: EnvironmentAuthorizationError,
+    stream: true,
+  }),
+  Rpc.make(WS_METHODS.fogbugzSubscribeXtTimerRefreshes, {
     payload: Schema.Struct({}),
     success: NonNegativeInt,
     error: EnvironmentAuthorizationError,

@@ -1,24 +1,60 @@
-import { CommandId, MessageId, ThreadId, type ProjectId } from "@t3tools/contracts";
+import {
+  CommandId,
+  FogBugzError,
+  MessageId,
+  ThreadId,
+  type ProjectId,
+  type ServerSettings,
+} from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schedule from "effect/Schedule";
+import * as Queue from "effect/Queue";
+import * as Random from "effect/Random";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as ServerSettings from "../serverSettings.ts";
+import * as Stream from "effect/Stream";
+import * as ServerSettingsModule from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
-import { FogBugzService } from "./FogBugzService.ts";
+import {
+  openFogBugzEventStream,
+  safeFogBugzOrigin,
+  type FogBugzEventTopic,
+  type ParsedFogBugzSseEvent,
+} from "./FogBugzEvents.ts";
+import { FogBugzService, type FogBugzAutomationProjectSnapshot } from "./FogBugzService.ts";
 
 const MAX_TRACKED_CASES = 1_000;
+const STREAM_CONNECT_TIMEOUT_MS = 20_000;
+const STREAM_STALL_TIMEOUT_MS = 70_000;
+const CASES_CHANGED_DEBOUNCE_MS = 1_000;
+const CASES_CHANGED_MAX_WAIT_MS = 5_000;
+const RESYNC_DEBOUNCE_MS = 300;
+const XT_TIMER_DEBOUNCE_MS = 250;
+const XT_TIMER_MAX_WAIT_MS = 2_000;
+const CONNECTED_RESYNC_INTERVAL_MS = 5 * 60 * 1_000;
+const CONNECTED_RESYNC_JITTER_MS = 15_000;
+const DISCONNECTED_POLL_INTERVAL_MS = 120 * 1_000;
+const DISCONNECTED_POLL_JITTER_MS = 10_000;
+const UNSUPPORTED_SSE_RETRY_MS = 5 * 60 * 1_000;
+const RECONNECT_BACKOFF_BASE_MS = 2_000;
+const RECONNECT_BACKOFF_MAX_MS = 60_000;
+const WARNING_LOG_THROTTLE_MS = 30 * 60 * 1_000;
+const CONFIG_CHANGE_COALESCE_MS = 50;
+
+const isFogBugzError = Schema.is(FogBugzError);
 
 const Observation = Schema.Struct({
   open: Schema.Boolean,
@@ -35,6 +71,35 @@ const Cursor = Schema.Struct({
   threads: Schema.Record(Schema.String, Observation),
 });
 type Cursor = typeof Cursor.Type;
+
+type ResolvedAutomationSettings = ReturnType<typeof resolveProjectSettings>["settings"];
+
+interface ActiveProjectConfig {
+  readonly projectId: ProjectId;
+  readonly settings: {
+    readonly defaultModelSelection: ResolvedAutomationSettings["defaultModelSelection"];
+    readonly fogbugzAutoAnalyze: ResolvedAutomationSettings["fogbugzAutoAnalyze"];
+    readonly fogbugzAutoSettle: ResolvedAutomationSettings["fogbugzAutoSettle"];
+    readonly fogbugzAutoUnsettle: ResolvedAutomationSettings["fogbugzAutoUnsettle"];
+  };
+  readonly mode: "never" | "initial" | "assigned";
+  readonly tracksThreads: boolean;
+}
+
+interface DesiredStreamTarget {
+  readonly key: string;
+  readonly connectionKey: string;
+  readonly baseUrl: string;
+  readonly personId: number;
+  readonly token: string;
+  readonly topics: ReadonlyArray<FogBugzEventTopic>;
+  readonly tracksThreads: boolean;
+  readonly needsCases: boolean;
+  readonly needsXtTimer: boolean;
+}
+
+type StreamPollMode = "connecting" | "connected" | "disconnected";
+type ReconcileSignal = "config" | "connection";
 
 function matchesSettleTarget(
   mode: "never" | "resolved" | "closed",
@@ -54,6 +119,93 @@ function pruneTrackedCases(entries: Record<string, Observation>): Record<string,
   if (pairs.length <= MAX_TRACKED_CASES) return entries;
   pairs.sort((left, right) => right[1].eventId - left[1].eventId);
   return Object.fromEntries(pairs.slice(0, MAX_TRACKED_CASES));
+}
+
+function withJitter(baseMs: number, maxJitterMs: number): Effect.Effect<number> {
+  return Effect.map(Random.next, (sample) => baseMs + Math.floor(sample * maxJitterMs));
+}
+
+function reconnectBackoffMs(attempt: number): Effect.Effect<number> {
+  const raw = Math.min(
+    RECONNECT_BACKOFF_MAX_MS,
+    RECONNECT_BACKOFF_BASE_MS * 2 ** Math.min(attempt, 5),
+  );
+  return Effect.map(Random.next, (sample) => Math.floor(raw * (0.75 + sample * 0.25)));
+}
+
+function createDebouncedTrigger(
+  sessionScope: Scope.Scope,
+  action: () => Effect.Effect<void>,
+  maxWaitMs: number,
+) {
+  let generation = 0;
+  let timerFiber: Fiber.Fiber<void> | null = null;
+  let scheduledAt = 0;
+  let urgentScheduled = false;
+  let firstQueuedAt: number | null = null;
+  let running = false;
+  let pendingDelayMs: number | null = null;
+  let pendingUrgent = false;
+
+  // Untraced debounce helper; callers already trace the triggered automation or refresh action.
+  const schedule = Effect.fnUntraced(function* (
+    delayMs: number,
+    urgent: boolean,
+  ): Effect.fn.Return<void> {
+    const now = yield* Clock.currentTimeMillis;
+    if (running) {
+      if (pendingDelayMs === null || (urgent && !pendingUrgent)) {
+        pendingDelayMs = delayMs;
+        pendingUrgent = urgent;
+      } else if (!pendingUrgent || urgent) {
+        pendingDelayMs = Math.min(pendingDelayMs, delayMs);
+      }
+      return;
+    }
+    if (timerFiber !== null && urgentScheduled && !urgent) {
+      return;
+    }
+    const queuedSince = firstQueuedAt ?? now;
+    const cappedDelay =
+      delayMs === 0 ? 0 : Math.max(0, Math.min(delayMs, queuedSince + maxWaitMs - now));
+    const deadline = now + cappedDelay;
+    if (timerFiber !== null && urgentScheduled && urgent && scheduledAt <= deadline) {
+      return;
+    }
+    const currentGeneration = (generation += 1);
+    const previousTimer = timerFiber;
+    timerFiber = null;
+    if (previousTimer !== null) {
+      yield* Fiber.interrupt(previousTimer);
+    }
+    firstQueuedAt = queuedSince;
+    scheduledAt = deadline;
+    urgentScheduled = urgent;
+    timerFiber = yield* Effect.gen(function* () {
+      if (cappedDelay > 0) {
+        yield* Effect.sleep(cappedDelay);
+      }
+      if (generation !== currentGeneration) return;
+      timerFiber = null;
+      firstQueuedAt = null;
+      urgentScheduled = false;
+      running = true;
+      yield* action().pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            running = false;
+            const nextDelay = pendingDelayMs;
+            const nextUrgent = pendingUrgent;
+            pendingDelayMs = null;
+            pendingUrgent = false;
+            return nextDelay === null ? Effect.void : schedule(nextDelay, nextUrgent);
+          }),
+        ),
+      );
+    }).pipe(Effect.forkIn(sessionScope));
+  });
+
+  return schedule;
 }
 
 export function analysisAssignment(
@@ -114,7 +266,7 @@ export class FogBugzAutomation extends Context.Service<
 const make = Effect.gen(function* () {
   const fogbugz = yield* FogBugzService;
   const projects = yield* ProjectStoreV2;
-  const settingsStore = yield* ServerSettings.ServerSettingsService;
+  const settingsStore = yield* ServerSettingsModule.ServerSettingsService;
   const threads = yield* ThreadManagementService;
   const launches = yield* ThreadLaunchService;
   const sql = yield* SqlClient.SqlClient;
@@ -123,30 +275,35 @@ const make = Effect.gen(function* () {
   const decodeCursor = Schema.decodeEffect(Schema.fromJsonString(Cursor));
   const encodeCursor = Schema.encodeEffect(Schema.fromJsonString(Cursor));
 
-  const syncProject = Effect.fn("FogBugzAutomation.syncProject")(function* (projectId: ProjectId) {
+  const sha256Hex = (value: string) =>
+    crypto
+      .digest(Digest.sha256, new TextEncoder().encode(value))
+      .pipe(Effect.map((bytes) => Buffer.from(bytes).toString("hex")));
+
+  const resolveProjectConfig = Effect.fn("FogBugzAutomation.resolveProjectConfig")(function* (
+    projectId: ProjectId,
+    serverSettings: ServerSettings,
+  ): Effect.fn.Return<ActiveProjectConfig, FogBugzAutomationError> {
     const project = Option.getOrUndefined(
       yield* projects
         .getShell(projectId)
         .pipe(Effect.mapError(() => new FogBugzAutomationError({ projectId, reason: "storage" }))),
     );
-    const settings = resolveProjectSettings(
-      yield* settingsStore.getSettings,
+    const settings = resolveProjectSettings(serverSettings, projectId, project).settings;
+    return {
       projectId,
-      project,
-    ).settings;
+      settings,
+      mode: settings.fogbugzAutoAnalyze,
+      tracksThreads: settings.fogbugzAutoSettle !== "never" || settings.fogbugzAutoUnsettle,
+    };
+  });
+
+  const syncProject = Effect.fn("FogBugzAutomation.syncProject")(function* (
+    config: ActiveProjectConfig,
+    snapshot: FogBugzAutomationProjectSnapshot,
+  ) {
+    const { projectId, settings, mode, tracksThreads } = config;
     const storageError = () => new FogBugzAutomationError({ projectId, reason: "storage" });
-    const mode = settings.fogbugzAutoAnalyze;
-    const tracksThreads = settings.fogbugzAutoSettle !== "never" || settings.fogbugzAutoUnsettle;
-    if (mode === "never" && !tracksThreads) {
-      yield* sql`DELETE FROM fogbugz_automation WHERE project_id = ${projectId}`.pipe(
-        Effect.mapError(storageError),
-      );
-      return;
-    }
-    const snapshot = yield* fogbugz.automationSnapshot(projectId, {
-      includeAssigned: mode !== "never",
-      includeLinked: tracksThreads,
-    });
     const now = DateTime.formatIso(yield* DateTime.now);
     const scope = `${snapshot.connection.personId}|${snapshot.mapping}`;
     const rows = yield* sql<{
@@ -193,10 +350,8 @@ const make = Effect.gen(function* () {
             const modelSelection = settings.defaultModelSelection;
             if (!modelSelection) return "missing_model" as const;
             // Stable IDs let the launch service replay its receipts after a restart without another paid turn.
-            const digest = yield* crypto
-              .digest(Digest.sha256, new TextEncoder().encode(identity))
-              .pipe(Effect.mapError(storageError));
-            const key = `fogbugz:${Buffer.from(digest).toString("hex").slice(0, 16)}:${projectId}:${item.id}:${event.id}`;
+            const digestHex = yield* sha256Hex(identity).pipe(Effect.mapError(storageError));
+            const key = `fogbugz:${digestHex.slice(0, 16)}:${projectId}:${item.id}:${event.id}`;
             const threadId = ThreadId.make(key);
             const linked = yield* fogbugz.prepareThread({ threadId, projectId, caseId: item.id });
             const isLaterAssignment =
@@ -343,13 +498,55 @@ const make = Effect.gen(function* () {
           const status = yield* fogbugz.status();
           if (!status.connection?.authenticated) return;
           const projectIds = yield* fogbugz.automationProjectIds();
+          if (projectIds.length === 0) return;
+          const serverSettings = yield* settingsStore.getSettings;
+          const activeProjects: ActiveProjectConfig[] = [];
           for (const projectId of projectIds) {
-            yield* syncProject(projectId).pipe(
+            const config = yield* resolveProjectConfig(projectId, serverSettings).pipe(
               Effect.catch((error) =>
                 Effect.logWarning("FogBugz automation failed", {
                   projectId,
-                  reason:
-                    "reason" in error ? error.reason : "code" in error ? error.code : error._tag,
+                  reason: error.reason,
+                }).pipe(Effect.as(null)),
+              ),
+            );
+            if (config === null) continue;
+            if (config.mode === "never" && !config.tracksThreads) {
+              yield* sql`DELETE FROM fogbugz_automation WHERE project_id = ${projectId}`.pipe(
+                Effect.catch(() =>
+                  Effect.logWarning("FogBugz automation failed", {
+                    projectId,
+                    reason: "storage",
+                  }),
+                ),
+              );
+              continue;
+            }
+            activeProjects.push(config);
+          }
+          if (activeProjects.length === 0) return;
+          const snapshots = yield* fogbugz.automationSnapshots(
+            activeProjects.map((config) => ({
+              projectId: config.projectId,
+              includeAssigned: config.mode !== "never",
+              includeLinked: config.tracksThreads,
+            })),
+          );
+          for (const config of activeProjects) {
+            const snapshot = snapshots.get(config.projectId);
+            if (snapshot === undefined) continue;
+            if (isFogBugzError(snapshot)) {
+              yield* Effect.logWarning("FogBugz automation failed", {
+                projectId: config.projectId,
+                reason: snapshot.code,
+              });
+              continue;
+            }
+            yield* syncProject(config, snapshot).pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("FogBugz automation failed", {
+                  projectId: config.projectId,
+                  reason: error.reason,
                 }),
               ),
             );
@@ -358,15 +555,454 @@ const make = Effect.gen(function* () {
       )
       .pipe(
         Effect.catch((error) =>
-          Effect.logWarning("FogBugz automation failed", { error: error._tag }),
+          Effect.logWarning("FogBugz automation failed", {
+            reason: "code" in error ? error.code : error._tag,
+          }),
         ),
       );
   });
+
+  const startSupervisor = Effect.fn("FogBugzAutomation.supervisor")(function* () {
+    const tracksThreadsRef = yield* Ref.make(false);
+    const reconcileQueue = yield* Queue.unbounded<ReconcileSignal>();
+    const lastWarnings = new Map<string, number>();
+
+    // Untraced logging helper sharing the enclosing supervisor operation span.
+    const logWarningThrottled = Effect.fnUntraced(function* (
+      connectionKey: string,
+      category: string,
+      message: string,
+      annotations: Record<string, string | number>,
+    ) {
+      const now = yield* Clock.currentTimeMillis;
+      const key = `${connectionKey}|${category}`;
+      const previous = lastWarnings.get(key);
+      if (previous !== undefined && now - previous < WARNING_LOG_THROTTLE_MS) {
+        return;
+      }
+      lastWarnings.set(key, now);
+      yield* Effect.logWarning(message, annotations);
+    });
+
+    const clearWarningsForConnection = (connectionKey: string) => {
+      const prefix = `${connectionKey}|`;
+      for (const key of lastWarnings.keys()) {
+        if (key.startsWith(prefix)) {
+          lastWarnings.delete(key);
+        }
+      }
+    };
+
+    const readDesiredTarget = Effect.fn("FogBugzAutomation.readDesiredTarget")(function* () {
+      const credentials = yield* fogbugz.eventStreamCredentials();
+      if (credentials === null) return null;
+      const status = yield* fogbugz.status();
+      if (!status.connection?.authenticated) return null;
+      const linkedProjectIds = new Set(status.projects.map((link) => link.projectId));
+      const projectIds = yield* fogbugz.automationProjectIds();
+      const serverSettings = yield* settingsStore.getSettings;
+      let needsAnalyze = false;
+      let tracksThreads = false;
+      for (const projectId of projectIds) {
+        const config = yield* resolveProjectConfig(projectId, serverSettings).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        if (config === null) continue;
+        if (config.mode !== "never" && linkedProjectIds.has(projectId)) {
+          needsAnalyze = true;
+        }
+        if (config.tracksThreads) {
+          tracksThreads = true;
+        }
+        if (needsAnalyze && tracksThreads) break;
+      }
+      const needsCases = needsAnalyze || tracksThreads;
+      const needsXtTimer = (yield* fogbugz.xtTimerSubscriberCount()) > 0;
+      const topics: FogBugzEventTopic[] = [];
+      if (needsCases) topics.push("cases");
+      if (needsXtTimer) topics.push("xt_timer");
+      if (topics.length === 0) return null;
+      const tokenHash = yield* sha256Hex(credentials.token);
+      const connectionKey = `${credentials.connectionId}|${credentials.baseUrl}|${credentials.personId}|${tokenHash}`;
+      return {
+        key: `${connectionKey}|${topics.join(",")}`,
+        connectionKey,
+        baseUrl: credentials.baseUrl,
+        personId: credentials.personId,
+        token: credentials.token,
+        topics,
+        tracksThreads,
+        needsCases,
+        needsXtTimer,
+      } satisfies DesiredStreamTarget;
+    });
+
+    const runTargetSession = (
+      target: DesiredStreamTarget,
+      pausedOnAuthRef: Ref.Ref<boolean>,
+      onScheduleReady: (
+        schedule: (delayMs: number, urgent: boolean) => Effect.Effect<void>,
+      ) => void,
+    ) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const sessionScope = yield* Scope.Scope;
+          const origin = safeFogBugzOrigin(target.baseUrl);
+          const scheduleCasesRun = createDebouncedTrigger(
+            sessionScope,
+            run,
+            CASES_CHANGED_MAX_WAIT_MS,
+          );
+          const scheduleXtTimerRefresh = createDebouncedTrigger(
+            sessionScope,
+            () => fogbugz.notifyXtTimerChanged(),
+            XT_TIMER_MAX_WAIT_MS,
+          );
+          onScheduleReady(scheduleCasesRun);
+
+          let pollMode: StreamPollMode = "connecting";
+          let pollFiber: Fiber.Fiber<void> | null = null;
+          // Untraced state-transition helper inside the active SSE session scope.
+          const setPollMode = Effect.fnUntraced(function* (nextMode: StreamPollMode) {
+            // Keep the active 120s disconnected poll schedule intact across reconnect attempts.
+            if (pollMode === nextMode) return;
+            pollMode = nextMode;
+            const previousPollFiber = pollFiber;
+            pollFiber = null;
+            if (previousPollFiber !== null) {
+              yield* Fiber.interrupt(previousPollFiber);
+            }
+            if (nextMode === "connecting") return;
+            const baseMs =
+              nextMode === "connected"
+                ? CONNECTED_RESYNC_INTERVAL_MS
+                : DISCONNECTED_POLL_INTERVAL_MS;
+            const jitterMs =
+              nextMode === "connected" ? CONNECTED_RESYNC_JITTER_MS : DISCONNECTED_POLL_JITTER_MS;
+            pollFiber = yield* Effect.forever(
+              Effect.gen(function* () {
+                yield* Effect.sleep(yield* withJitter(baseMs, jitterMs));
+                if (target.needsCases) {
+                  yield* scheduleCasesRun(0, true);
+                }
+                if (target.needsXtTimer) {
+                  yield* fogbugz.notifyXtTimerChanged();
+                }
+              }),
+            ).pipe(Effect.forkIn(sessionScope));
+          });
+
+          const streamCursor: {
+            lastEventId: string | null;
+            lastServerInstanceId: string | null;
+          } = {
+            lastEventId: null,
+            lastServerInstanceId: null,
+          };
+          let hasInitialCasesSync = false;
+          let wasEverDisconnected = false;
+          let attempt = 0;
+
+          while (true) {
+            const sentLastEventId = streamCursor.lastEventId;
+            const sentServerInstanceId = streamCursor.lastServerInstanceId;
+            let readyThisAttempt = false;
+
+            // Untraced per-event SSE frame handler covered by FogBugzEvents.open and downstream run spans.
+            const onEvent = Effect.fnUntraced(function* (
+              parsed: ParsedFogBugzSseEvent,
+            ): Effect.fn.Return<void> {
+              if (parsed.kind === "ignore") return;
+              if (parsed.kind === "invalid") {
+                yield* logWarningThrottled(
+                  target.connectionKey,
+                  `invalid_${parsed.eventType}`,
+                  "Ignored malformed FogBugz event frame",
+                  { origin, eventType: parsed.eventType },
+                );
+                return;
+              }
+              attempt = 0;
+              const { event } = parsed;
+              if (event.id !== undefined) {
+                streamCursor.lastEventId = event.id;
+              }
+              if (event.type === "ready") {
+                readyThisAttempt = true;
+                clearWarningsForConnection(target.connectionKey);
+                if (wasEverDisconnected) {
+                  yield* Effect.logInfo("Connected to FogBugz event stream", {
+                    origin,
+                    topics: target.topics.join(","),
+                  });
+                }
+                yield* setPollMode("connected");
+                const personMismatch = event.personId !== target.personId;
+                if (personMismatch) {
+                  yield* logWarningThrottled(
+                    target.connectionKey,
+                    "person_mismatch",
+                    "FogBugz event stream person mismatch",
+                    {
+                      origin,
+                      expectedPersonId: target.personId,
+                      receivedPersonId: event.personId,
+                    },
+                  );
+                  streamCursor.lastEventId = null;
+                  streamCursor.lastServerInstanceId = null;
+                }
+                const gaplessReplay =
+                  !personMismatch &&
+                  sentLastEventId !== null &&
+                  sentServerInstanceId !== null &&
+                  event.serverInstanceId === sentServerInstanceId &&
+                  sentLastEventId.startsWith(`${event.serverInstanceId}:`);
+                if (!personMismatch) {
+                  streamCursor.lastServerInstanceId = event.serverInstanceId;
+                }
+                if (!gaplessReplay) {
+                  if (target.needsCases) {
+                    if (!hasInitialCasesSync) {
+                      hasInitialCasesSync = true;
+                      yield* scheduleCasesRun(0, true);
+                    } else {
+                      yield* scheduleCasesRun(RESYNC_DEBOUNCE_MS, true);
+                    }
+                  }
+                  if (target.needsXtTimer && (sentLastEventId !== null || wasEverDisconnected)) {
+                    yield* scheduleXtTimerRefresh(XT_TIMER_DEBOUNCE_MS, true);
+                  }
+                }
+                return;
+              }
+              if (event.type === "resync") {
+                if (!readyThisAttempt) {
+                  yield* setPollMode("connected");
+                }
+                if (target.needsCases && event.topics.includes("cases")) {
+                  hasInitialCasesSync = true;
+                  yield* scheduleCasesRun(RESYNC_DEBOUNCE_MS, true);
+                }
+                if (target.needsXtTimer && event.topics.includes("xt_timer")) {
+                  yield* scheduleXtTimerRefresh(XT_TIMER_DEBOUNCE_MS, true);
+                }
+                return;
+              }
+              if (event.type === "cases_changed") {
+                if (!target.needsCases) return;
+                if (event.kind === "assigned" || (yield* Ref.get(tracksThreadsRef))) {
+                  yield* scheduleCasesRun(CASES_CHANGED_DEBOUNCE_MS, false);
+                }
+                return;
+              }
+              if (target.needsXtTimer) {
+                yield* scheduleXtTimerRefresh(XT_TIMER_DEBOUNCE_MS, false);
+              }
+            });
+
+            const outcome = yield* openFogBugzEventStream({
+              baseUrl: target.baseUrl,
+              token: target.token,
+              topics: target.topics,
+              lastEventId: sentLastEventId,
+              connectTimeoutMs: STREAM_CONNECT_TIMEOUT_MS,
+              stallTimeoutMs: STREAM_STALL_TIMEOUT_MS,
+              onEvent,
+            });
+
+            wasEverDisconnected = true;
+            yield* setPollMode("disconnected");
+            if (target.needsCases && !hasInitialCasesSync) {
+              hasInitialCasesSync = true;
+              yield* scheduleCasesRun(0, true);
+            }
+
+            if (outcome.kind === "auth_error") {
+              yield* fogbugz.invalidateResolvedStatuses();
+              streamCursor.lastEventId = null;
+              streamCursor.lastServerInstanceId = null;
+              yield* Ref.set(pausedOnAuthRef, true);
+              yield* logWarningThrottled(
+                target.connectionKey,
+                `auth_${outcome.status}`,
+                "FogBugz event stream rejected credentials; pausing stream until connection changes",
+                { origin, status: outcome.status },
+              );
+              return yield* Effect.never;
+            }
+
+            if (outcome.kind === "unsupported") {
+              attempt = 0;
+              streamCursor.lastEventId = null;
+              streamCursor.lastServerInstanceId = null;
+              yield* logWarningThrottled(
+                target.connectionKey,
+                `unsupported_${outcome.status}`,
+                "FogBugz event stream unavailable; falling back to 120s bundled polling",
+                { origin, status: outcome.status, retryInMs: UNSUPPORTED_SSE_RETRY_MS },
+              );
+              yield* Effect.sleep(UNSUPPORTED_SSE_RETRY_MS);
+              continue;
+            }
+
+            if (outcome.kind === "rate_limited") {
+              const delayMs =
+                outcome.retryAfterMs !== null
+                  ? Math.max(
+                      RECONNECT_BACKOFF_BASE_MS,
+                      Math.min(UNSUPPORTED_SSE_RETRY_MS, outcome.retryAfterMs),
+                    )
+                  : yield* reconnectBackoffMs(attempt++);
+              yield* logWarningThrottled(
+                target.connectionKey,
+                "rate_limited",
+                "FogBugz event stream rate-limited; backing off",
+                { origin, status: 429, retryInMs: delayMs },
+              );
+              yield* Effect.sleep(delayMs);
+              continue;
+            }
+
+            const delayMs = yield* reconnectBackoffMs(attempt);
+            attempt += 1;
+            yield* logWarningThrottled(
+              target.connectionKey,
+              `retry_${outcome.reason}_${outcome.status ?? 0}`,
+              "FogBugz event stream disconnected; reconnecting with backoff",
+              {
+                origin,
+                reason: outcome.reason,
+                ...(outcome.status !== undefined ? { status: outcome.status } : {}),
+                retryInMs: delayMs,
+              },
+            );
+            yield* Effect.sleep(delayMs);
+          }
+        }),
+      );
+
+    const enqueue = (signal: ReconcileSignal) =>
+      Queue.offer(reconcileQueue, signal).pipe(Effect.asVoid);
+    const settingsStream = yield* settingsStore.subscribeChanges;
+    yield* Stream.runForEach(settingsStream, () => enqueue("config")).pipe(Effect.forkScoped);
+    yield* Stream.runForEach(fogbugz.subscribeAutomationConfigChanges, () =>
+      enqueue("config"),
+    ).pipe(Effect.forkScoped);
+    yield* Stream.runForEach(fogbugz.subscribeConnectionChanges, () => enqueue("connection")).pipe(
+      Effect.forkScoped,
+    );
+    yield* Stream.runForEach(Stream.drop(fogbugz.subscribeXtTimerSubscriberCount, 1), () =>
+      enqueue("config"),
+    ).pipe(Effect.forkScoped);
+
+    let activeSession: {
+      readonly target: DesiredStreamTarget;
+      readonly pausedOnAuthRef: Ref.Ref<boolean>;
+      readonly fiber: Fiber.Fiber<void>;
+      tracksThreads: boolean;
+      readonly scheduleRef: {
+        current: ((delayMs: number, urgent: boolean) => Effect.Effect<void>) | null;
+      };
+    } | null = null;
+    let lastConnectionKey: string | null = null;
+
+    const reconcile = Effect.fn("FogBugzAutomation.reconcile")(function* (
+      connectionChanged: boolean,
+    ) {
+      const nextResult = yield* readDesiredTarget().pipe(
+        Effect.matchEffect({
+          onSuccess: (value) => Effect.succeed({ ok: true as const, value }),
+          onFailure: (error) =>
+            logWarningThrottled(
+              lastConnectionKey ?? "none",
+              "read_target_failed",
+              "Failed to evaluate FogBugz event stream target",
+              { reason: "code" in error ? error.code : error._tag },
+            ).pipe(Effect.as({ ok: false as const })),
+        }),
+      );
+      if (!nextResult.ok) return;
+      const next = nextResult.value;
+      yield* Ref.set(tracksThreadsRef, next?.tracksThreads ?? false);
+
+      const nextConnectionKey = next?.connectionKey ?? null;
+      if (lastConnectionKey !== null && lastConnectionKey !== nextConnectionKey) {
+        lastWarnings.clear();
+      }
+      lastConnectionKey = nextConnectionKey;
+
+      const prevHadCases = activeSession?.target.needsCases ?? false;
+      if (next === null) {
+        if (activeSession !== null) {
+          yield* Fiber.interrupt(activeSession.fiber);
+          activeSession = null;
+          if (prevHadCases) {
+            yield* Effect.forkScoped(run());
+          }
+        }
+        return;
+      }
+
+      const pausedOnAuth =
+        activeSession !== null && (yield* Ref.get(activeSession.pausedOnAuthRef));
+      if (
+        activeSession === null ||
+        activeSession.target.key !== next.key ||
+        (connectionChanged && pausedOnAuth)
+      ) {
+        if (activeSession !== null) {
+          yield* Fiber.interrupt(activeSession.fiber);
+          if (prevHadCases && !next.needsCases) {
+            yield* Effect.forkScoped(run());
+          }
+        }
+        const pausedOnAuthRef = yield* Ref.make(false);
+        const scheduleRef: {
+          current: ((delayMs: number, urgent: boolean) => Effect.Effect<void>) | null;
+        } = { current: null };
+        const fiber = yield* runTargetSession(next, pausedOnAuthRef, (schedule) => {
+          scheduleRef.current = schedule;
+        }).pipe(Effect.forkScoped);
+        activeSession = {
+          target: next,
+          pausedOnAuthRef,
+          fiber,
+          tracksThreads: next.tracksThreads,
+          scheduleRef,
+        };
+        return;
+      }
+
+      if (!activeSession.tracksThreads && next.tracksThreads) {
+        activeSession.tracksThreads = true;
+        if (activeSession.scheduleRef.current !== null) {
+          yield* activeSession.scheduleRef.current(RESYNC_DEBOUNCE_MS, true);
+        } else {
+          yield* Effect.forkScoped(run());
+        }
+      } else {
+        activeSession.tracksThreads = next.tracksThreads;
+      }
+    });
+
+    yield* reconcile(false);
+    while (true) {
+      let hasConnectionChange = (yield* Queue.take(reconcileQueue)) === "connection";
+      if (!hasConnectionChange) {
+        yield* Effect.sleep(CONFIG_CHANGE_COALESCE_MS);
+      }
+      const queued = yield* Queue.clear(reconcileQueue);
+      if (queued.includes("connection")) {
+        hasConnectionChange = true;
+      }
+      yield* reconcile(hasConnectionChange);
+    }
+  });
+
   return FogBugzAutomation.of({
     run,
-    start: Effect.fn("FogBugzAutomation.start")(() =>
-      forkParked(run().pipe(Effect.repeat(Schedule.spaced("30 seconds")))),
-    ),
+    start: Effect.fn("FogBugzAutomation.start")(() => forkParked(startSupervisor())),
   });
 });
 
