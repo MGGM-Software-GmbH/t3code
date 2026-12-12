@@ -3618,6 +3618,71 @@ it.effect("stops the running turn when a goal clear ends the goal driving it", (
   }),
 );
 
+it.effect("only the same identified agent waits behind its earlier automatic send", () =>
+  Effect.gen(function* () {
+    const { started, steered, layer, startFirstTurn } =
+      yield* nextTurnSelectionHarness("agent-send-order");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      const linkedSender = {
+        environmentId: EnvironmentId.make("environment:one"),
+        threadId: ThreadId.make("thread:sender"),
+        title: "Sender",
+      };
+      const send = (
+        text: string,
+        sender: Pick<OrchestrationV2ConversationMessage, "senderThreadId" | "linkedSender">,
+        intent: "auto" | "steer" = "auto",
+      ) =>
+        orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(text),
+            threadId,
+            messageId: MessageId.make(text),
+            text,
+            attachments: [],
+            dispatchMode: { type: "steer_active", targetRunId: started[0]!.runId },
+            deliveryIntent: intent,
+            createdBy: "agent",
+            creationSource: "mcp",
+            ...sender,
+          })
+          .pipe(Effect.andThen(worker.drain()));
+
+      // Slash commands need their own turn even when sent automatically.
+      yield* send("/context", { linkedSender });
+      yield* send("other thread", {
+        linkedSender: { ...linkedSender, threadId: ThreadId.make("thread:other") },
+      });
+      yield* send("other environment", {
+        linkedSender: { ...linkedSender, environmentId: EnvironmentId.make("environment:two") },
+      });
+      yield* send("same linked", { linkedSender: { ...linkedSender, title: "Renamed" } });
+      yield* send("explicit steer", { linkedSender }, "steer");
+      const local = { senderThreadId: linkedSender.threadId };
+      yield* send("local", local);
+      yield* send("/compact", local);
+      yield* send("same local", local);
+      yield* send("other local", { senderThreadId: ThreadId.make("thread:other") });
+      yield* send("/help", {});
+      yield* send("unknown", {});
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(
+        steered.map((text) => text.split("\n").at(-1)),
+        ["other thread", "other environment", "explicit steer", "local", "other local", "unknown"],
+      );
+      assert.deepEqual(
+        projection.runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
+        ["/context", "same linked", "/compact", "same local", "/help"],
+      );
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
 it.effect("an agent's auto send steers past its own explicitly queued message", () =>
   Effect.gen(function* () {
     const name = "agent-auto-after-explicit-queue";
