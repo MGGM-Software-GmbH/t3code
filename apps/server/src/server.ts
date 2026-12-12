@@ -56,6 +56,7 @@ import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
 import * as PdSecrets from "./environment/PdSecrets.ts";
 import * as ClaudeSvnUpdate from "./environment/ClaudeSvnUpdate.ts";
 import * as FogBugz from "./fogbugz/FogBugzService.ts";
+import * as KiStatistik from "./fogbugz/KiStatistik.ts";
 import * as FogBugzCaseGit from "./fogbugz/FogBugzCaseGit.ts";
 import * as FogBugzAutomation from "./fogbugz/FogBugzAutomation.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
@@ -691,6 +692,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
   Layer.provide(ProviderUsageAnalytics.layer),
+  Layer.provide(KiStatistik.layer),
   Layer.provide(layerCheckpointStore),
   Layer.provide(layerGitWorkflow),
   Layer.provide(

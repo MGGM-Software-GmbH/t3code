@@ -33,6 +33,7 @@ import {
 } from "../telemetry/ProviderUsageAnalytics.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { KiStatistik } from "../fogbugz/KiStatistik.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -255,6 +256,7 @@ export const layer: Layer.Layer<
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const analytics = yield* ProviderTurnAnalytics;
+    const kiStatistik = yield* KiStatistik;
     const agentScope = yield* AgentScope;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const usageLimitResets = yield* UsageLimitResetFallback;
@@ -916,6 +918,12 @@ export const layer: Layer.Layer<
                   if (completedTurnAnalytics.size > 4096) {
                     const oldest = completedTurnAnalytics.values().next().value;
                     if (oldest !== undefined) completedTurnAnalytics.delete(oldest);
+                  }
+                  if (providerTurn.turnTokenUsage) {
+                    yield* kiStatistik.erfassen(
+                      input.providerInstanceId,
+                      providerTurn.turnTokenUsage,
+                    );
                   }
                   yield* analytics.turnCompleted({
                     driver: input.event.driver,

@@ -1,3 +1,4 @@
+import type { KiLimit, KiToken } from "./KiStatistik.ts";
 import {
   FogBugzConnection,
   FogBugzError,
@@ -83,6 +84,9 @@ export interface FogBugzEventStreamCredentials {
 export class FogBugzService extends Context.Service<
   FogBugzService,
   {
+    kiStatistikAktiv: () => Effect.Effect<boolean, FogBugzError>;
+    kiTokenErfassen: (messung: KiToken) => Effect.Effect<void, FogBugzError>;
+    kiStatistikSenden: (limits: readonly KiLimit[]) => Effect.Effect<void, FogBugzError>;
     status: () => Effect.Effect<typeof FogBugzStatus.Type, FogBugzError>;
     threadCases: () => Effect.Effect<ReadonlyArray<typeof FogBugzThreadCase.Type>, FogBugzError>;
     caseThreadIds: (caseId: number) => Effect.Effect<ReadonlyArray<ThreadId>, FogBugzError>;
@@ -999,6 +1003,48 @@ export const layer = Layer.effect(
           token: new TextDecoder().decode(token.value),
         };
       }),
+      kiStatistikAktiv: Effect.fn("FogBugz.kiStatistikAktiv")(function* () {
+        return (yield* connection())?.authenticated === true;
+      }),
+      kiTokenErfassen: Effect.fn("FogBugz.kiTokenErfassen")(function* (messung) {
+        const kennung = yield* crypto.uuidV4();
+        yield* sql`INSERT INTO fogbugz_ki_statistik
+          SELECT ${kennung}, ${messung.provider}, ${messung.konto}, ${messung.zeit}, ${messung.eingang}, ${messung.ausgang}
+          FROM fogbugz_connection WHERE id = 1 AND json_extract(payload, '$.authenticated') = 1`;
+      }, Effect.mapError(storageError)),
+      kiStatistikSenden: Effect.fn("FogBugz.kiStatistikSenden")(function* (limits) {
+        const ziel = yield* connection();
+        if (!ziel?.authenticated) return;
+        // A reconnect must never send a previous user's pending measurements to the new account.
+        const stand = yield* sql<{
+          ende: number;
+        }>`SELECT coalesce(max(rowid),0) AS ende FROM fogbugz_ki_statistik`.pipe(
+          Effect.mapError(storageError),
+        );
+        let anfang = 0;
+        do {
+          const zeilen = yield* sql<KiToken & { kennung: string; nummer: number }>`
+            SELECT rowid AS nummer, kennung, provider, konto, zeit, eingang, ausgang FROM fogbugz_ki_statistik
+            WHERE rowid > ${anfang} AND rowid <= ${stand[0]!.ende} ORDER BY rowid LIMIT 100`.pipe(
+            Effect.mapError(storageError),
+          );
+          const daten = [
+            ...(anfang === 0 ? limits : []),
+            ...zeilen.map(({ nummer: _, ...werte }) => werte),
+          ];
+          if (!daten.length) return;
+          yield* call(async (api, token, aktuell) => {
+            if (aktuell.id !== ziel.id) throw new FogBugzError({ code: "connection_required" });
+            await api.kiStatistik(token, daten);
+          });
+          if (!zeilen.length) return;
+          yield* sql`DELETE FROM fogbugz_ki_statistik WHERE ${sql.in(
+            "kennung",
+            zeilen.map((zeile) => zeile.kennung),
+          )}`.pipe(Effect.mapError(storageError));
+          anfang = zeilen.at(-1)!.nummer;
+        } while (anfang < stand[0]!.ende);
+      }),
       invalidateResolvedStatuses: Effect.fn("FogBugz.invalidateResolvedStatuses")(function* () {
         yield* Effect.sync(clearResolvedStatusCache);
       }),
@@ -1224,6 +1270,9 @@ export const layer = Layer.effect(
                         yield* sql`DELETE FROM fogbugz_projects`;
                         yield* sql`DELETE FROM fogbugz_project_groups`;
                       }
+                      if (!sameIdentity || previous?.baseUrl !== baseUrl) {
+                        yield* sql`DELETE FROM fogbugz_ki_statistik`;
+                      }
                       yield* saveConnection(next, mcpRegistration);
                     }),
                   )
@@ -1300,6 +1349,7 @@ export const layer = Layer.effect(
                   yield* sql`DELETE FROM fogbugz_projects`;
                   yield* sql`DELETE FROM fogbugz_project_groups`;
                   yield* sql`DELETE FROM fogbugz_connection`;
+                  yield* sql`DELETE FROM fogbugz_ki_statistik`;
                   yield* sql`DELETE FROM fogbugz_automation`;
                 }),
               )

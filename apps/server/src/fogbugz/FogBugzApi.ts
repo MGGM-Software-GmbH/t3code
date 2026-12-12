@@ -863,6 +863,17 @@ export class FogBugzApi {
     };
   }
 
+  async kiStatistik(token: string, messungen: readonly unknown[]) {
+    const antwort = await this.request({
+      cmd: "kiStatistik",
+      token,
+      messungen: JSON.stringify(messungen),
+    });
+    if (value(antwort, "angenommen") !== String(messungen.length)) {
+      throw new FogBugzError({ code: "response" });
+    }
+  }
+
   async person(token: string) {
     const person = child(await this.request({ cmd: "viewPerson", token }), "person");
     return { id: id(value(person, "ixPerson")), name: value(person, "sFullName") };

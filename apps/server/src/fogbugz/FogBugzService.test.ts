@@ -16,6 +16,11 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as FileSystem from "effect/FileSystem";
+import * as Schema from "effect/Schema";
+import { ServerProvider, UsageLimitSourceSnapshot } from "@t3tools/contracts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
+import * as KiStatistik from "./KiStatistik.ts";
 import { FogBugzService, layer } from "./FogBugzService.ts";
 import { createThread } from "./FogBugzThreads.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
@@ -26,6 +31,8 @@ import * as OrchestratorHandlers from "../mcp/toolkits/orchestrator/handlers.ts"
 import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import { CommandId, ProviderInstanceId } from "@t3tools/contracts";
 
+const decodeServerProvider = Schema.decodeSync(ServerProvider);
+const decodeUsageLimitSource = Schema.decodeSync(UsageLimitSourceSnapshot);
 const projectId = ProjectId.make("project-fogbugz");
 const threadId = ThreadId.make("thread-fogbugz");
 const credentials = {
@@ -111,6 +118,118 @@ const seed = Effect.gen(function* () {
 });
 
 describe("FogBugz integration persistence and access", () => {
+  it.effect(
+    "sends only MGGM measurements every fifteen minutes and isolates pending tokens by connection",
+    () => {
+      const test = fixture();
+      const checkedAt = "2026-04-10T00:00:00.000Z";
+      const providers = [
+        "team@MGGM-SOFTWARE.DE",
+        "private@example.org",
+        "other@mggm-software.de.example",
+        undefined,
+      ].map((email, index) =>
+        decodeServerProvider({
+          instanceId: "codex-" + index,
+          driver: "codex",
+          enabled: true,
+          installed: true,
+          version: null,
+          status: "ready",
+          auth: { status: "authenticated", email },
+          checkedAt,
+          models: [],
+          usageLimits: {
+            checkedAt,
+            credentialFingerprint: "private",
+            windows: [{ id: "weekly", kind: "weekly", label: "Week", usedPercent: 21 }],
+          },
+        }),
+      );
+      const aktualisieren = vi.fn(() => Effect.void);
+      const quelle = decodeUsageLimitSource({
+        id: "hub",
+        kind: "cliproxy",
+        label: "Hub",
+        checkedAt,
+        accounts: ["team@mggm-software.de", "private@example.org"].map((email) => ({
+          id: email,
+          driver: "codex",
+          email,
+          usageLimits: {
+            checkedAt,
+            windows: [],
+            resetCredits: { availableCount: 2, nextCreditId: "private" },
+          },
+        })),
+      });
+      const statistik = KiStatistik.layer.pipe(
+        Layer.provide(
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed(providers),
+            refreshUsageLimits: aktualisieren,
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(UsageLimitSources.UsageLimitSources)({ current: Effect.succeed([quelle]) }),
+        ),
+        Layer.provideMerge(test.service),
+      );
+      return Effect.gen(function* () {
+        using fetch = vi.spyOn(globalThis, "fetch").mockImplementation(test.fetch);
+        const service = yield* FogBugzService;
+        const erfassung = yield* KiStatistik.KiStatistik;
+        const erfassen = Effect.forEach(providers, (provider) =>
+          erfassung.erfassen(provider.instanceId, {
+            usageScope: "main_agent",
+            hasSubagents: false,
+            usageStatus: "complete",
+            inputTokens: 25,
+            cachedInputTokens: 20,
+            outputTokens: 10,
+            reasoningTokens: 5,
+          }),
+        );
+        yield* erfassen;
+        yield* TestClock.adjust("15 minutes");
+        expect(fetch).not.toHaveBeenCalled();
+        expect(aktualisieren).not.toHaveBeenCalled();
+        yield* service.connect(credentials);
+        yield* erfassen;
+        fetch.mockClear();
+        yield* TestClock.adjust("14 minutes");
+        expect(fetch).not.toHaveBeenCalled();
+        fetch.mockRejectedValueOnce(new Error("offline"));
+        yield* TestClock.adjust("1 minute");
+        const body = new URLSearchParams(String(fetch.mock.calls[0]![1]!.body));
+        expect(aktualisieren.mock.calls).toEqual([[providers[0]!.instanceId]]);
+        expect(body.get("cmd")).toBe("kiStatistik");
+        expect(body.get("messungen")).not.toContain("private");
+        expect(JSON.parse(body.get("messungen")!)).toEqual([
+          expect.objectContaining({
+            konto: "team@mggm-software.de",
+            resets: 2,
+            fenster: [{ id: "weekly", name: "Week", prozent: 21, reset: null }],
+          }),
+          expect.objectContaining({ konto: "team@mggm-software.de", eingang: 25, ausgang: 10 }),
+        ]);
+        fetch.mockResolvedValueOnce(
+          new Response("<response><angenommen>2</angenommen></response>"),
+        );
+        yield* TestClock.adjust("15 minutes");
+        expect(String(fetch.mock.calls[1]![1]!.body)).toBe(body.toString());
+        yield* service.kiStatistikSenden([]);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        yield* erfassen;
+        yield* service.disconnect();
+        yield* service.connect(credentials);
+        fetch.mockClear();
+        yield* service.kiStatistikSenden([]);
+        expect(fetch).not.toHaveBeenCalled();
+      }).pipe(Effect.provide(statistik));
+    },
+  );
+
   it.effect("registers the verified endpoint once in persistent environment MCP settings", () => {
     const test = fixture();
     const settingsLayer = ServerSettings.layer.pipe(
