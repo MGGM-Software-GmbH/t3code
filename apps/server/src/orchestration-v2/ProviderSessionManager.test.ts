@@ -35,13 +35,17 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
 
-import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
+import {
+  ProviderWorkspaceInaccessibleError,
+  ProviderWorkspaceMissingError,
+} from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -72,6 +76,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
+  workspaceInaccessibleMessage,
 } from "@t3tools/provider-core/server/failure";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
@@ -752,6 +757,7 @@ function layerTest(input: {
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
+  readonly fileSystemLayer?: Layer.Layer<FileSystem.FileSystem>;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -872,6 +878,7 @@ function layerTest(input: {
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           ...(input.projectServiceLayer === undefined ? [] : [input.projectServiceLayer]),
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
+          ...(input.fileSystemLayer === undefined ? [] : [input.fileSystemLayer]),
         ),
       ),
     ),
@@ -5228,6 +5235,116 @@ it.effect.each(["missing", "file"] as const)(
         );
       }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("rejects an inaccessible workspace before opening a provider session", () =>
+  Effect.gen(function* () {
+    const baseFileSystem = yield* FileSystem.FileSystem;
+    const cwd = "/mnt/d/Entwicklung/Anwendungen/plakatunion";
+
+    const runWithStatError = (statError: PlatformError.PlatformError, label: string) =>
+      Effect.gen(function* () {
+        const state = yield* Ref.make(emptyState);
+        const fileSystemLayer = Layer.succeed(FileSystem.FileSystem, {
+          ...baseFileSystem,
+          stat: (target) => (target === cwd ? Effect.fail(statError) : baseFileSystem.stat(target)),
+        });
+        return yield* Effect.gen(function* () {
+          const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+          const eventSink = yield* EventSink.EventSinkV2;
+          const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+          const idAllocator = yield* IdAllocator.IdAllocatorV2;
+          const threadId = ThreadId.make(`thread-${label}-workspace`);
+          const providerSessionId = yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          });
+          yield* eventSink.write({
+            events: [
+              yield* makeThreadCreatedEvent({
+                idAllocator,
+                threadId,
+                now: yield* DateTime.now,
+              }),
+            ],
+          });
+          const error = yield* manager
+            .open({
+              threadId,
+              providerSessionId,
+              modelSelection,
+              runtimePolicy: { ...runtimePolicy, cwd },
+            })
+            .pipe(Effect.flip);
+          assert.equal((yield* Ref.get(state)).openCount, 0);
+          assert.isTrue(Option.isNone(yield* manager.get(providerSessionId)));
+          assert.deepEqual(
+            (yield* projectionStore.getThreadProjection(threadId)).providerSessions,
+            [],
+          );
+          return error;
+        }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, fileSystemLayer })));
+      });
+
+    const ioError = yield* runWithStatError(
+      PlatformError.systemError({
+        _tag: "Unknown",
+        module: "FileSystem",
+        method: "stat",
+        pathOrDescriptor: cwd,
+        syscall: "stat",
+        cause: Object.assign(new Error(`EIO: i/o error, stat '${cwd}'`), {
+          errno: -5,
+          code: "EIO",
+          syscall: "stat",
+          path: cwd,
+        }),
+      }),
+      "eio",
+    );
+    assert.instanceOf(ioError, ProviderWorkspaceInaccessibleError);
+    assert.equal(ioError.errnoCode, "EIO");
+    assert.equal(ioError.message, workspaceInaccessibleMessage(cwd, "EIO"));
+
+    const permissionError = yield* runWithStatError(
+      PlatformError.systemError({
+        _tag: "PermissionDenied",
+        module: "FileSystem",
+        method: "stat",
+        pathOrDescriptor: cwd,
+        syscall: "stat",
+        cause: Object.assign(new Error(`EACCES: permission denied, stat '${cwd}'`), {
+          errno: -13,
+          code: "EACCES",
+          syscall: "stat",
+          path: cwd,
+        }),
+      }),
+      "eacces",
+    );
+    assert.instanceOf(permissionError, ProviderWorkspaceInaccessibleError);
+    assert.equal(permissionError.errnoCode, "EACCES");
+    assert.equal(permissionError.message, workspaceInaccessibleMessage(cwd, "EACCES"));
+
+    const notDirError = yield* runWithStatError(
+      PlatformError.systemError({
+        _tag: "BadResource",
+        module: "FileSystem",
+        method: "stat",
+        pathOrDescriptor: cwd,
+        syscall: "stat",
+        cause: Object.assign(new Error(`ENOTDIR: not a directory, stat '${cwd}'`), {
+          errno: -20,
+          code: "ENOTDIR",
+          syscall: "stat",
+          path: cwd,
+        }),
+      }),
+      "enotdir",
+    );
+    assert.instanceOf(notDirError, ProviderWorkspaceMissingError);
+    assert.equal(notDirError.message, missingWorkspaceMessage(cwd));
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect(

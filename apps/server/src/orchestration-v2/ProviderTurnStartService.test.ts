@@ -83,6 +83,7 @@ import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderWorkspaceInaccessibleError } from "../provider/Errors.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnStart from "./ProviderTurnStartService.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
@@ -91,6 +92,7 @@ import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
+const isProviderWorkspaceInaccessibleError = Schema.is(ProviderWorkspaceInaccessibleError);
 
 const managedWorktreesDir = "/tmp/provider-turn-start-worktrees";
 // fs.realpath applies `..` and `.` before following symlinks.
@@ -1304,11 +1306,13 @@ function makeLocalCommandHarness(input: {
                 }).pipe(
                   Effect.andThen(
                     Effect.fail(
-                      new ProviderSessionManager.ProviderSessionOpenError({
-                        instanceId: newInstanceId,
-                        providerSessionId,
-                        cause: input.openFailure,
-                      }),
+                      isProviderWorkspaceInaccessibleError(input.openFailure)
+                        ? input.openFailure
+                        : new ProviderSessionManager.ProviderSessionOpenError({
+                            instanceId: newInstanceId,
+                            providerSessionId,
+                            cause: input.openFailure,
+                          }),
                     ),
                   ),
                 )
@@ -2858,6 +2862,76 @@ effectIt.effect("fails the run without a retry when the provider needs sign-in",
       },
     ]);
   }),
+);
+
+effectIt.effect(
+  "reports an inaccessible workspace filesystem error instead of the session wrapper message",
+  () =>
+    Effect.gen(function* () {
+      const cwd = "/mnt/d/Entwicklung/Anwendungen/plakatunion";
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        openFailure: new ProviderAdapter.ProviderAdapterOpenSessionError({
+          driver: ProviderDriverKind.make("antigravity"),
+          providerSessionId: ProviderSessionId.make("new-provider-session"),
+          cause: {
+            _tag: "AcpSpawnError",
+            command: "/home/user/.local/bin/agy",
+            cause: PlatformError.systemError({
+              _tag: "Unknown",
+              module: "FileSystem",
+              method: "access",
+              pathOrDescriptor: cwd,
+              syscall: "access",
+              cause: Object.assign(new Error(`EIO: i/o error, access '${cwd}'`), {
+                errno: -5,
+                code: "EIO",
+                syscall: "access",
+                path: cwd,
+              }),
+            }),
+          },
+        }),
+      });
+
+      yield* harness.start;
+
+      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+      expect(harness.projection().turnItems).toMatchObject([
+        {
+          type: "error",
+          status: "failed",
+          failure: {
+            class: "provider_error",
+            message: `The provider session could not be opened because '${cwd}' could not be accessed: I/O error (EIO). Check that the drive or mount is connected and try again.`,
+          },
+        },
+      ]);
+
+      const preCheckHarness = makeLocalCommandHarness({
+        text: "Continue",
+        openFailure: new ProviderWorkspaceInaccessibleError({
+          threadId: ThreadId.make("thread:local-command"),
+          cwd,
+          errnoCode: "EIO",
+          cause: new Error(`EIO: i/o error, stat '${cwd}'`),
+        }),
+      });
+
+      yield* preCheckHarness.start;
+
+      expect(preCheckHarness.projection().runs.at(-1)?.status).toBe("failed");
+      expect(preCheckHarness.projection().turnItems).toMatchObject([
+        {
+          type: "error",
+          status: "failed",
+          failure: {
+            class: "provider_error",
+            message: `Cannot access this thread's workspace folder (${cwd}): I/O error (EIO). Check that the drive or mount is connected and try again.`,
+          },
+        },
+      ]);
+    }),
 );
 
 effectIt.effect("fails the run instead of replacing a native thread another client holds", () =>

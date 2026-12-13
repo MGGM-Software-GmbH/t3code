@@ -39,6 +39,7 @@ import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -53,7 +54,10 @@ import {
   providerTurnsTotal,
   withMetrics,
 } from "../observability/Metrics.ts";
-import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
+import {
+  ProviderWorkspaceInaccessibleError,
+  ProviderWorkspaceMissingError,
+} from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -85,7 +89,7 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { extractPosixErrnoCode, makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -251,6 +255,7 @@ export class ProviderSessionActivityError extends Schema.TaggedError<ProviderSes
 export const ProviderSessionManagerV2Error = Schema.Union([
   ProviderSessionOpenError,
   ProviderWorkspaceMissingError,
+  ProviderWorkspaceInaccessibleError,
   ProviderSessionLookupError,
   ProviderSessionCloseError,
   ProviderSessionReleaseError,
@@ -3683,11 +3688,26 @@ export const layerWithOptions = (
             Effect.gen(function* () {
               const cwd = input.runtimePolicy.cwd;
               if (cwd !== null) {
-                const workspaceIsDirectory = yield* fileSystem.stat(cwd).pipe(
-                  Effect.map((stat) => stat.type === "Directory"),
-                  Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
-                );
-                if (!workspaceIsDirectory) {
+                const statResult = yield* fileSystem.stat(cwd).pipe(Effect.result);
+                if (Result.isFailure(statResult)) {
+                  const error = statResult.failure;
+                  const errnoCode =
+                    extractPosixErrnoCode(error) ??
+                    (error.reason._tag === "PermissionDenied" ? "EACCES" : undefined);
+                  if (error.reason._tag === "NotFound" || errnoCode === "ENOTDIR") {
+                    return yield* new ProviderWorkspaceMissingError({
+                      threadId: input.threadId,
+                      cwd,
+                    });
+                  }
+                  return yield* new ProviderWorkspaceInaccessibleError({
+                    threadId: input.threadId,
+                    cwd,
+                    ...(errnoCode === undefined ? {} : { errnoCode }),
+                    cause: error,
+                  });
+                }
+                if (statResult.success.type !== "Directory") {
                   return yield* new ProviderWorkspaceMissingError({
                     threadId: input.threadId,
                     cwd,

@@ -13,6 +13,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as PlatformError from "effect/PlatformError";
 
 import {
   knownProviderFailureMessage,
@@ -21,6 +22,7 @@ import {
   MAX_PROVIDER_FAILURE_MESSAGE_LENGTH,
   ContextHandoffBudgetError,
   ContextHandoffBackgroundWorkError,
+  workspaceInaccessibleMessage,
 } from "./failure.ts";
 import * as IdAllocator from "./IdAllocator.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -150,6 +152,98 @@ it("tells the user to sign in only when an ACP agent answers auth_required", () 
     "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
   );
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603)));
+});
+
+it("surfaces filesystem access errors nested inside provider session open failures", () => {
+  const cwd = "/mnt/d/Entwicklung/Anwendungen/plakatunion";
+  const providerSessionId = ProviderSessionId.make("provider-session:private-id");
+  const ioCause = Object.assign(new Error(`EIO: i/o error, access '${cwd}'`), {
+    errno: -5,
+    code: "EIO",
+    syscall: "access",
+    path: cwd,
+  });
+  const acpIoFailure = {
+    _tag: "ProviderSessionOpenError",
+    cause: new ProviderAdapter.ProviderAdapterOpenSessionError({
+      driver: ProviderDriverKind.make("antigravity"),
+      providerSessionId,
+      cause: {
+        _tag: "AcpSpawnError",
+        command: "/home/user/.local/bin/agy",
+        cause: PlatformError.systemError({
+          _tag: "Unknown",
+          module: "FileSystem",
+          method: "access",
+          pathOrDescriptor: cwd,
+          syscall: "access",
+          cause: ioCause,
+        }),
+      },
+    }),
+  };
+
+  assert.equal(
+    knownProviderFailureMessage(acpIoFailure),
+    `The provider session could not be opened because '${cwd}' could not be accessed: I/O error (EIO). Check that the drive or mount is connected and try again.`,
+  );
+  assert.equal(
+    makeProviderFailure({ cause: Cause.fail(acpIoFailure) }).message,
+    `The provider session could not be opened because '${cwd}' could not be accessed: I/O error (EIO). Check that the drive or mount is connected and try again.`,
+  );
+
+  const permissionFailure = {
+    _tag: "ProviderSessionOpenError",
+    cause: new ProviderAdapter.ProviderAdapterOpenSessionError({
+      driver: ProviderDriverKind.make("antigravity"),
+      providerSessionId,
+      cause: PlatformError.systemError({
+        _tag: "PermissionDenied",
+        module: "FileSystem",
+        method: "stat",
+        pathOrDescriptor: cwd,
+        syscall: "stat",
+        cause: Object.assign(new Error(`EACCES: permission denied, stat '${cwd}'`), {
+          code: "EACCES",
+        }),
+      }),
+    }),
+  };
+  assert.equal(
+    knownProviderFailureMessage(permissionFailure),
+    `The provider session could not be opened because '${cwd}' could not be accessed: permission denied (EACCES). Check folder permissions and try again.`,
+  );
+
+  const childSpawnFailure = {
+    _tag: "ProviderSessionOpenError",
+    cause: new ProviderAdapter.ProviderAdapterOpenSessionError({
+      driver: ProviderDriverKind.make("antigravity"),
+      providerSessionId,
+      cause: PlatformError.systemError({
+        _tag: "NotFound",
+        module: "ChildProcess",
+        method: "spawn",
+        pathOrDescriptor: "agy --token secret-arg",
+        syscall: "spawn agy",
+        cause: Object.assign(new Error("spawn agy ENOENT"), { code: "ENOENT" }),
+      }),
+    }),
+  };
+  assert.isUndefined(knownProviderFailureMessage(childSpawnFailure));
+
+  const workspaceInaccessible = {
+    _tag: "ProviderWorkspaceInaccessibleError",
+    message: workspaceInaccessibleMessage(cwd, "EIO"),
+    cause: ioCause,
+  };
+  assert.equal(
+    knownProviderFailureMessage(workspaceInaccessible),
+    `Cannot access this thread's workspace folder (${cwd}): I/O error (EIO). Check that the drive or mount is connected and try again.`,
+  );
+  assert.equal(
+    makeProviderFailure({ cause: Cause.fail(workspaceInaccessible) }).message,
+    `Cannot access this thread's workspace folder (${cwd}): I/O error (EIO). Check that the drive or mount is connected and try again.`,
+  );
 });
 
 it("surfaces Codex managed requirements rejections for simple and compound policy variants", () => {

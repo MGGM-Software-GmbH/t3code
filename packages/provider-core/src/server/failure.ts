@@ -100,6 +100,80 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   attachment_unreadable: "an attachment could not be read",
 };
 
+const POSIX_ERRNO_CODE = /^E[A-Z0-9]{1,15}$/u;
+const IO_ERRNO_CODES = new Set([
+  "EIO",
+  "ESTALE",
+  "ENXIO",
+  "ENODEV",
+  "ETIMEDOUT",
+  "EHOSTDOWN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+]);
+const PERMISSION_ERRNO_CODES = new Set(["EACCES", "EPERM"]);
+const MISSING_ERRNO_CODES = new Set(["ENOENT", "ENOTDIR"]);
+
+export function extractPosixErrnoCode(value: unknown): string | undefined {
+  if (typeof value === "string" && POSIX_ERRNO_CODE.test(value)) return value;
+  if (typeof value !== "object" || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  if (typeof record.code === "string" && POSIX_ERRNO_CODE.test(record.code)) return record.code;
+  const reason = record.reason;
+  if (typeof reason === "object" && reason !== null) {
+    const reasonCause = (reason as Record<string, unknown>).cause;
+    if (typeof reasonCause === "object" && reasonCause !== null) {
+      const code = (reasonCause as Record<string, unknown>).code;
+      if (typeof code === "string" && POSIX_ERRNO_CODE.test(code)) return code;
+    }
+  }
+  const cause = record.cause;
+  if (typeof cause === "object" && cause !== null) {
+    const code = (cause as Record<string, unknown>).code;
+    if (typeof code === "string" && POSIX_ERRNO_CODE.test(code)) return code;
+  }
+  return undefined;
+}
+
+function filesystemFailureDetail(errnoCode: string | undefined): {
+  readonly label: string;
+  readonly guidance: string;
+} {
+  if (errnoCode !== undefined && IO_ERRNO_CODES.has(errnoCode)) {
+    return {
+      label: `I/O error (${errnoCode})`,
+      guidance: "Check that the drive or mount is connected and try again.",
+    };
+  }
+  if (errnoCode !== undefined && PERMISSION_ERRNO_CODES.has(errnoCode)) {
+    return {
+      label: `permission denied (${errnoCode})`,
+      guidance: "Check folder permissions and try again.",
+    };
+  }
+  if (errnoCode !== undefined && MISSING_ERRNO_CODES.has(errnoCode)) {
+    return {
+      label: `folder does not exist or is not a directory (${errnoCode})`,
+      guidance: "Check that the folder exists and try again.",
+    };
+  }
+  if (errnoCode === "ELOOP") {
+    return {
+      label: "too many symbolic links (ELOOP)",
+      guidance: "Check that the path is accessible and try again.",
+    };
+  }
+  return {
+    label: errnoCode === undefined ? "filesystem error" : `filesystem error (${errnoCode})`,
+    guidance: "Check that the folder is accessible and try again.",
+  };
+}
+
+export function workspaceInaccessibleMessage(cwd: string, errnoCode?: string): string {
+  const { label, guidance } = filesystemFailureDetail(extractPosixErrnoCode(errnoCode));
+  return `Cannot access this thread's workspace folder (${cwd}): ${label}. ${guidance}`;
+}
+
 /**
  * Walks a cause chain for curated text without reading arbitrary provider
  * defect text. `known` is the message of a domain error T3 raised itself;
@@ -149,6 +223,7 @@ function curatedCauseMessages(cause: unknown): {
         case "CodexAppServerUnresponsiveError":
         case "CodexAppServerRetiredError":
         case "ProviderSetupError":
+        case "ProviderWorkspaceInaccessibleError":
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
@@ -224,6 +299,38 @@ function curatedCauseMessages(cause: unknown): {
             reason ??= PROVIDER_FAILURE_REASONS[typedReason as ProviderAdapterFailureReason];
           }
           break;
+        }
+        case "PlatformError": {
+          const rawReason = (cause as Record<string, unknown>).reason;
+          if (typeof rawReason !== "object" || rawReason === null) break;
+          const reasonRecord = rawReason as Record<string, unknown>;
+          const pathOrDescriptor = reasonRecord.pathOrDescriptor;
+          if (
+            reasonRecord.module !== "FileSystem" ||
+            (reasonRecord.method !== "access" &&
+              reasonRecord.method !== "stat" &&
+              reasonRecord.method !== "lstat") ||
+            typeof pathOrDescriptor !== "string" ||
+            pathOrDescriptor.length === 0
+          ) {
+            break;
+          }
+          const errnoCode =
+            extractPosixErrnoCode(cause) ??
+            (reasonRecord._tag === "PermissionDenied"
+              ? "EACCES"
+              : reasonRecord._tag === "NotFound"
+                ? "ENOENT"
+                : undefined);
+          const { label, guidance } = filesystemFailureDetail(errnoCode);
+          const prefix =
+            category === undefined
+              ? `Cannot access '${pathOrDescriptor}'`
+              : `${category.summary} because '${pathOrDescriptor}' could not be accessed`;
+          return {
+            known: `${prefix}: ${label}. ${guidance}`,
+            category: categoryMessage(),
+          };
         }
       }
       if (typeof tag === "string" && Object.hasOwn(PROVIDER_FAILURE_CATEGORIES, tag)) {
