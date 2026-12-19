@@ -38,6 +38,7 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { getRouter } from "~/router";
 import { __setClientSettingsForTests, persistClientSettingsPatch } from "~/hooks/useSettings";
+import { setTheme } from "~/hooks/useTheme";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import {
@@ -142,6 +143,11 @@ it("explains unavailable integration features and refreshes compatibility after 
 });
 
 it("shows case metadata and acknowledges reactivated threads on wide and narrow screens", async () => {
+  using themeStack = new DisposableStack();
+  setTheme("mggm-dark");
+  themeStack.defer(() => {
+    setTheme("system");
+  });
   const thread = {
     ...threadWithHistory("linked-case-sidebar", 1),
     title: "Analyze notification handling",
@@ -288,6 +294,28 @@ it("shows case metadata and acknowledges reactivated threads on wide and narrow 
   await expect
     .element(screen.getByRole("button", { name: "Dismiss Reactivated notification" }))
     .toHaveClass("text-warning-foreground");
+  const idleProjectCaseCard = screen
+    .getByTestId("sidebar-row-card")
+    .filter({ hasText: thread.title });
+  const idleProjectCaseCardEl = idleProjectCaseCard.element() as HTMLElement;
+  const idleProjectMetaEl = idleProjectCaseCardEl.querySelector<HTMLElement>(
+    '[data-testid="fogbugz-thread-metadata"]',
+  );
+  expect(idleProjectMetaEl).not.toBeNull();
+  const idleProjectCardRect = idleProjectCaseCardEl.getBoundingClientRect();
+  const idleProjectMetaRect = idleProjectMetaEl!.getBoundingClientRect();
+  expect(idleProjectCardRect.height).toBeLessThanOrEqual(64);
+  expect(idleProjectMetaRect.height).toBeLessThanOrEqual(24);
+  const idleProjectAgeEl = idleProjectCaseCard.getByText(/\d+[dmy]|just now/i).element();
+  expect(idleProjectMetaEl!.contains(idleProjectAgeEl)).toBe(true);
+  const idleProjectStatusRect = idleProjectCaseCard
+    .getByText("ToDo", { exact: true })
+    .element()
+    .getBoundingClientRect();
+  const idleProjectAgeRect = idleProjectAgeEl.getBoundingClientRect();
+  expect(idleProjectAgeRect.left).toBeGreaterThanOrEqual(idleProjectStatusRect.right - 1);
+  expect(idleProjectAgeRect.top).toBeGreaterThanOrEqual(idleProjectMetaRect.top - 2);
+  expect(idleProjectAgeRect.bottom).toBeLessThanOrEqual(idleProjectMetaRect.bottom + 2);
   await page.screenshot({ path: ".t3/fogbugz-thread-wide.png" });
   await page.viewport(390, 900);
   screen.container.className = "h-[900px] w-[390px]";
@@ -1507,6 +1535,10 @@ it.each(["context", "prp", "implement", "send failure", "preview failure"] as co
 it("groups threads sharing a FogBugz case into activity-sorted folders with case titles and individual thread titles", async () => {
   const now = Date.parse("2026-12-07T08:40:00.000Z");
   using stack = new DisposableStack();
+  setTheme("mggm-dark");
+  stack.defer(() => {
+    setTheme("system");
+  });
   vi.setSystemTime(new Date(now));
   stack.defer(() => vi.useRealTimers());
   const isoAgo = (ms: number) => DateTime.makeUnsafe(now - ms);
@@ -1691,6 +1723,13 @@ it("groups threads sharing a FogBugz case into activity-sorted folders with case
     .getByTestId("sidebar-row-card")
     .filter({ hasText: "Single case ticket" });
   await expect.element(singleCard).toBeVisible();
+  const singleCardEl = singleCard.element() as HTMLElement;
+  const singleMetaEl = singleCardEl.querySelector<HTMLElement>(
+    '[data-testid="fogbugz-thread-metadata"]',
+  );
+  expect(singleMetaEl).not.toBeNull();
+  expect(singleCardEl.getBoundingClientRect().height).toBeLessThanOrEqual(88);
+  expect(singleMetaEl!.getBoundingClientRect().height).toBeLessThanOrEqual(24);
 
   // Child threads inside case folders always show their individual thread titles.
   const outlineTitles = Array.from(

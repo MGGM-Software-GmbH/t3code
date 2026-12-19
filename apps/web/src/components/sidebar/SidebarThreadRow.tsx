@@ -1100,7 +1100,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     fogbugzEnvironment.threadCases({ environmentId: thread.environmentId, input: {} }),
   );
   const fogbugzCase = fogbugzCases.data?.find((item) => item.threadId === thread.id)?.case;
-  const fogbugzMeta = fogbugzCase ? <FogBugzThreadMetadata item={fogbugzCase} /> : null;
   const nutztFalltitel =
     !props.inFogBugzFallOrdner && falltitelErzwingen && fogbugzCase !== undefined;
   const displayTitle = nutztFalltitel ? fogbugzCase.title : thread.title;
@@ -1951,21 +1950,49 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
-  const metaLine = bottomFolds ? null : (
-    <div
-      className={cn(
-        // A kept line holds its height with nothing on it.
-        "mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
-        // Clipped across only: the line can be shorter than the badge's reach below the icon.
-        LINE_BADGE_ROOM_CLASS_NAME,
-        titleLine === "bottom" &&
-          !inFolderVariant &&
-          (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
-      )}
-    >
-      {renderLine("bottom", tokensFor("bottom"))}
-    </div>
+  const bottomTokens = tokensFor("bottom");
+  const hasWideBottomToken = bottomTokens.some(
+    (token) =>
+      nodeFor(token) !== null &&
+      (token.id === "title" ||
+        token.id === "projectName" ||
+        ((token.id === "branch" || token.id === "environment") && token.form !== "compact")),
   );
+  const canMergeMetaIntoFogBugzRow =
+    fogbugzCase !== undefined &&
+    !inFogBugzFallOrdner &&
+    !bottomFolds &&
+    titleLine !== "bottom" &&
+    !hasWideBottomToken;
+  const mergedBottomNodes = canMergeMetaIntoFogBugzRow
+    ? renderLine(
+        "bottom",
+        bottomTokens.filter((token) => token.id !== "spacer"),
+      )
+    : null;
+  const fogbugzMeta = fogbugzCase ? (
+    <FogBugzThreadMetadata
+      item={fogbugzCase}
+      trailing={mergedBottomNodes && mergedBottomNodes.length > 0 ? mergedBottomNodes : undefined}
+      className={LINE_BADGE_ROOM_CLASS_NAME}
+    />
+  ) : null;
+  const metaLine =
+    bottomFolds || canMergeMetaIntoFogBugzRow ? null : (
+      <div
+        className={cn(
+          // A kept line holds its height with nothing on it.
+          "mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
+          // Clipped across only: the line can be shorter than the badge's reach below the icon.
+          LINE_BADGE_ROOM_CLASS_NAME,
+          titleLine === "bottom" &&
+            !inFolderVariant &&
+            (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
+        )}
+      >
+        {renderLine("bottom", bottomTokens)}
+      </div>
+    );
   const titleLineItems = renderLine("middle", tokensFor("middle"));
   // Matches the rendered height so content-visibility reserves the right space before a row paints.
   // A growing title is hinted at one line: a card that has not painted yet can be one line short.
@@ -1974,10 +2001,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const cardHeight = `${
     sidebarCardHeightRem({
       middleFolds,
-      bottomFolds,
+      bottomFolds: bottomFolds || canMergeMetaIntoFogBugzRow,
       titleLine,
       reservesWrappedTitle: titleWraps && !titleGrows,
-    }) + (fogbugzCase ? 42 / 16 : 0)
+    }) + (fogbugzCase ? 24 / 16 : 0)
   }rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
   const fallOrdnerProviderIcon =
@@ -2349,11 +2376,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {multiline && fogbugzCase && !props.inFogBugzFallOrdner ? (
-            <span className="mt-0.5 truncate text-xs text-secondary-label">
-              {fogbugzCase.projectName}
-            </span>
-          ) : null}
           {multiline && !props.inFogBugzFallOrdner ? fogbugzMeta : null}
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
@@ -2544,11 +2566,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {titleLineItems}
             </div>
           )}
-          {fogbugzCase ? (
-            <span className="mt-0.5 block truncate text-xs leading-4 text-secondary-label">
-              {fogbugzCase.projectName}
-            </span>
-          ) : null}
           {fogbugzMeta}
           {metaLine}
         </div>
@@ -2790,14 +2807,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               <RelativeTimeLabel timestamp={activityTimestamp} />
             </span>
           </span>
-          {fogbugzCase && !props.isSettled ? (
-            <>
-              <span className="truncate text-xs text-secondary-label">
-                {fogbugzCase.projectName}
-              </span>
-              <FogBugzThreadMetadata item={fogbugzCase} />
-            </>
-          ) : null}
+          {fogbugzCase && !props.isSettled ? <FogBugzThreadMetadata item={fogbugzCase} /> : null}
           {props.searchMatch ? (
             <ThreadSearchMatchExcerpt
               match={{
