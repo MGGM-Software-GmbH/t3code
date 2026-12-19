@@ -401,7 +401,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
       <SidebarMenu className="empty:hidden">
         <SidebarThreadUndoNotice />
       </SidebarMenu>
-      <SidebarUtilityMenu />
     </SidebarFooter>
   );
 });

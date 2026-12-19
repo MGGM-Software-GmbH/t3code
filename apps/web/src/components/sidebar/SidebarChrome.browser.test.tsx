@@ -71,7 +71,7 @@ function footer(width: number) {
   return (
     <SidebarProvider>
       <div style={{ width }}>
-        <SidebarChromeFooter />
+        <SidebarChromeFooter isElectron={false} />
       </div>
     </SidebarProvider>
   );
@@ -79,6 +79,7 @@ function footer(width: number) {
 
 it("omits the redundant Usage icon button from the sidebar footer while keeping the weekly limit indicator", async () => {
   await using screen = await render(footer(400));
+  expect(screen.getByRole("button", { name: "Settings", exact: true }).elements()).toHaveLength(1);
   await expect.element(screen.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Fogbugz Cases", exact: true }))
