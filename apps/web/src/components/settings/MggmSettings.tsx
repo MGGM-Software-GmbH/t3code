@@ -121,6 +121,7 @@ export function MggmSettingsPanel() {
   const falllistenSymbol = searchableSetting("mggm-fogbugz-global-case-list");
   const nativerFallTab = searchableSetting("mggm-fogbugz-open-case-native-tab");
   const falltitelAlsThreadname = searchableSetting("mggm-fogbugz-enforce-case-title");
+  const threadsNachFallGruppieren = searchableSetting("mggm-fogbugz-group-threads-by-case");
   const { target, targets, connectedEnvironments } = useSettingsScope();
   const settings = useScopedSettings();
   const browserSignInMixed = useScopedSettingsMixed(["pdSecretsBrowserSignInEnabled"]);
@@ -368,6 +369,27 @@ export function MggmSettingsPanel() {
               checked={settings.mggmFogBugzFalltitelAlsThreadnameErzwingen}
               onCheckedChange={(checked) =>
                 updateSettings({ mggmFogBugzFalltitelAlsThreadnameErzwingen: checked })
+              }
+            />
+          }
+        />
+        <SettingsRow
+          {...threadsNachFallGruppieren}
+          description={uebersetzen`Group threads linked to the same FogBugz case into activity-sorted folders using the case title as the folder heading and each thread's own title inside.`}
+          resetAction={
+            settings.mggmFogBugzThreadsNachFallGruppieren ? (
+              <SettingResetButton
+                ariaLabel={uebersetzen`Reset to default`}
+                onClick={() => updateSettings({ mggmFogBugzThreadsNachFallGruppieren: false })}
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              aria-label={threadsNachFallGruppieren.title}
+              checked={settings.mggmFogBugzThreadsNachFallGruppieren}
+              onCheckedChange={(checked) =>
+                updateSettings({ mggmFogBugzThreadsNachFallGruppieren: checked })
               }
             />
           }

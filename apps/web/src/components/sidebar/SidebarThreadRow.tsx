@@ -724,6 +724,8 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
+  /** Outline rows inside an MGGM FogBugz case folder always show the thread's own title. */
+  inFogBugzFallOrdner?: boolean | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
@@ -887,7 +889,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   const fogbugzCase = fogbugzCases.data?.find((item) => item.threadId === thread.id)?.case;
   const fogbugzMeta = fogbugzCase ? <FogBugzThreadMetadata item={fogbugzCase} /> : null;
-  const nutztFalltitel = falltitelErzwingen && fogbugzCase !== undefined;
+  const nutztFalltitel =
+    !props.inFogBugzFallOrdner && falltitelErzwingen && fogbugzCase !== undefined;
   const displayTitle = nutztFalltitel ? fogbugzCase.title : thread.title;
   const activityTimestamp = useThreadTimeTimestamp(thread);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
@@ -1842,6 +1845,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <li
         data-thread-item={threadKey}
         data-sidebar-section={props.section}
+        data-outline-row={outline ? "" : undefined}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
@@ -1913,7 +1917,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder && !fogbugzCase ? null : (
+            {inFolder && (!fogbugzCase || props.inFogBugzFallOrdner) ? null : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -2118,12 +2122,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {multiline && fogbugzCase ? (
+          {multiline && fogbugzCase && !props.inFogBugzFallOrdner ? (
             <span className="mt-0.5 truncate text-xs text-secondary-label">
               {fogbugzCase.projectName}
             </span>
           ) : null}
-          {multiline ? fogbugzMeta : null}
+          {multiline && !props.inFogBugzFallOrdner ? fogbugzMeta : null}
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
       </li>

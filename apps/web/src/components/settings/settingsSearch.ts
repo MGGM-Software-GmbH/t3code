@@ -557,6 +557,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "mggm-fogbugz-group-threads-by-case",
+    title: msg("Group threads by FogBugz case"),
+    to: "/settings/mggm",
+    searchTerms: ["fogbugz case folder group thread list sidebar fall gruppieren ordner"],
+  },
+  {
     id: "mggm-auto-svn-update",
     title: msg("Automatic workplace maintenance"),
     to: "/settings/mggm",

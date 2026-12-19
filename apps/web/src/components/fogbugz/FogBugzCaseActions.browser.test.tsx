@@ -1503,3 +1503,262 @@ it.each(["context", "prp", "implement", "send failure", "preview failure"] as co
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${ref.threadId}`);
   },
 );
+
+it("groups threads sharing a FogBugz case into activity-sorted folders with case titles and individual thread titles", async () => {
+  const now = Date.parse("2026-12-07T08:40:00.000Z");
+  using stack = new DisposableStack();
+  vi.setSystemTime(new Date(now));
+  stack.defer(() => vi.useRealTimers());
+  const isoAgo = (ms: number) => DateTime.makeUnsafe(now - ms);
+  const hour = 60 * 60 * 1000;
+  const day = 24 * hour;
+
+  const soloNewest = {
+    ...threadWithHistory("solo-newest", 1),
+    title: "Quick hotfix note",
+    latestUserMessageAt: isoAgo(1 * hour),
+  };
+  const case1New = {
+    ...threadWithHistory("case1-new", 1),
+    title: "Fix VAT rounding",
+    latestUserMessageAt: isoAgo(2 * hour),
+  };
+  const case1Old = {
+    ...threadWithHistory("case1-old", 1),
+    title: "Initial investigation",
+    latestUserMessageAt: isoAgo(3 * day),
+  };
+  const case2New = {
+    ...threadWithHistory("case2-new", 1),
+    title: "Profile list renders",
+    latestUserMessageAt: isoAgo(4 * hour),
+  };
+  const case2Old = {
+    ...threadWithHistory("case2-old", 1),
+    title: "Benchmark snapshots",
+    latestUserMessageAt: isoAgo(6 * hour),
+  };
+  const singleCaseThread = {
+    ...threadWithHistory("single-case", 1),
+    title: "Single thread title",
+    latestUserMessageAt: isoAgo(5 * hour),
+  };
+  const oldCaseNew = {
+    ...threadWithHistory("old-case-new", 1),
+    title: "Step 2 cleanup",
+    latestUserMessageAt: isoAgo(2 * day),
+  };
+  const oldCaseOld = {
+    ...threadWithHistory("old-case-old", 1),
+    title: "Step 1 inventory",
+    latestUserMessageAt: isoAgo(4 * day),
+  };
+  const settledCaseNew = {
+    ...threadWithHistory("settled-case-new", 1),
+    title: "Settled follow-up",
+    latestUserMessageAt: isoAgo(8 * hour),
+    lifecycle: { settledOverride: "settled" as const },
+  };
+  const settledCaseOld = {
+    ...threadWithHistory("settled-case-old", 1),
+    title: "Settled kickoff",
+    latestUserMessageAt: isoAgo(10 * hour),
+    lifecycle: { settledOverride: "settled" as const },
+  };
+
+  const makeCaseItem = (id: number, title: string, categoryIconType = 1) => ({
+    id,
+    title,
+    projectId: 10,
+    projectName: "OPS MGGM",
+    status: "10. Active",
+    open: true,
+    assignedTo: 7,
+    assignedToName: "Alice",
+    priority: "2 - High",
+    priorityId: 2,
+    categoryId: 1,
+    categoryName: "Bug",
+    categoryIconType,
+    notifiedAt: null,
+    updatedAt: null,
+  });
+
+  const case54013 = makeCaseItem(54013, "Invoice export rounding fix", 1);
+  const case54014 = makeCaseItem(54014, "Sidebar performance audit", 2);
+  const case54015 = makeCaseItem(54015, "Single case ticket", 3);
+  const case54016 = makeCaseItem(54016, "Legacy migration cleanup", 1);
+  const case54017 = makeCaseItem(54017, "Settled archive task", 2);
+
+  localStorage.removeItem("t3code:sidebar:collapsed-fogbugz-case-folders");
+  localStorage.removeItem("t3code:sidebar:settled-expanded");
+  localStorage.removeItem("t3code:sidebar:idle-recent-expanded");
+  localStorage.removeItem("t3code:sidebar:idle-projects-expanded");
+  localStorage.removeItem("t3code:sidebar:idle-project-expanded");
+  using _env = installFakeEnvironment(
+    [
+      soloNewest,
+      case1New,
+      case1Old,
+      case2New,
+      case2Old,
+      singleCaseThread,
+      oldCaseNew,
+      oldCaseOld,
+      settledCaseNew,
+      settledCaseOld,
+    ],
+    {
+      fogbugzIssues: true,
+      [WS_METHODS.fogbugzStatus]: () =>
+        Effect.succeed({
+          connection: {
+            id: "conn-1",
+            baseUrl: "https://fogbugz.example",
+            username: "alice",
+            personId: 7,
+            personName: "Alice",
+            authenticated: true,
+          },
+          projects: [],
+        }),
+      [WS_METHODS.fogbugzThreadCases]: () =>
+        Effect.succeed([
+          { threadId: case1New.id, case: case54013 },
+          { threadId: case1Old.id, case: case54013 },
+          { threadId: case2New.id, case: case54014 },
+          { threadId: case2Old.id, case: case54014 },
+          { threadId: singleCaseThread.id, case: case54015 },
+          { threadId: oldCaseNew.id, case: case54016 },
+          { threadId: oldCaseOld.id, case: case54016 },
+          { threadId: settledCaseNew.id, case: case54017 },
+          { threadId: settledCaseOld.id, case: case54017 },
+        ]),
+    },
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    mggmThreadSidebarEnabled: true,
+    mggmFogBugzFalltitelAlsThreadnameErzwingen: true,
+    mggmFogBugzThreadsNachFallGruppieren: false,
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${case1New.id}`] }),
+  );
+  await router.load();
+  const container = document.createElement("div");
+  container.className = "h-[900px] w-[1400px]";
+  await using screen = await render(<AppRoot router={router} />, { container, router: false });
+
+  await expect.element(screen.getByText("Quick hotfix note", { exact: true })).toBeVisible();
+  expect(document.querySelectorAll('[data-testid="sidebar-fogbugz-case-folder"]')).toHaveLength(0);
+
+  await act(() =>
+    persistClientSettingsPatch({ mggmFogBugzThreadsNachFallGruppieren: true }, async () => {}),
+  );
+
+  await expect
+    .element(screen.getByText("Invoice export rounding fix", { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByText("Sidebar performance audit", { exact: true }))
+    .toBeVisible();
+
+  const folders = Array.from(
+    document.querySelectorAll<HTMLElement>('[data-testid="sidebar-fogbugz-case-folder"]'),
+  );
+  expect(folders.map((el) => el.dataset.fogbugzCaseId)).toEqual(["54013", "54014"]);
+
+  const orderedIdleEntries = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[data-testid="sidebar-fogbugz-case-folder"], [data-testid="sidebar-row-card"], [data-testid="sidebar-row-outline"]',
+    ),
+  ).map((el) => el.textContent ?? "");
+  const indexOf = (needle: string) => orderedIdleEntries.findIndex((text) => text.includes(needle));
+  expect(indexOf("Quick hotfix note")).toBeGreaterThanOrEqual(0);
+  expect(indexOf("Invoice export rounding fix")).toBeGreaterThan(indexOf("Quick hotfix note"));
+  expect(indexOf("Fix VAT rounding")).toBeGreaterThan(indexOf("Invoice export rounding fix"));
+  expect(indexOf("Initial investigation")).toBeGreaterThan(indexOf("Fix VAT rounding"));
+  expect(indexOf("Sidebar performance audit")).toBeGreaterThan(indexOf("Initial investigation"));
+  expect(indexOf("Profile list renders")).toBeGreaterThan(indexOf("Sidebar performance audit"));
+  expect(indexOf("Benchmark snapshots")).toBeGreaterThan(indexOf("Profile list renders"));
+  expect(indexOf("Single case ticket")).toBeGreaterThan(indexOf("Benchmark snapshots"));
+
+  // Single-thread case stays a normal card and keeps case-title override when enabled.
+  const singleCard = screen
+    .getByTestId("sidebar-row-card")
+    .filter({ hasText: "Single case ticket" });
+  await expect.element(singleCard).toBeVisible();
+
+  // Child threads inside case folders always show their individual thread titles.
+  const outlineTitles = Array.from(
+    document.querySelectorAll<HTMLElement>('[data-testid="sidebar-row-outline"]'),
+  ).map((el) => el.textContent ?? "");
+  expect(outlineTitles.some((text) => text.includes("Fix VAT rounding"))).toBe(true);
+  expect(outlineTitles.some((text) => text.includes("Initial investigation"))).toBe(true);
+  expect(outlineTitles.some((text) => text.includes("Invoice export rounding fix"))).toBe(false);
+
+  // Expand Idle Projects and project to verify >24h case folder grouping.
+  // Programmatic settings toggle above shifted rows without pointer input, so open via keyboard.
+  const idleProjectsShelf = screen.getByTestId("sidebar-idle-projects-shelf-toggle");
+  await expect.element(idleProjectsShelf).toBeVisible();
+  if (idleProjectsShelf.element().getAttribute("aria-expanded") === "false") {
+    (idleProjectsShelf.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+  }
+  await expect.element(idleProjectsShelf).toHaveAttribute("aria-expanded", "true");
+  const idleProjectToggle = screen.getByTestId("sidebar-idle-project-toggle");
+  await expect.element(idleProjectToggle).toBeVisible();
+  if (idleProjectToggle.element().getAttribute("aria-expanded") === "false") {
+    await userEvent.click(idleProjectToggle);
+  }
+  await expect.element(idleProjectToggle).toHaveAttribute("aria-expanded", "true");
+  await expect.element(screen.getByText("Legacy migration cleanup", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Step 2 cleanup", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Step 1 inventory", { exact: true })).toBeVisible();
+
+  // Expand Settled to verify settled case folders start collapsed and expand on click.
+  const settledShelf = screen.getByTestId("sidebar-settled-shelf-toggle");
+  await expect.element(settledShelf).toBeVisible();
+  if (settledShelf.element().getAttribute("aria-expanded") === "false") {
+    await userEvent.click(settledShelf);
+  }
+  const settledFolder = screen
+    .getByTestId("sidebar-fogbugz-case-folder")
+    .filter({ hasText: "Settled archive task" });
+  await expect.element(settledFolder).toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByText("Settled follow-up")).not.toBeInTheDocument();
+  await userEvent.click(settledFolder);
+  await expect.element(settledFolder).toHaveAttribute("aria-expanded", "true");
+  await expect.element(screen.getByText("Settled follow-up", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Settled kickoff", { exact: true })).toBeVisible();
+
+  // Collapsing the open thread's folder keeps only the open thread visible.
+  const case1Folder = screen
+    .getByTestId("sidebar-fogbugz-case-folder")
+    .filter({ hasText: "Invoice export rounding fix" });
+  await userEvent.click(case1Folder);
+  await expect.element(case1Folder).toHaveAttribute("aria-expanded", "false");
+  await expect
+    .element(screen.getByTestId("sidebar-row-outline").filter({ hasText: "Fix VAT rounding" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Initial investigation")).not.toBeInTheDocument();
+
+  // Re-expand case 1 and capture wide + narrow visual verification screenshots.
+  await userEvent.click(case1Folder);
+  await expect.element(screen.getByText("Initial investigation", { exact: true })).toBeVisible();
+  await page.screenshot({ path: ".t3/fogbugz-case-folders-wide.png" });
+
+  await page.viewport(390, 900);
+  screen.container.className = "h-[900px] w-[390px]";
+  await userEvent.click(page.getByRole("button", { name: "Toggle main sidebar", exact: true }));
+  await expect
+    .element(page.getByText("Invoice export rounding fix", { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(page.getByTestId("sidebar-row-outline").filter({ hasText: "Fix VAT rounding" }))
+    .toBeVisible();
+  await page.screenshot({ path: ".t3/fogbugz-case-folders-narrow.png" });
+});

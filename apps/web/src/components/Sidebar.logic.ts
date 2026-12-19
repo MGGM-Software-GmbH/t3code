@@ -32,10 +32,12 @@ import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit
 import {
   type ContextMenuItem,
   type EnvironmentId,
+  type FogBugzCase,
   type ProjectId,
   type ResolvedKeybindingsConfig,
   type ScopedProjectRef,
   type ScopedThreadRef,
+  type ThreadGroup,
 } from "@t3tools/contracts";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type { AsyncResult } from "effect/reactivity";
@@ -249,6 +251,7 @@ export type SidebarListMarker =
   | "idle-recent-header"
   | "idle-projects-header"
   | `idle-project:${string}`
+  | `fogbugz-case:${string}`
   | "snoozed-header"
   | "settled-header";
 
@@ -1397,7 +1400,7 @@ export function resolveWorkingShelfThreads<
   return routeThread === undefined ? [] : [routeThread];
 }
 
-type SidebarThreadActivity = Pick<
+export type SidebarThreadActivity = Pick<
   SidebarThreadSummary,
   | "id"
   | "environmentId"
@@ -1410,6 +1413,119 @@ type SidebarThreadActivity = Pick<
   | "snoozedUntil"
   | "lastSnoozeWakeAt"
 >;
+
+export interface FogBugzThreadFallZuordnung {
+  readonly fallKey: string;
+  readonly fall: FogBugzCase;
+}
+
+type GroupableSidebarThread = SidebarThreadActivity & {
+  readonly group?: ThreadGroup | null | undefined;
+};
+
+interface FogBugzActivityUnit<TThread extends GroupableSidebarThread> {
+  readonly latestActivity: number;
+  readonly threads: readonly TThread[];
+}
+
+function compareThreadActivityDesc<TThread extends GroupableSidebarThread>(
+  left: { readonly thread: TThread; readonly activity: number },
+  right: { readonly thread: TThread; readonly activity: number },
+): number {
+  return (
+    right.activity - left.activity ||
+    left.thread.environmentId.localeCompare(right.thread.environmentId) ||
+    left.thread.id.localeCompare(right.thread.id)
+  );
+}
+
+/**
+ * Groups threads into activity-sorted atomic units for MGGM FogBugz case folders:
+ * 2+ threads without an explicit upstream group sharing the same case form a cluster,
+ * explicit upstream thread groups stay intact, and remaining threads stand alone.
+ * Both units and threads within each case cluster sort by latest activity descending.
+ */
+function buildFogBugzActivityUnits<TThread extends GroupableSidebarThread>(
+  threads: readonly TThread[],
+  fallByThreadKey: ReadonlyMap<string, FogBugzThreadFallZuordnung>,
+  now: number,
+): readonly FogBugzActivityUnit<TThread>[] {
+  const dated = threads.map((thread) => {
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    return {
+      thread,
+      activity: Date.parse(resolveSidebarThreadActivityTimestamp(thread, now)),
+      zuordnung: thread.group ? undefined : fallByThreadKey.get(key),
+    };
+  });
+
+  const fallCounts = new Map<string, number>();
+  for (const entry of dated) {
+    if (!entry.zuordnung) continue;
+    fallCounts.set(entry.zuordnung.fallKey, (fallCounts.get(entry.zuordnung.fallKey) ?? 0) + 1);
+  }
+
+  const fallBuckets = new Map<string, Array<(typeof dated)[number]>>();
+  const upstreamGroups = new Map<string, Array<(typeof dated)[number]>>();
+  const units: Array<FogBugzActivityUnit<TThread>> = [];
+
+  for (const entry of dated) {
+    if (entry.thread.group) {
+      const bucket = upstreamGroups.get(entry.thread.group.id);
+      if (bucket) bucket.push(entry);
+      else upstreamGroups.set(entry.thread.group.id, [entry]);
+      continue;
+    }
+    if (entry.zuordnung && (fallCounts.get(entry.zuordnung.fallKey) ?? 0) >= 2) {
+      const bucket = fallBuckets.get(entry.zuordnung.fallKey);
+      if (bucket) bucket.push(entry);
+      else fallBuckets.set(entry.zuordnung.fallKey, [entry]);
+      continue;
+    }
+    units.push({ latestActivity: entry.activity, threads: [entry.thread] });
+  }
+
+  for (const bucket of fallBuckets.values()) {
+    bucket.sort(compareThreadActivityDesc);
+    units.push({
+      latestActivity: bucket[0]!.activity,
+      threads: bucket.map((entry) => entry.thread),
+    });
+  }
+
+  for (const bucket of upstreamGroups.values()) {
+    let latest = Number.NEGATIVE_INFINITY;
+    for (const entry of bucket) {
+      if (entry.activity > latest) latest = entry.activity;
+    }
+    units.push({
+      latestActivity: latest,
+      threads: bucket.map((entry) => entry.thread),
+    });
+  }
+
+  units.sort((left, right) => {
+    const byActivity = right.latestActivity - left.latestActivity;
+    if (byActivity !== 0) return byActivity;
+    const leftLead = left.threads[0]!;
+    const rightLead = right.threads[0]!;
+    return (
+      leftLead.environmentId.localeCompare(rightLead.environmentId) ||
+      leftLead.id.localeCompare(rightLead.id)
+    );
+  });
+
+  return units;
+}
+
+export function orderThreadsWithFogBugzCaseFolders<TThread extends GroupableSidebarThread>(
+  threads: readonly TThread[],
+  fallByThreadKey: ReadonlyMap<string, FogBugzThreadFallZuordnung>,
+  now: number,
+): readonly TThread[] {
+  if (fallByThreadKey.size === 0 || threads.length < 2) return threads;
+  return buildFogBugzActivityUnits(threads, fallByThreadKey, now).flatMap((unit) => unit.threads);
+}
 
 export function resolveSidebarThreadActivityTimestamp(
   thread: SidebarThreadActivity,
@@ -1437,13 +1553,14 @@ export function resolveSidebarThreadActivityTimestamp(
   return new Date(timestamp).toISOString();
 }
 
-export function groupIdleSidebarThreads<TThread extends SidebarThreadActivity>(
+export function groupIdleSidebarThreads<TThread extends GroupableSidebarThread>(
   threads: readonly TThread[],
   projects: readonly Pick<
     SidebarProjectSnapshot,
     "projectKey" | "displayName" | "memberProjectRefs"
   >[],
   now: number,
+  fogbugzFallByThreadKey?: ReadonlyMap<string, FogBugzThreadFallZuordnung>,
 ) {
   const projectByRef = new Map<string, (typeof projects)[number]>(
     projects.flatMap((project) =>
@@ -1452,41 +1569,67 @@ export function groupIdleSidebarThreads<TThread extends SidebarThreadActivity>(
       ),
     ),
   );
-  const sorted = threads
-    .map((thread) => ({
-      thread,
-      activity: Date.parse(resolveSidebarThreadActivityTimestamp(thread, now)),
-    }))
-    .sort(
-      (left, right) =>
-        right.activity - left.activity ||
-        left.thread.environmentId.localeCompare(right.thread.environmentId) ||
-        left.thread.id.localeCompare(right.thread.id),
-    );
   const recent: TThread[] = [];
   const groups = new Map<
     string,
     { projectKey: string; displayName: string; latestActivityAt: string; threads: TThread[] }
   >();
-  for (const { thread, activity: timestamp } of sorted) {
-    if (timestamp >= now - 24 * 60 * 60 * 1000) {
-      recent.push(thread);
-      continue;
+  if (fogbugzFallByThreadKey && fogbugzFallByThreadKey.size > 0) {
+    // Keep open threads for the same FogBugz case together under their most recent member's activity.
+    const units = buildFogBugzActivityUnits(threads, fogbugzFallByThreadKey, now);
+    for (const unit of units) {
+      if (unit.latestActivity >= now - 24 * 60 * 60 * 1000) {
+        recent.push(...unit.threads);
+        continue;
+      }
+      const lead = unit.threads[0]!;
+      const refKey = `${lead.environmentId}:${lead.projectId}`;
+      const project = projectByRef.get(refKey);
+      const projectKey = project?.projectKey ?? refKey;
+      let group = groups.get(projectKey);
+      if (group === undefined) {
+        group = {
+          projectKey,
+          displayName: project?.displayName ?? "Unknown project",
+          latestActivityAt: new Date(unit.latestActivity).toISOString(),
+          threads: [],
+        };
+        groups.set(projectKey, group);
+      }
+      group.threads.push(...unit.threads);
     }
-    const refKey = `${thread.environmentId}:${thread.projectId}`;
-    const project = projectByRef.get(refKey);
-    const projectKey = project?.projectKey ?? refKey;
-    let group = groups.get(projectKey);
-    if (group === undefined) {
-      group = {
-        projectKey,
-        displayName: project?.displayName ?? "Unknown project",
-        latestActivityAt: new Date(timestamp).toISOString(),
-        threads: [],
-      };
-      groups.set(projectKey, group);
+  } else {
+    const sorted = threads
+      .map((thread) => ({
+        thread,
+        activity: Date.parse(resolveSidebarThreadActivityTimestamp(thread, now)),
+      }))
+      .sort(
+        (left, right) =>
+          right.activity - left.activity ||
+          left.thread.environmentId.localeCompare(right.thread.environmentId) ||
+          left.thread.id.localeCompare(right.thread.id),
+      );
+    for (const { thread, activity: timestamp } of sorted) {
+      if (timestamp >= now - 24 * 60 * 60 * 1000) {
+        recent.push(thread);
+        continue;
+      }
+      const refKey = `${thread.environmentId}:${thread.projectId}`;
+      const project = projectByRef.get(refKey);
+      const projectKey = project?.projectKey ?? refKey;
+      let group = groups.get(projectKey);
+      if (group === undefined) {
+        group = {
+          projectKey,
+          displayName: project?.displayName ?? "Unknown project",
+          latestActivityAt: new Date(timestamp).toISOString(),
+          threads: [],
+        };
+        groups.set(projectKey, group);
+      }
+      group.threads.push(thread);
     }
-    group.threads.push(thread);
   }
   const projectRank = new Map(projects.map((project, index) => [project.projectKey, index]));
   const projectGroups = [...groups.values()].sort(

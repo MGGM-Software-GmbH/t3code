@@ -71,6 +71,16 @@ describe("searchSettings", () => {
         (item) => item.id === "mggm-fogbugz-enforce-case-title",
       )?.to,
     ).toBe("/settings/mggm");
+    expect(
+      searchSettings("FogBugz case folder", undefined).find(
+        (item) => item.id === "mggm-fogbugz-group-threads-by-case",
+      )?.to,
+    ).toBe("/settings/mggm");
+    expect(
+      searchSettings("Fall gruppieren Ordner", undefined).find(
+        (item) => item.id === "mggm-fogbugz-group-threads-by-case",
+      )?.to,
+    ).toBe("/settings/mggm");
     expect(settingsNavGroups(false, false)[0]?.paths.slice(0, 2)).toEqual([
       "/settings/general",
       "/settings/mggm",

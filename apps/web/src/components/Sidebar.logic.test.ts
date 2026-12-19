@@ -19,6 +19,7 @@ import {
   deleteSelectedThreadEntries,
   getFallbackThreadIdAfterDelete,
   groupIdleSidebarThreads,
+  orderThreadsWithFogBugzCaseFolders,
   belongsInSidebarWorkingShelf,
   isSidebarEnvironmentDisconnected,
   resolveSidebarThreadActivityTimestamp,
@@ -33,6 +34,7 @@ import {
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
   shouldNavigateAfterThreadPark,
+  type FogBugzThreadFallZuordnung,
   type SidebarListItem,
   type SidebarListMarker,
   type SidebarSection,
@@ -42,6 +44,7 @@ import {
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { buildFogBugzCaseFolderOutlines } from "./sidebar/fogbugzCaseFolders";
 import {
   activeThreadSortKey,
   sortActiveThreadsByOrderKey,
@@ -1554,5 +1557,197 @@ describe("resolveScopedNewThreadProjectRef", () => {
         viewed: { environmentId: "env-remote", projectId: "api-remote" },
       }),
     ).toBe(remote);
+  });
+});
+
+describe("FogBugz case folder grouping", () => {
+  const envId = EnvironmentId.make("env-local");
+  const opsId = ProjectId.make("project-ops");
+  const omsId = ProjectId.make("project-oms");
+  const now = Date.parse("2026-12-19T12:00:00.000Z");
+
+  const makeCase = (id: number, title: string) => ({
+    id,
+    title,
+    projectId: 1,
+    projectName: "OPS",
+    status: "10. Active",
+    open: true,
+    assignedTo: 7,
+    assignedToName: "Alice",
+    priority: "3 - Normal",
+    priorityId: 3,
+    categoryId: 1,
+    categoryName: "Bug",
+    categoryIconType: 1,
+    notifiedAt: null,
+    updatedAt: null,
+  });
+
+  const makeActivityThread = (
+    id: string,
+    projectId: ProjectId,
+    latestUserMessageAt: string,
+    group?: { readonly id: string; readonly name: string } | null,
+  ) => ({
+    id: ThreadId.make(id),
+    environmentId: envId,
+    projectId,
+    createdAt: latestUserMessageAt,
+    updatedAt: latestUserMessageAt,
+    latestUserMessageAt,
+    latestChildActivityAt: null,
+    latestRun: null,
+    snoozedUntil: null,
+    lastSnoozeWakeAt: null,
+    ...(group !== undefined ? { group } : {}),
+  });
+
+  it("keeps open case threads together across the 24h boundary and interleaves folders by latest activity", () => {
+    const threads = [
+      makeActivityThread("solo-newest", opsId, "2026-12-19T11:30:00.000Z"),
+      makeActivityThread("case1-old", opsId, "2026-12-15T08:00:00.000Z"),
+      makeActivityThread("case1-new", opsId, "2026-12-19T10:00:00.000Z"),
+      makeActivityThread("solo-mid", opsId, "2026-12-19T09:00:00.000Z"),
+      makeActivityThread("case2-b", opsId, "2026-12-19T07:00:00.000Z"),
+      makeActivityThread("case2-a", opsId, "2026-12-19T08:30:00.000Z"),
+      makeActivityThread("single-case", opsId, "2026-12-19T08:00:00.000Z"),
+      makeActivityThread("old-case-older", omsId, "2026-12-14T10:00:00.000Z"),
+      makeActivityThread("old-case-newer", opsId, "2026-12-16T10:00:00.000Z"),
+      makeActivityThread("old-solo", omsId, "2026-12-17T10:00:00.000Z"),
+    ];
+    const projects = [
+      {
+        projectKey: "ops",
+        displayName: "OPS",
+        memberProjectRefs: [{ environmentId: envId, projectId: opsId }],
+      },
+      {
+        projectKey: "oms",
+        displayName: "OMS",
+        memberProjectRefs: [{ environmentId: envId, projectId: omsId }],
+      },
+    ];
+    const case1 = makeCase(54013, "Invoice rounding fix");
+    const case2 = makeCase(54014, "Sidebar performance");
+    const singleCase = makeCase(54015, "Single thread case");
+    const oldCase = makeCase(54016, "Legacy migration");
+    const fallByKey = new Map<string, FogBugzThreadFallZuordnung>([
+      [`${envId}:case1-new`, { fallKey: "fb#54013", fall: case1 }],
+      [`${envId}:case1-old`, { fallKey: "fb#54013", fall: case1 }],
+      [`${envId}:case2-a`, { fallKey: "fb#54014", fall: case2 }],
+      [`${envId}:case2-b`, { fallKey: "fb#54014", fall: case2 }],
+      [`${envId}:single-case`, { fallKey: "fb#54015", fall: singleCase }],
+      [`${envId}:old-case-newer`, { fallKey: "fb#54016", fall: oldCase }],
+      [`${envId}:old-case-older`, { fallKey: "fb#54016", fall: oldCase }],
+    ]);
+
+    const grouped = groupIdleSidebarThreads(threads, projects, now, fallByKey);
+
+    expect(grouped.recent.map((t) => t.id)).toEqual([
+      "solo-newest",
+      "case1-new",
+      "case1-old",
+      "solo-mid",
+      "case2-a",
+      "case2-b",
+      "single-case",
+    ]);
+    expect(
+      grouped.projectGroups.map((project) => ({
+        projectKey: project.projectKey,
+        ids: project.threads.map((t) => t.id),
+      })),
+    ).toEqual([
+      { projectKey: "oms", ids: ["old-solo"] },
+      { projectKey: "ops", ids: ["old-case-newer", "old-case-older"] },
+    ]);
+  });
+
+  it("orders folders and standalone threads by latest activity, skips single-thread cases, and keeps upstream groups intact", () => {
+    const threads = [
+      makeActivityThread("g-old", opsId, "2026-12-19T06:00:00.000Z", {
+        id: "grp-1",
+        name: "Manual",
+      }),
+      makeActivityThread("c-old", opsId, "2026-12-19T05:00:00.000Z"),
+      makeActivityThread("solo", opsId, "2026-12-19T09:00:00.000Z"),
+      makeActivityThread("c-new", opsId, "2026-12-19T10:00:00.000Z"),
+      makeActivityThread("g-new", opsId, "2026-12-19T08:00:00.000Z", {
+        id: "grp-1",
+        name: "Manual",
+      }),
+      makeActivityThread("one-off", opsId, "2026-12-19T07:00:00.000Z"),
+    ];
+    const sharedCase = makeCase(700, "Shared case");
+    const soloCase = makeCase(701, "Solo case");
+    const fallByKey = new Map<string, FogBugzThreadFallZuordnung>([
+      [`${envId}:g-old`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:g-new`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:c-old`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:c-new`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:one-off`, { fallKey: "fb#701", fall: soloCase }],
+    ]);
+
+    const ordered = orderThreadsWithFogBugzCaseFolders(threads, fallByKey, now);
+    expect(ordered.map((t) => t.id)).toEqual([
+      "c-new",
+      "c-old",
+      "solo",
+      "g-old",
+      "g-new",
+      "one-off",
+    ]);
+
+    const settled1 = makeActivityThread("c-settled-1", opsId, "2026-12-18T10:00:00.000Z");
+    const settled2 = makeActivityThread("c-settled-2", opsId, "2026-12-18T09:00:00.000Z");
+    const settled3 = makeActivityThread("c-settled-3", opsId, "2026-12-18T08:00:00.000Z");
+    const fallWithSettled = new Map<string, FogBugzThreadFallZuordnung>([
+      ...fallByKey,
+      [`${envId}:c-settled-1`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:c-settled-2`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:c-settled-3`, { fallKey: "fb#700", fall: sharedCase }],
+    ]);
+
+    const outlines = buildFogBugzCaseFolderOutlines({
+      sections: [
+        {
+          scope: "idle-recent",
+          section: "active",
+          threads: ordered as unknown as Parameters<
+            typeof buildFogBugzCaseFolderOutlines
+          >[0]["sections"][number]["threads"],
+        },
+        {
+          scope: "settled",
+          section: "settled",
+          threads: [settled1, settled2] as unknown as Parameters<
+            typeof buildFogBugzCaseFolderOutlines
+          >[0]["sections"][number]["threads"],
+        },
+      ],
+      fallByThreadKey: fallWithSettled,
+      toggled: new Set(),
+      activeKey: `${envId}:c-new`,
+      settledThreads: [settled1, settled2, settled3] as unknown as Parameters<
+        typeof buildFogBugzCaseFolderOutlines
+      >[0]["settledThreads"],
+      now,
+    });
+
+    expect(outlines.byId.size).toBe(2);
+    const activeFolder = outlines.byThreadKey.get(`${envId}:c-new`);
+    expect(activeFolder).toMatchObject({
+      fallKey: "fb#700",
+      collapsed: false,
+      active: true,
+      partial: false,
+    });
+    expect(activeFolder?.members.map((m) => m.id)).toEqual(["c-new", "c-old"]);
+    expect(outlines.byThreadKey.get(`${envId}:one-off`)).toBeUndefined();
+    expect(outlines.byThreadKey.get(`${envId}:g-new`)).toBeUndefined();
+
+    const settledFolder = outlines.byId.get("fall:settled:fb#700");
+    expect(settledFolder).toMatchObject({ collapsed: true, partial: true });
   });
 });

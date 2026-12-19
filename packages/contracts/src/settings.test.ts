@@ -82,6 +82,24 @@ describe("MGGM thread sidebar settings", () => {
     ).toThrow();
   });
 
+  it("defaults grouping FogBugz case threads into folders to off and persists explicit opt-in", () => {
+    expect(decodeClientSettings({}).mggmFogBugzThreadsNachFallGruppieren).toBe(false);
+    expect(
+      decodeStoredClientSettings({ mggmThreadSidebarEnabled: true })
+        .mggmFogBugzThreadsNachFallGruppieren,
+    ).toBe(false);
+    const enabled = decodeClientSettings(
+      decodeClientSettingsPatch({ mggmFogBugzThreadsNachFallGruppieren: true }),
+    );
+    expect(
+      decodeStoredClientSettings(encodeClientSettings(enabled))
+        .mggmFogBugzThreadsNachFallGruppieren,
+    ).toBe(true);
+    expect(() =>
+      decodeClientSettingsPatch({ mggmFogBugzThreadsNachFallGruppieren: "true" }),
+    ).toThrow();
+  });
+
   it("enables the layout for new and stored settings and preserves an explicit opt-out", () => {
     expect(decodeClientSettings({}).mggmThreadSidebarEnabled).toBe(true);
     expect(decodeStoredClientSettings({}).mggmThreadSidebarEnabled).toBe(true);

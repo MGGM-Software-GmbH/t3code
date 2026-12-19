@@ -315,38 +315,65 @@ export function createSidebarSortingStrategy(input: {
       if (groups[name].length > 0) projected.push(...groups[name]);
       else marker(`${name}-placeholder`);
     };
-    marker("pinned-header");
-    projected.push(...groups.pinned);
-    if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
-      marker("working-header");
-      projected.push(...groups.working);
-    }
-    marker("pinned-divider");
-    const activeMarkers = new Map<number, SidebarListMarker[]>();
-    let activeRowIndex = 0;
+    const sectionMarkers: Record<SidebarSection, Map<number, SidebarListMarker[]>> = {
+      pinned: new Map(),
+      active: new Map(),
+      working: new Map(),
+      snoozed: new Map(),
+      settled: new Map(),
+    };
+    const sectionRowCounts: Record<SidebarSection, number> = {
+      pinned: 0,
+      active: 0,
+      working: 0,
+      snoozed: 0,
+      settled: 0,
+    };
+    let scanSection: SidebarSection = "pinned";
     for (const item of items) {
-      if (item.kind === "thread" && item.section === "active") activeRowIndex += 1;
-      else if (
-        item.kind === "marker" &&
-        (item.marker.startsWith("idle-") || item.marker === "active-placeholder")
-      ) {
-        const markers = activeMarkers.get(activeRowIndex) ?? [];
-        markers.push(item.marker);
-        activeMarkers.set(activeRowIndex, markers);
-      }
-    }
-    const hasIdleMarkers = items.some(
-      (item) => item.kind === "marker" && item.marker.startsWith("idle-"),
-    );
-    if (hasIdleMarkers) {
-      const activeRows = groups.active;
-      for (let index = 0; index <= Math.max(activeRowIndex, activeRows.length); index += 1) {
-        for (const name of activeMarkers.get(index) ?? []) {
-          if (name !== "active-placeholder" || activeRows.length === 0) marker(name);
+      if (item.kind === "marker") {
+        if (item.marker === "pinned-divider") scanSection = "active";
+        else if (item.marker === "working-header") scanSection = "working";
+        else if (item.marker === "snoozed-header") scanSection = "snoozed";
+        else if (item.marker === "settled-header") scanSection = "settled";
+        else if (
+          item.marker.startsWith("fogbugz-case:") ||
+          (scanSection === "active" &&
+            (item.marker.startsWith("idle-") || item.marker === "active-placeholder"))
+        ) {
+          const rowIndex = sectionRowCounts[scanSection];
+          const markers = sectionMarkers[scanSection].get(rowIndex) ?? [];
+          markers.push(item.marker);
+          sectionMarkers[scanSection].set(rowIndex, markers);
         }
-        const row = activeRows[index];
+        continue;
+      }
+      if (item.kind === "thread") sectionRowCounts[item.section] += 1;
+    }
+    const pushWithSectionMarkers = (name: SidebarSection, rows: readonly Row[]) => {
+      const markersByIndex = sectionMarkers[name];
+      if (markersByIndex.size === 0) {
+        projected.push(...rows);
+        return;
+      }
+      for (let index = 0; index <= Math.max(sectionRowCounts[name], rows.length); index += 1) {
+        for (const markerName of markersByIndex.get(index) ?? []) {
+          if (markerName !== "active-placeholder" || rows.length === 0) marker(markerName);
+        }
+        const row = rows[index];
         if (row !== undefined) projected.push(row);
       }
+    };
+    marker("pinned-header");
+    pushWithSectionMarkers("pinned", groups.pinned);
+    if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
+      marker("working-header");
+      pushWithSectionMarkers("working", groups.working);
+    }
+    marker("pinned-divider");
+    const hasActiveMarkers = sectionMarkers.active.size > 0;
+    if (hasActiveMarkers) {
+      pushWithSectionMarkers("active", groups.active);
     } else {
       section("active");
     }
@@ -356,10 +383,14 @@ export function createSidebarSortingStrategy(input: {
         items.some((item) => item.kind === "marker" && item.marker === "snoozed-header"))
     ) {
       marker("snoozed-header");
-      projected.push(...groups.snoozed);
+      pushWithSectionMarkers("snoozed", groups.snoozed);
     }
     marker("settled-header");
-    section("settled");
+    if (sectionMarkers.settled.size > 0 && groups.settled.length > 0) {
+      pushWithSectionMarkers("settled", groups.settled);
+    } else {
+      section("settled");
+    }
     const heights = projected.map((item) => {
       const index = indices.get(sidebarListItemId(item));
       const rect = index === undefined ? undefined : rects[index];
