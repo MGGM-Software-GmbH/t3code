@@ -746,7 +746,6 @@ const boxToolkitLayer = (thread: BoxThread) => {
     Layer.provide(FetchHttpClient.layer),
   );
   const layerBoxSupport = McpToolkitSupport.layerMcpToolkitSupport.pipe(
-    Layer.provideMerge(McpToolkitSupport.layerFogBugzTestSupport),
     Layer.provide(layerBoxPeerLinks),
     Layer.provide(layerBoxEnv),
     Layer.provide(FetchHttpClient.layer),
@@ -938,11 +937,7 @@ const makeLaptop = (
           ),
         ),
       ),
-      Layer.provide(
-        McpToolkitSupport.layerMcpToolkitSupport.pipe(
-          Layer.provideMerge(McpToolkitSupport.layerFogBugzTestSupport),
-        ),
-      ),
+      Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(Layer.succeedContext(linking)),
       Layer.provide(NodeCrypto.layer),

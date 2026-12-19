@@ -160,7 +160,7 @@ const layerProjectOrchestration = Layer.mergeAll(
 
 const layerLaunch = ThreadLaunch.layer.pipe(Layer.provideMerge(layerProjectOrchestration));
 
-export const layerFogBugzTestSupport = Layer.mock(FogBugzService)({
+const layerFogBugzTestSupport = Layer.mock(FogBugzService)({
   thread: () => Effect.succeed(null),
 });
 
@@ -171,6 +171,7 @@ export const layerFogBugzTestSupport = Layer.mock(FogBugzService)({
  */
 export const layerMcpToolkitSupport = ScheduledTaskService.layer.pipe(
   Layer.provideMerge(layerLaunch),
+  Layer.provideMerge(layerFogBugzTestSupport),
 );
 
 const defaultEnvironmentDescriptor: ExecutionEnvironmentDescriptor = {
@@ -257,7 +258,6 @@ export const makeMcpTestBaseLayer = (options?: {
   );
   return Layer.mergeAll(
     layerBase,
-    layerFogBugzTestSupport,
     layerAdapters,
     ...(options?.providerRegistry === undefined ? [] : [options.providerRegistry]),
   );
