@@ -162,6 +162,7 @@ describe("sidebar header new thread", () => {
 });
 
 it("hides and restores an environment's threads and drafts from the project picker", async () => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: false });
   using stack = new DisposableStack();
   const style = document.createElement("style");
   style.textContent = appCss;
@@ -1857,6 +1858,7 @@ describe("sidebar thread group collapse", () => {
 
 describe("sidebar thread hover card", () => {
   it("lays a right-to-left machine name out right to left", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: false });
     using stack = new DisposableStack();
     const activeProject = project("active");
     const machineName = "حاسوب المكتب الرئيسي في الطابق الثاني";
@@ -1887,6 +1889,7 @@ describe("sidebar thread hover card", () => {
 describe("sidebar thread project name", () => {
   // regression: #57096 a thread in a repository's subfolder project showed the repository's name
   it("names a subfolder project, not its repository group, on the thread row", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: false });
     const repositoryIdentity = {
       canonicalKey: "github.com/example-org/demo-repo",
       locator: {

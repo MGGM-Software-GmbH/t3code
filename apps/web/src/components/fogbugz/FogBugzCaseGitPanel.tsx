@@ -173,7 +173,8 @@ function CaseGitFiles(props: Props) {
     return settleCaseFileOperation(
       async () => {
         const result = await manageGit({ environmentId, input: { threadId, action } });
-        if (result._tag !== "Success") throw new Error(formatEnvironmentQueryError(result.cause));
+        if (result._tag !== "Success")
+          throw new Error(formatEnvironmentQueryError(result.cause, resolve));
         setGitState(result.value);
         setCheckout(result.value.checkout);
         setRevision((value) => value + 1);
@@ -198,7 +199,8 @@ function CaseGitFiles(props: Props) {
   }
   async function change(action: typeof FogBugzCaseFilesInput.Type.action) {
     const result = await mutate({ environmentId, input: { threadId, action } });
-    if (result._tag !== "Success") throw new Error(formatEnvironmentQueryError(result.cause));
+    if (result._tag !== "Success")
+      throw new Error(formatEnvironmentQueryError(result.cause, resolve));
     if (
       action.type === "delete" &&
       relativePath &&
@@ -300,7 +302,7 @@ function CaseGitFiles(props: Props) {
     } else {
       const failure = Cause.squash(result.cause);
       setError({
-        message: formatEnvironmentQueryError(result.cause),
+        message: formatEnvironmentQueryError(result.cause, resolve),
         unavailable: isFogBugzError(failure) && failure.code === "case_git_unavailable",
       });
     }

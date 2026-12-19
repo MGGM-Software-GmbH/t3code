@@ -187,6 +187,7 @@
   "apps/server/src/fogbugz/FogBugzCaseGit.test.ts",
   "apps/server/src/fogbugz/FogBugzService.test.ts",
   "apps/server/src/mcp/McpHttpServer.test.ts",
+  "apps/server/src/mcp/toolkits/core.test.ts",
   "apps/server/src/peer/PeerMcpClient.test.ts",
   "apps/server/src/preview/ServerBrowser.test.ts",
   "apps/server/src/preview/ServerBrowserStream.test.ts",

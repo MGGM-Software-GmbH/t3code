@@ -459,6 +459,7 @@ const stoppedAtMs = DateTime.toEpochMillis(stoppedAt);
 const retryAt = "2026-10-19T08:05:00.000Z";
 const candidate: ProjectionLimitRecoveryCandidate = {
   id: ThreadId.make("capacity:thread"),
+  providerInstanceId: ProviderInstanceId.make("codex"),
   status: "failed",
   lastErrorClass: "provider_error",
   lastError: MODEL_CAPACITY_ERROR_MESSAGE,

@@ -43,8 +43,8 @@ const runSelection = {
 const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function* (name: string) {
   const driver = ProviderDriverKind.make("codex");
   const cwd = yield* checkpointWorkspace(name);
-  const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-  const started: ProviderAdapter.ProviderAdapterV2TurnInput[] = [];
+  const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+  const started: ProviderAdapter.ProviderAdapterTurnInput[] = [];
   const steered: string[] = [];
   const capabilities = {
     ...CodexProviderCapabilities,
@@ -55,7 +55,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
       activeSteeringAcceptsAttachments: true,
     },
   };
-  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+  const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
     instanceId,
     driver,
     getCapabilities: () => Effect.succeed(capabilities),
@@ -64,7 +64,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
       Effect.gen(function* () {
         const now = yield* DateTime.now;
         const turnUpdated = (
-          turn: ProviderAdapter.ProviderAdapterV2TurnInput,
+          turn: ProviderAdapter.ProviderAdapterTurnInput,
           status: "running" | "interrupted",
         ) =>
           Queue.offer(events, {
@@ -86,7 +86,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
               completedAt: status === "running" ? null : now,
             },
           });
-        const startTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+        const startTurn = (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
           Effect.gen(function* () {
             started.push(turn);
             yield* turnUpdated(turn, "running");

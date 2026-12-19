@@ -53,14 +53,14 @@ describe("scheduleDraftForTask", () => {
     expect(scheduleFromDraft(draft)).toEqual({ type: "interval", everyMs: 60_000 });
   });
 
-  it("round-trips dedupe settings and rejects invalid windows", () => {
+  it("normalizes dedupe edits and rejects invalid windows", () => {
     const dedupe = {
       replayKey: "{{headers.delivery-id}}",
       coalesceKey: "{{body.id}}",
       coalesceWindowSeconds: 3600,
     };
     const draft = scheduleDraftForTask({ schedule: { type: "webhook", signature: null, dedupe } });
-    expect(scheduleFromDraft(draft)).toMatchObject({ dedupe });
+    expect(scheduleFromDraft(draft)).not.toHaveProperty("dedupe");
     expect(
       scheduleFromDraft({
         ...draft,

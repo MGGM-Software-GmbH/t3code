@@ -435,7 +435,9 @@ export function AnnotatableCodeView({
               Source changed. This comment refers to the selected snapshot, not the current lines.
             </T>
           </p>
-          <DiffCommentAnnotation
+          <DiffCommentDraftComposer
+            entryId={draft.comment.id}
+            draftTextStore={draftTextStore}
             environmentId={environmentId}
             projectId={projectId}
             ownerKey={JSON.stringify([
@@ -444,12 +446,9 @@ export function AnnotatableCodeView({
               codeViewKey,
               draft.comment.id,
             ])}
-            kind="draft"
             rangeLabel={draft.comment.rangeLabel}
-            text={draftText}
-            onTextChange={setDraftText}
-            onCancel={() => removeEntry(draft.comment.id)}
-            onComment={(text) => submitEntry(draft.comment.id, text)}
+            onCancel={removeEntryStable}
+            onSubmit={submitEntryStable}
           />
         </div>
       ) : null}

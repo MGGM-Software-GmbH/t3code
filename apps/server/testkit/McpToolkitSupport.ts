@@ -160,6 +160,10 @@ const layerProjectOrchestration = Layer.mergeAll(
 
 const layerLaunch = ThreadLaunch.layer.pipe(Layer.provideMerge(layerProjectOrchestration));
 
+export const layerFogBugzTestSupport = Layer.mock(FogBugzService)({
+  thread: () => Effect.succeed(null),
+});
+
 /**
  * Real supporting service graph for MCP orchestrator / project / thread toolkits over an
  * environment's own SQLite database, settings, secrets, orchestration, and peer-link layers.
@@ -253,7 +257,7 @@ export const makeMcpTestBaseLayer = (options?: {
   );
   return Layer.mergeAll(
     layerBase,
-    Layer.mock(FogBugzService)({ thread: () => Effect.succeed(null) }),
+    layerFogBugzTestSupport,
     layerAdapters,
     ...(options?.providerRegistry === undefined ? [] : [options.providerRegistry]),
   );

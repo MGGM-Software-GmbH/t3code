@@ -515,7 +515,7 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     [readDirectoryEntries(layout.sharedHomePath), readDirectoryEntries(effectiveHomePath)],
     { concurrency: "unbounded" },
   );
-  const entries = new Set<string>(KNOWN_SHARED_DIRECTORIES);
+  const entries = new Set<string>([...KNOWN_SHARED_DIRECTORIES, SESSION_INDEX]);
   for (const entryName of sharedEntryNames) {
     if (entryName === SESSION_INDEX || entryName === SESSION_INDEX_LOCK) continue;
     if (!isPrivateEntryName(entryName) && !SHADOW_LOCAL_ENTRY_NAMES.has(entryName)) {
@@ -544,12 +544,13 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
       if (isPrivateEntryName(entryName)) {
         return Effect.void;
       }
-      const linked = ensureSymlink({
+      const input = {
         fileSystem,
         sharedHomePath: layout.sharedHomePath,
         effectiveHomePath,
         entryName,
-      });
+      };
+      const linked = entryName === SESSION_INDEX ? ensureSessionIndex(input) : ensureSymlink(input);
       // Without Developer Mode, Windows refuses to symlink a file, and Codex then creates its own
       // copy in the shadow home. Either way the entry stays local instead of disabling the provider.
       return isWindows && !KNOWN_SHARED_DIRECTORY_NAMES.has(entryName)
@@ -570,11 +571,6 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     { discard: true },
   );
 
-  yield* ensureSessionIndex({
-    fileSystem,
-    sharedHomePath: layout.sharedHomePath,
-    effectiveHomePath,
-  });
   yield* ensureShadowAuthIsPrivate({
     fileSystem,
     sharedHomePath: layout.sharedHomePath,

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, FogBugzActiveXtTimer, FogBugzEditTarget } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { useMessages, T, useGT } from "gt-react";
 import { PlayIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 import { fogbugzEnvironment } from "~/state/fogbugz";
@@ -42,6 +42,7 @@ export function FogBugzXtTimerButton({
   locked?: boolean;
   onBeforeAction?: () => void;
 }) {
+  const messages = useMessages();
   const gt = useGT();
   const canStartXt = useAtomValue(fogbugzEnvironment.startXtTimer.permissionAtom(environmentId));
   const canStopXt = useAtomValue(fogbugzEnvironment.stopXtTimer.permissionAtom(environmentId));
@@ -85,7 +86,7 @@ export function FogBugzXtTimerButton({
       toastManager.add({
         type: "error",
         title: gt`Could not start XpertTimer`,
-        description: formatEnvironmentQueryError(result.cause),
+        description: formatEnvironmentQueryError(result.cause, messages),
       });
     }
   };
@@ -109,7 +110,7 @@ export function FogBugzXtTimerButton({
       toastManager.add({
         type: "error",
         title: gt`Could not stop XpertTimer`,
-        description: formatEnvironmentQueryError(result.cause),
+        description: formatEnvironmentQueryError(result.cause, messages),
       });
     }
   };

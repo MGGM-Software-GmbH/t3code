@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, FogBugzActiveXtTimer, FogBugzConnection } from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { T, Var, useGT } from "gt-react";
+import { useMessages, T, Var, useGT } from "gt-react";
 import {
   AlertTriangleIcon,
   ArrowUpRightIcon,
@@ -48,6 +48,7 @@ function ActiveXtTimerBadge({
   onBackdrop: boolean;
   onRefresh: () => void;
 }) {
+  const messages = useMessages();
   const gt = useGT();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -179,7 +180,7 @@ function ActiveXtTimerBadge({
       toastManager.add({
         type: "error",
         title: gt`Could not stop XpertTimer`,
-        description: formatEnvironmentQueryError(result.cause),
+        description: formatEnvironmentQueryError(result.cause, messages),
       });
     } else {
       setPopoverOpen(false);

@@ -320,7 +320,9 @@ export function QueuedRunsControl({
         type: "error",
         title: gt`Could not reorder queued message`,
         description:
-          error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : undefined,
+          error instanceof Error
+            ? (thrownErrorMessage(error, messages) ?? error.message)
+            : undefined,
       });
     }
   };

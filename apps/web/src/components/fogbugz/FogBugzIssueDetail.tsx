@@ -26,7 +26,7 @@ import type {
   FogBugzThreadTarget,
   FogBugzUpdateInput,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { useMessages, T, useGT } from "gt-react";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
@@ -432,6 +432,7 @@ function ConnectedCase({
   initialEventId?: number | undefined;
   onOpenCase?: ((caseId: number, projectId?: ProjectId, eventId?: number) => void) | undefined;
 }) {
+  const messages = useMessages();
   const { caseId } = target;
   const gt = useGT();
   const instanceId = useId();
@@ -613,7 +614,7 @@ function ConnectedCase({
     if (!editing) return false;
     const result = await submit(editing.latestEventId, change);
     if (result._tag === "Failure") {
-      setError(formatEnvironmentQueryError(result.cause));
+      setError(formatEnvironmentQueryError(result.cause, messages));
       return false;
     }
     return true;
@@ -645,7 +646,7 @@ function ConnectedCase({
     }
     const result = await submit(undefined, change);
     if (result._tag === "Failure") {
-      const description = formatEnvironmentQueryError(result.cause);
+      const description = formatEnvironmentQueryError(result.cause, messages);
       setError(description);
       if (change.kind === "editEvent") {
         toastManager.add({

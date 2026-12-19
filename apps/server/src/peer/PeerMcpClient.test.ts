@@ -392,7 +392,6 @@ it.effect(
         const box = descriptorOf("environment-box", "Box");
         const handlers = McpToolAccess.toLayer(toolkit, {
           probe: McpToolAccess.reads(() => Effect.succeed({ modes: "approval-required/plan" })),
-          refuse: McpToolAccess.reads(() => Effect.fail(refusal)),
           hold: McpToolAccess.reads(() => Effect.succeed({ modes: "approval-required/plan" })),
         });
         const b = yield* servePeer(box, McpHttpServer.toolkitRegistration(toolkit, handlers));

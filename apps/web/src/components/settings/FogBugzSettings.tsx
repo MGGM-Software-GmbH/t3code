@@ -1,4 +1,4 @@
-import { useGT, T, Var } from "gt-react";
+import { useMessages, useGT, T, Var } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useState } from "react";
@@ -13,6 +13,7 @@ import { FogBugzAutomationSettings } from "./FogBugzAutomationSettings";
 import { FogBugzCaseGitSettings } from "./FogBugzCaseGitSettings";
 
 export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentId }) {
+  const messages = useMessages();
   const uebersetzen = useGT();
   const status = useEnvironmentQuery(fogbugzEnvironment.status({ environmentId, input: {} }));
   const connection = status.data?.connection;
@@ -51,7 +52,7 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
     });
     setPassword("");
     setBusy(false);
-    if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause));
+    if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, messages));
     if (result._tag === "Success") {
       setBaseUrl(result.value.baseUrl);
       setUsername(result.value.username);
@@ -137,7 +138,7 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
                       setBusy(false);
                       setError(
                         result._tag === "Failure"
-                          ? formatEnvironmentQueryError(result.cause)
+                          ? formatEnvironmentQueryError(result.cause, messages)
                           : null,
                       );
                       status.refresh();
@@ -158,7 +159,7 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
                       setBusy(false);
                       setError(
                         result._tag === "Failure"
-                          ? formatEnvironmentQueryError(result.cause)
+                          ? formatEnvironmentQueryError(result.cause, messages)
                           : null,
                       );
                       if (result._tag === "Success") {

@@ -822,7 +822,7 @@ it.live("asks for a sign-in when a routed grant is lost, and recovers without a 
     assert.isFalse(yield* gateway.signInRequired(threadA, "logs"));
 
     // A transient token-endpoint outage returns 503 without flagging sign-in required or posting a notice.
-    written.length = 0;
+    const noticesBeforeOutage = yield* notices;
     upstream.refused.add("first");
     upstream.refreshStatus = 503;
     const outage = yield* call(handler, "/mcp/up/logs", {
@@ -832,7 +832,7 @@ it.live("asks for a sign-in when a routed grant is lost, and recovers without a 
     });
     assert.strictEqual(outage.status, 503);
     assert.isFalse(yield* gateway.signInRequired(threadA, "logs"));
-    assert.deepStrictEqual(written, []);
+    assert.deepStrictEqual(yield* notices, noticesBeforeOutage);
 
     // Once the token endpoint recovers, the preserved grant refreshes seamlessly.
     upstream.refreshStatus = undefined;

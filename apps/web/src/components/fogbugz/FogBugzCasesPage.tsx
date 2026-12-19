@@ -1,4 +1,4 @@
-import { useGT, T } from "gt-react";
+import { useMessages, useGT, T } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -131,6 +131,7 @@ export function FogBugzCases({
     onOpen: (item: FogBugzCase, projectId: ProjectId) => void;
   };
 }) {
+  const messages = useMessages();
   const uebersetzen = useGT();
   const navigate = useNavigate();
   const projects = useProjects().filter((item) => item.environmentId === environmentId);
@@ -188,7 +189,8 @@ export function FogBugzCases({
         modelSelection,
       },
     });
-    if (result._tag === "Failure") throw new Error(formatEnvironmentQueryError(result.cause));
+    if (result._tag === "Failure")
+      throw new Error(formatEnvironmentQueryError(result.cause, messages));
     const ref = scopeThreadRef(environmentId, result.value);
     const text = fogbugzCasePrompt(action, item.id, connection.baseUrl);
     // Keep the selected instruction available if starting the turn fails.
@@ -205,7 +207,7 @@ export function FogBugzCases({
       toastManager.add({
         type: "error",
         title: uebersetzen`Unable to open FogBugz case`,
-        description: formatEnvironmentQueryError(preview.cause),
+        description: formatEnvironmentQueryError(preview.cause, messages),
       });
     }
     if (action !== "context") {
@@ -219,7 +221,8 @@ export function FogBugzCases({
           dispatchMode: "queue",
         },
       });
-      if (sent._tag === "Failure") throw new Error(formatEnvironmentQueryError(sent.cause));
+      if (sent._tag === "Failure")
+        throw new Error(formatEnvironmentQueryError(sent.cause, messages));
       if (useComposerDraftStore.getState().getComposerDraft(ref)?.prompt === text) {
         useComposerDraftStore.getState().setPrompt(ref, "");
       }

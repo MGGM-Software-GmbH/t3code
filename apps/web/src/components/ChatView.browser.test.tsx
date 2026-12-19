@@ -4,7 +4,7 @@ import { type IssueDetail } from "@t3tools/contracts";
 import { type IssueRef } from "@t3tools/contracts";
 import { type ThreadIssueLink } from "@t3tools/contracts";
 import stylesheet from "~/index.css?inline";
-import { environmentContextRecord } from "~/lib/composerContextRecords";
+import { environmentContextRecord } from "@t3tools/shared/composerContextReferences";
 import { usePromptStashStore } from "~/promptStashStore";
 import { answerAssetUrls } from "../../test/fakeEnvironment";
 import { threadWithQuestion } from "../../test/fakeEnvironment";
@@ -1708,6 +1708,7 @@ it("clicking the open thread's sidebar row again keeps the composer ready to typ
   using _environment = installFakeEnvironment([alpha, beta]);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
+    mggmThreadSidebarEnabled: false,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   const router = getRouter(

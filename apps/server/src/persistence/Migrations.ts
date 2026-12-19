@@ -698,7 +698,16 @@ const reconcileFogBugzPreview = Effect.fn("reconcileFogBugzPreview")(function* (
       const executed: Array<readonly [number, string]> = [];
       for (const [id, name, load] of migrationEntries.filter(([id]) => id >= 73 && id <= 76)) {
         const migration = yield* Effect.promise(load);
-        yield* migration.default;
+        yield* migration.default.pipe(
+          Effect.mapError(
+            (cause) =>
+              new Migrator.MigrationError({
+                kind: "Failed",
+                message: `Migration ${id}_${name} failed`,
+                cause,
+              }),
+          ),
+        );
         yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (${id}, ${name})`;
         executed.push([id, name]);
       }

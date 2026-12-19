@@ -1,4 +1,4 @@
-import { useGT, T, Var } from "gt-react";
+import { useMessages, useGT, T, Var } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
@@ -19,6 +19,7 @@ export function FogBugzProjectSettings({
   projectId: ProjectId;
   label?: string;
 }) {
+  const messages = useMessages();
   const uebersetzen = useGT();
   const status = useEnvironmentQuery(fogbugzEnvironment.status({ environmentId, input: {} }));
   const connected = status.data?.connection?.authenticated;
@@ -86,7 +87,9 @@ export function FogBugzProjectSettings({
                 });
                 setBusy(false);
                 setError(
-                  result._tag === "Failure" ? formatEnvironmentQueryError(result.cause) : null,
+                  result._tag === "Failure"
+                    ? formatEnvironmentQueryError(result.cause, messages)
+                    : null,
                 );
                 if (result._tag === "Success") status.refresh();
               }}
@@ -172,7 +175,9 @@ export function FogBugzProjectSettings({
                 });
                 setBusy(false);
                 setError(
-                  result._tag === "Failure" ? formatEnvironmentQueryError(result.cause) : null,
+                  result._tag === "Failure"
+                    ? formatEnvironmentQueryError(result.cause, messages)
+                    : null,
                 );
                 if (result._tag === "Success") status.refresh();
               }}

@@ -1,21 +1,25 @@
-import { converter } from "culori/fn";
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";
 import { getStandardThemeColors } from "./themePalette";
 
-const toRgb = converter("rgb");
+function paintColor(color: string, background: readonly number[] = [0, 0, 0]): number[] {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = `rgb(${background.join(", ")})`;
+  context.fillRect(0, 0, 1, 1);
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+}
 
 function paintedChannels(variable: string, canvas: readonly number[] = [0, 0, 0]): number[] {
   const probe = document.createElement("div");
   probe.style.backgroundColor = `var(${variable})`;
   document.body.append(probe);
   try {
-    const color = toRgb(getComputedStyle(probe).backgroundColor)!;
-    const alpha = color.alpha ?? 1;
-    return [color.r, color.g, color.b].map(
-      (channel, index) => (channel * alpha + (canvas[index]! / 255) * (1 - alpha)) * 255,
-    );
+    return paintColor(getComputedStyle(probe).backgroundColor, canvas);
   } finally {
     probe.remove();
   }
@@ -35,12 +39,10 @@ describe("standard painted theme colors", () => {
           ["--surface-raised", "surfaceRaised"],
           ["--sidebar-row-active", "sidebarRowActive"],
         ] as const) {
-          const expected = toRgb(colors[role])!;
+          const expected = paintColor(colors[role]);
           const painted = paintedChannels(variable, canvas);
-          [expected.r, expected.g, expected.b].forEach((channel, index) => {
-            expect(Math.abs(channel * 255 - painted[index]!), `${appearance} ${role}`).toBeLessThan(
-              1.5,
-            );
+          expected.forEach((channel, index) => {
+            expect(Math.abs(channel - painted[index]!), `${appearance} ${role}`).toBeLessThan(1.5);
           });
         }
       }

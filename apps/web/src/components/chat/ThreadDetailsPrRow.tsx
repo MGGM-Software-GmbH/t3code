@@ -620,33 +620,6 @@ export function ThreadDetailsPrRow({
                 render={<ThreadDetailsControl part="checks" />}
               />
             ) : null}
-            {watchControl("icon")}
-            <span className="flex-1" />
-            {trailingAction ? (
-              <SharedTooltipTrigger
-                render={
-                  <ThreadDetailsControl
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    part="meta"
-                    tone={trailingAction.destructive ? "destructive" : "primary"}
-                    disabled={
-                      actionPending ||
-                      handoff !== null ||
-                      ((rowAction === "fix" || rowAction === "resolve") &&
-                        composerTarget === undefined &&
-                        threadProject === null)
-                    }
-                    onClick={trailingAction.onClick}
-                  />
-                }
-                label={trailingAction.tooltip}
-              >
-                {trailingAction.pending ? trailingAction.pendingLabel : trailingAction.label}
-                {trailingAction.suffix}
-              </SharedTooltipTrigger>
-            ) : null}
           </div>
           {watchControl("icon")}
           {trailingAction ? (

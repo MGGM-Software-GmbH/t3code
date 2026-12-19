@@ -8,7 +8,7 @@ import type {
   FogBugzThreadTarget,
   ThreadId,
 } from "@t3tools/contracts";
-import { T, useGT, plural, part } from "gt-react";
+import { useMessages, T, useGT, plural, part } from "gt-react";
 import { Link2Icon, MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 import { useAnyEnvironmentHiding, useEnvironmentThreadRefs } from "~/state/entities";
@@ -36,6 +36,7 @@ export function FogBugzFallThreads({
   verknuepfungen: NonNullable<FogBugzCaseContext["projektVerknuepfungen"]>;
   refresh: () => void;
 }) {
+  const messages = useMessages();
   const gt = useGT();
   const canLink = useAtomValue(fogbugzEnvironment.linkThread.permissionAtom(environmentId));
   const link = useAtomCommand(fogbugzEnvironment.linkThread, { reportFailure: false });
@@ -61,7 +62,7 @@ export function FogBugzFallThreads({
       toastManager.add({
         type: "error",
         title: gt`Could not link the issue`,
-        description: formatEnvironmentQueryError(result.cause),
+        description: formatEnvironmentQueryError(result.cause, messages),
       });
       refresh();
       return;

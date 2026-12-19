@@ -1021,7 +1021,7 @@ export function IssuesPage() {
                     <p key={fogbugzIds[index]} role="alert" className="text-sm text-destructive">
                       {fogbugzPresentation.providerName} ·{" "}
                       {environmentLabels.get(fogbugzIds[index]!)}:{" "}
-                      {formatEnvironmentQueryError(status.cause)}
+                      {formatEnvironmentQueryError(status.cause, resolve)}
                     </p>
                   ),
               )}

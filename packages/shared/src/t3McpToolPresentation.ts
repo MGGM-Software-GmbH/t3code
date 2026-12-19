@@ -309,6 +309,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "browser",
   ),
   preview_type: tool(["Type", "Typing", "Typed", "in the preview browser"], "browser", "browser"),
+  preview_fill_credentials: tool(
+    ["Fill", "Filling", "Filled", "browser login fields"],
+    "browser",
+    "browser",
+  ),
   preview_hover: tool(
     ["Hover", "Hovering", "Hovered", "in the preview browser"],
     "browser",

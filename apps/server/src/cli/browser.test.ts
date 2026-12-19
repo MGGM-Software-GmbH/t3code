@@ -222,8 +222,13 @@ describe("MGGM browser setup requirements", () => {
     const { spawner, commands } = fakeSpawner(host);
     const fs = FileSystem.makeNoop({
       exists: (path) => Effect.succeed(path === "/usr/bin/apt-get" || path === BROWSER),
-      readDirectory: (path) =>
-        Effect.succeed(path.endsWith("chrome-headless-shell") ? ["linux64"] : ["154"]),
+      readDirectoryEntries: (path) =>
+        Effect.succeed([
+          {
+            name: path.endsWith("chrome-headless-shell") ? "linux64" : "154",
+            type: "Directory" as const,
+          },
+        ]),
     });
     return Effect.gen(function* () {
       const result = yield* Command.runWith(browserCommand, { version: "0.0.0" })([
@@ -239,7 +244,15 @@ describe("MGGM browser setup requirements", () => {
       Effect.provideService(HostProcess.UserId, host.root ? 0 : 1000),
       // Root through sudo from a regular user, so setup reports ready instead of the root warning.
       Effect.provideService(HostProcess.Environment, host.root ? { SUDO_USER: "alice" } : {}),
-      Effect.provide(Layer.mergeAll(NodeServices.layer, TestConsole.layer)),
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          NetService.layer,
+          FetchHttpClient.layer,
+          TestConsole.layer,
+        ),
+      ),
     );
   };
 
@@ -300,10 +313,15 @@ describe("MGGM browser setup requirements", () => {
     const fs = FileSystem.makeNoop({
       exists: (path) => Effect.succeed(files.has(path)),
       readFileString: () => Effect.succeed(options.restricted ? "1\n" : "0\n"),
-      readDirectory: (path) =>
+      readDirectoryEntries: (path) =>
         Effect.succeed(
           options.missingLibrary
-            ? [path.endsWith("chrome-headless-shell") ? "linux64" : "154"]
+            ? [
+                {
+                  name: path.endsWith("chrome-headless-shell") ? "linux64" : "154",
+                  type: "Directory" as const,
+                },
+              ]
             : [],
         ),
       writeFileString: (path, content) =>
@@ -360,7 +378,15 @@ describe("MGGM browser setup requirements", () => {
       Effect.provideService(HostProcess.ExecutablePath, "/test/t3"),
       Effect.provideService(HostProcess.Arguments, ["/test/t3"]),
       Effect.provideService(HostProcess.Environment, { PATH: "" }),
-      Effect.provide(Layer.mergeAll(NodeServices.layer, TestConsole.layer)),
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          NetService.layer,
+          FetchHttpClient.layer,
+          TestConsole.layer,
+        ),
+      ),
     );
     return { run, files, commands, writes };
   };

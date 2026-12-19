@@ -121,7 +121,9 @@ it.effect.each(["on time", "after restart", "capacity", "capacity after restart"
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getLimitRecoveryCandidates: () =>
             Ref.get(current).pipe(
-              Effect.map((shell) => (shell.status === "failed" ? [shell] : [])),
+              Effect.map((shell) =>
+                shell.status === "failed" ? [{ ...shell, latestRunModel: "gpt-5.4" }] : [],
+              ),
             ),
         }),
         Layer.mock(ServerSettings.ServerSettingsService)({

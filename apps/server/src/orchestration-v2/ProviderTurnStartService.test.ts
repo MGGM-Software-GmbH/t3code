@@ -44,7 +44,7 @@ const runSelection = {
 const makeTurnStartHarness = Effect.fn("makeTurnStartHarness")(function* (input: {
   readonly name: string;
   readonly cwd?: string;
-  readonly openFailure?: ProviderAdapter.ProviderAdapterV2Error;
+  readonly openFailure?: ProviderAdapter.ProviderAdapterError;
   readonly fogbugzService?: Layer.Layer<FogBugzService>;
   readonly fogbugzCaseGit?: Layer.Layer<FogBugzCaseGit.FogBugzCaseGit>;
   readonly workspaceFileSystem?: Layer.Layer<WorkspaceFileSystem.WorkspaceFileSystem>;
@@ -52,9 +52,9 @@ const makeTurnStartHarness = Effect.fn("makeTurnStartHarness")(function* (input:
 }) {
   const driver = ProviderDriverKind.make("codex");
   const cwd = input.cwd ?? (yield* checkpointWorkspace(input.name));
-  const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-  const started: ProviderAdapter.ProviderAdapterV2TurnInput[] = [];
-  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+  const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+  const started: ProviderAdapter.ProviderAdapterTurnInput[] = [];
+  const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
     instanceId,
     driver,
     getCapabilities: () => Effect.succeed(CodexProviderCapabilities),

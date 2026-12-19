@@ -843,7 +843,9 @@ export function resolveThreadStatusPresentation(
                           ? gt`Reactivated`
                           : gt({ context: "thread status: woke from snooze" })`Woke`,
                         icon: input.reactivated ? ("reactivated" as const) : ("woke" as const),
-                        className: "text-info-foreground",
+                        className: input.reactivated
+                          ? "text-warning-foreground"
+                          : "text-info-foreground",
                       }
                     : input.unread
                       ? {

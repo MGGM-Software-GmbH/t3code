@@ -133,9 +133,10 @@ it.layer(layerTest)("CodexDriver", (it) => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-reset-driver-" });
-        const fixturePath = NodePath.join(directory, "codex-fixture.mjs");
-        const callsPath = NodePath.join(directory, "calls.jsonl");
+        const fixturePath = path.join(directory, "codex-fixture.mjs");
+        const callsPath = path.join(directory, "calls.jsonl");
         yield* fs.writeFileString(
           fixturePath,
           `import * as fs from "node:fs";
@@ -440,6 +441,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   // regression: the sidebar Update button and "Check for updates" read versionAdvisory.
   it.effect("an outdated managed Codex reports the offered release as an update", () =>
     Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      yield* settings.updateSettings({ enableProviderUpdateChecks: true });
       const path = yield* Path.Path;
       const installation = yield* CodexInstallation.CodexInstallation;
       const serverConfig = yield* ServerConfig.ServerConfig;

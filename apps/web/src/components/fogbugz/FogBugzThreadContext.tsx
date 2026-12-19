@@ -1,4 +1,4 @@
-import { useGT, useLocale, T } from "gt-react";
+import { useMessages, useGT, useLocale, T } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { FogBugzError, type FogBugzAufwand, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -207,6 +207,7 @@ export function FogBugzThreadContext({
   threadRef: ScopedThreadRef;
   display?: "context" | "details";
 }) {
+  const messages = useMessages();
   const uebersetzen = useGT();
   const { environmentId, threadId } = threadRef;
   const status = useEnvironmentQuery(fogbugzEnvironment.status({ environmentId, input: {} }));
@@ -266,7 +267,7 @@ export function FogBugzThreadContext({
     }
     const result = await openPreview(threadRef, linked.data.url);
     if (result._tag === "Failure") {
-      const description = formatEnvironmentQueryError(result.cause);
+      const description = formatEnvironmentQueryError(result.cause, messages);
       if (display === "context") {
         toastManager.add({
           type: "error",
@@ -288,7 +289,7 @@ export function FogBugzThreadContext({
       toastManager.add({
         type: "error",
         title: uebersetzen`Unable to prepare FogBugz case files`,
-        description: formatEnvironmentQueryError(result.cause),
+        description: formatEnvironmentQueryError(result.cause, messages),
       });
     }
   });
@@ -392,7 +393,9 @@ export function FogBugzThreadContext({
               const result = await link({ environmentId, input: { threadId, caseId: null } });
               setBusy(false);
               setError(
-                result._tag === "Failure" ? formatEnvironmentQueryError(result.cause) : null,
+                result._tag === "Failure"
+                  ? formatEnvironmentQueryError(result.cause, messages)
+                  : null,
               );
               if (result._tag === "Success") linked.refresh();
             }}
@@ -415,7 +418,11 @@ export function FogBugzThreadContext({
               input: { threadId, caseId: Number(caseId) },
             });
             setBusy(false);
-            setError(result._tag === "Failure" ? formatEnvironmentQueryError(result.cause) : null);
+            setError(
+              result._tag === "Failure"
+                ? formatEnvironmentQueryError(result.cause, messages)
+                : null,
+            );
             if (result._tag === "Success") {
               setEditing(false);
               linked.refresh();

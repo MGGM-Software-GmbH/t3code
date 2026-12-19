@@ -17,6 +17,7 @@ async function refreshReviewCommentsForSend(
   readFile: Parameters<typeof refreshFileReviewComments>[1],
   pending: { current: boolean },
   onError: (message: string) => void,
+  m: M,
 ): Promise<ReviewCommentContext[] | null> {
   pending.current = true;
   try {
@@ -1090,6 +1091,7 @@ export function useComposerSend(input: ComposerSendInput) {
       },
       sendInFlightRef,
       (message) => setThreadError(activeThread.id, message),
+      m,
     );
     if (refreshedReviewComments === null || promptRef.current !== reviewRefreshPrompt) return;
     const sendSnapshot = snapshotComposerSend({

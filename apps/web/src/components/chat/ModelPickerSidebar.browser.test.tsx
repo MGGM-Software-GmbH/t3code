@@ -47,6 +47,7 @@ it("shows each account's own weekly balance and keeps account selection usable",
   const onSelect = vi.fn();
   await using screen = await render(
     <ModelPickerSidebar
+      badgeTextByInstanceId={new Map()}
       selectedInstanceId={first.instanceId}
       onSelectInstance={onSelect}
       onFocusSearch={() => undefined}
@@ -73,6 +74,7 @@ it.each([
   const account = entry("Account", limits(23, expiry));
   await using screen = await render(
     <ModelPickerSidebar
+      badgeTextByInstanceId={new Map()}
       selectedInstanceId={account.instanceId}
       onSelectInstance={() => undefined}
       onFocusSearch={() => undefined}
@@ -92,6 +94,7 @@ it("does not invent a balance or resets for missing and unavailable reports", as
   const missing = entry("Missing");
   await using screen = await render(
     <ModelPickerSidebar
+      badgeTextByInstanceId={new Map()}
       selectedInstanceId={missing.instanceId}
       onSelectInstance={() => undefined}
       onFocusSearch={() => undefined}
@@ -126,6 +129,7 @@ it("hides unavailable registry-agent quotas while preserving reported limits", a
   };
   await using screen = await render(
     <ModelPickerSidebar
+      badgeTextByInstanceId={new Map()}
       selectedInstanceId={copilot.instanceId}
       onSelectInstance={() => undefined}
       onFocusSearch={() => undefined}
@@ -154,6 +158,7 @@ it("renders zero remaining without showing a zero-reset badge", async () => {
   const account = entry("Empty", { ...limits(100), resetCredits: { availableCount: 0 } });
   await using screen = await render(
     <ModelPickerSidebar
+      badgeTextByInstanceId={new Map()}
       selectedInstanceId={account.instanceId}
       onSelectInstance={() => undefined}
       onFocusSearch={() => undefined}
@@ -174,6 +179,7 @@ it("does not substitute a model-specific limit for the account's weekly allowanc
   });
   await using screen = await render(
     <ModelPickerSidebar
+      badgeTextByInstanceId={new Map()}
       selectedInstanceId={account.instanceId}
       onSelectInstance={() => undefined}
       onFocusSearch={() => undefined}
@@ -256,6 +262,7 @@ it("shows Antigravity Gemini weekly limits instead of a placeholder and excludes
 
   await using screen = await render(
     <ModelPickerSidebar
+      badgeTextByInstanceId={new Map()}
       selectedInstanceId={withGemini.instanceId}
       onSelectInstance={() => undefined}
       onFocusSearch={() => undefined}
