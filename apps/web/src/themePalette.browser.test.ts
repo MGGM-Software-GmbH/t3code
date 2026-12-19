@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";
-import { getStandardThemeColors } from "./themePalette";
+import { setTheme } from "./hooks/useTheme";
+import { getStandardThemeColors, getThemeColorsForMode, getThemeDefinition } from "./themePalette";
 
 function paintColor(color: string, background: readonly number[] = [0, 0, 0]): number[] {
   const canvas = document.createElement("canvas");
@@ -48,6 +49,31 @@ describe("standard painted theme colors", () => {
       }
     } finally {
       root.classList.remove("dark");
+    }
+  });
+
+  it("paints MGGM dark sidebar and user message foregrounds with the theme text color", () => {
+    using stack = new DisposableStack();
+    setTheme("mggm-dark");
+    stack.defer(() => {
+      setTheme("system");
+    });
+
+    const mggmColors = getThemeColorsForMode(getThemeDefinition("mggm-dark")!, "dark")!;
+    const expectedText = paintColor(mggmColors.text);
+    const canvas = paintedChannels("--background");
+    const sidebar = paintedChannels("--sidebar");
+    const messageSurface = paintedChannels("--message-surface");
+
+    for (const [variable, background] of [
+      ["--contrast-foreground", canvas],
+      ["--contrast-sidebar-foreground", sidebar],
+      ["--contrast-message-foreground", messageSurface],
+    ] as const) {
+      const painted = paintedChannels(variable, background);
+      expectedText.forEach((channel, index) => {
+        expect(Math.abs(channel - painted[index]!), `${variable}[${index}]`).toBeLessThan(1.5);
+      });
     }
   });
 });

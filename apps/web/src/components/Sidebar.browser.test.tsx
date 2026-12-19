@@ -40,6 +40,7 @@ import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import { setTheme } from "../hooks/useTheme";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
@@ -1927,5 +1928,216 @@ describe("sidebar thread project name", () => {
     await expect
       .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
       .toBeInTheDocument();
+  });
+});
+
+describe("sidebar MGGM theme title shades", () => {
+  it("uses the theme text color for Idle 24h and uniform non-active shades in Working", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    setTheme("mggm-dark");
+    stack.defer(() => setTheme("system"));
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: true,
+      sidebarWorkingShelfEnabled: true,
+    });
+    const previousWorkingExpanded = window.localStorage.getItem("t3code:sidebar:working-expanded");
+    window.localStorage.setItem("t3code:sidebar:working-expanded", "true");
+    stack.defer(() => {
+      if (previousWorkingExpanded === null) {
+        window.localStorage.removeItem("t3code:sidebar:working-expanded");
+      } else {
+        window.localStorage.setItem("t3code:sidebar:working-expanded", previousWorkingExpanded);
+      }
+    });
+
+    const nowMs = Date.parse("2026-12-07T12:00:00.000Z");
+    vi.setSystemTime(new Date(nowMs));
+    stack.defer(() => vi.useRealTimers());
+    vi.mocked(useNowMinute).mockReturnValue("2026-12-07T12:00");
+    stack.defer(() => vi.mocked(useNowMinute).mockRestore());
+    const isoAgo = (minutes: number) => new Date(nowMs - minutes * 60_000).toISOString();
+    const now = isoAgo(0);
+
+    const activeProject = project("ops");
+    const workingActive = makeThreadFixture({
+      id: ThreadId.make("working-active"),
+      projectId: activeProject.id,
+      title: "Working active thread",
+      createdAt: isoAgo(15),
+      updatedAt: now,
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-active"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: now,
+      },
+      latestRun: {
+        runId: RunId.make("run-active"),
+        status: "running",
+        requestedAt: isoAgo(5),
+        startedAt: isoAgo(5),
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    const workingRunning = makeThreadFixture({
+      id: ThreadId.make("working-running"),
+      projectId: activeProject.id,
+      title: "Working running thread",
+      createdAt: isoAgo(20),
+      updatedAt: isoAgo(2),
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-bg"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: isoAgo(2),
+      },
+      latestRun: {
+        runId: RunId.make("run-bg"),
+        status: "running",
+        requestedAt: isoAgo(6),
+        startedAt: isoAgo(6),
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    const workingWaiting = makeThreadFixture({
+      id: ThreadId.make("working-waiting"),
+      projectId: activeProject.id,
+      title: "Working waiting thread",
+      createdAt: isoAgo(25),
+      updatedAt: isoAgo(3),
+      blockedOnThreadWait: true,
+      runtime: {
+        status: "running",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: isoAgo(3),
+      },
+      pendingBackgroundTasks: [
+        {
+          taskId: "bg-1",
+          description: "Wait for test run",
+          kind: "monitor",
+        },
+      ],
+      latestRun: {
+        runId: RunId.make("run-wait"),
+        status: "completed",
+        requestedAt: isoAgo(15),
+        startedAt: isoAgo(15),
+        completedAt: isoAgo(10),
+        assistantMessageId: null,
+      },
+    });
+    const idleUnread = makeThreadFixture({
+      id: ThreadId.make("idle-unread"),
+      projectId: activeProject.id,
+      title: "Idle 24h unread thread",
+      createdAt: isoAgo(120),
+      updatedAt: isoAgo(60),
+      lastVisitedAt: isoAgo(90),
+      runtime: null,
+      latestRun: {
+        runId: RunId.make("run-unread"),
+        status: "completed",
+        requestedAt: isoAgo(80),
+        startedAt: isoAgo(80),
+        completedAt: isoAgo(60),
+        assistantMessageId: null,
+      },
+    });
+    const idleRead = makeThreadFixture({
+      id: ThreadId.make("idle-read"),
+      projectId: activeProject.id,
+      title: "Idle 24h read thread",
+      createdAt: isoAgo(180),
+      updatedAt: isoAgo(120),
+      lastVisitedAt: isoAgo(110),
+      runtime: null,
+      latestRun: {
+        runId: RunId.make("run-read"),
+        status: "completed",
+        requestedAt: isoAgo(140),
+        startedAt: isoAgo(140),
+        completedAt: isoAgo(120),
+        assistantMessageId: null,
+      },
+    });
+    const activeRef = scopeThreadRef(workingActive.environmentId, workingActive.id);
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      workingActive,
+      workingRunning,
+      workingWaiting,
+      idleUnread,
+      idleRead,
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: activeRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: activeRef,
+    });
+    stack.defer(() => vi.mocked(useProjects).mockRestore());
+    stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+    stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
+    stack.defer(() => vi.mocked(useHandleNewThread).mockRestore());
+
+    await page.viewport(360, 720);
+    await using screen = await render(
+      <SidebarProvider>
+        <div
+          data-app-sidebar=""
+          className="flex h-[700px] w-72 min-w-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground"
+        >
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    const activeTitle = screen.getByText("Working active thread", { exact: true }).element();
+    const runningTitle = screen.getByText("Working running thread", { exact: true }).element();
+    const waitingTitle = screen.getByText("Working waiting thread", { exact: true }).element();
+    const unreadTitle = screen.getByText("Idle 24h unread thread", { exact: true }).element();
+    const readTitle = screen.getByText("Idle 24h read thread", { exact: true }).element();
+
+    const probe = document.createElement("span");
+    probe.className = "text-foreground";
+    document.body.append(probe);
+    stack.defer(() => probe.remove());
+    const themeTextColor = getComputedStyle(probe).color;
+
+    expect(getComputedStyle(activeTitle).color).toBe(themeTextColor);
+    expect(getComputedStyle(unreadTitle).color).toBe(themeTextColor);
+
+    const runningRow = runningTitle.closest<HTMLElement>("[role='button']")!;
+    const waitingRow = waitingTitle.closest<HTMLElement>("[role='button']")!;
+    expect(getComputedStyle(runningRow).opacity).toBe("1");
+    expect(getComputedStyle(waitingRow).opacity).toBe("1");
+    expect(getComputedStyle(runningTitle).color).toBe(getComputedStyle(waitingTitle).color);
+    expect(getComputedStyle(runningTitle).color).toBe(getComputedStyle(readTitle).color);
+
+    await page.screenshot({ path: ".t3/mggm-sidebar-working-idle-colors.png" });
   });
 });

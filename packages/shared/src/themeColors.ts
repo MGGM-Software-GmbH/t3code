@@ -600,13 +600,22 @@ export function updateThemeColorFamily(
     case "input":
     case "sidebarControlSurface":
       return { ...colors, [role]: normalized };
-    case "text":
+    case "text": {
+      const messageSurfaceRgb = parseThemeRgbColor(colors.messageSurface, canvas);
+      const sidebarRgb = parseThemeRgbColor(colors.sidebar, canvas);
       return {
         ...colors,
         text: normalized,
         toolbarForeground: normalized,
         toolbarControlForeground: normalized,
+        ...(themeContrastRatio(selectedOnCanvas, messageSurfaceRgb) >= 4.5
+          ? { messageForeground: normalized }
+          : {}),
+        ...(themeContrastRatio(selectedOnCanvas, sidebarRgb) >= 4.5
+          ? { sidebarForeground: normalized }
+          : {}),
       };
+    }
     case "mutedForeground":
       return {
         ...colors,
@@ -669,12 +678,17 @@ export function updateThemeColorFamily(
         ),
       };
     }
-    case "messageSurface":
+    case "messageSurface": {
+      const textRgb = parseThemeRgbColor(colors.text, canvas);
       return {
         ...colors,
         messageSurface: normalized,
-        messageForeground: foregroundOn(selectedOnCanvas),
+        messageForeground:
+          themeContrastRatio(textRgb, selectedOnCanvas) >= 4.5
+            ? colors.text
+            : foregroundOn(selectedOnCanvas),
       };
+    }
     case "searchMatchBackground":
       return {
         ...colors,
@@ -693,12 +707,17 @@ export function updateThemeColorFamily(
         codeBackground: normalized,
         codeForeground: foregroundOn(selectedOnCanvas),
       };
-    case "sidebar":
+    case "sidebar": {
+      const textRgb = parseThemeRgbColor(colors.text, canvas);
       return {
         ...colors,
         sidebar: normalized,
-        sidebarForeground: foregroundOn(selectedOnCanvas),
+        sidebarForeground:
+          themeContrastRatio(textRgb, selectedOnCanvas) >= 4.5
+            ? colors.text
+            : foregroundOn(selectedOnCanvas),
       };
+    }
     case "sidebarRowSelected": {
       const sidebar = parseThemeRgbColor(colors.sidebar, canvas);
       const selectedOnSidebar = selectedOn(sidebar);

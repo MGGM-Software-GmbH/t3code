@@ -18,6 +18,7 @@ import {
   serializeThemeFile,
   T3_CHAT_THEME,
   updateCustomTheme,
+  updateThemeColorFamily,
   CUSTOM_THEMES_STORAGE_KEY,
   createVividThemeColors,
   themeColorToHex,
@@ -201,7 +202,48 @@ describe("theme files", () => {
     expect(singleAppearanceOf(preset!)).toBe("dark");
     expect(resolveThemeAppearance("mggm-dark", true, false)).toBe("dark");
     expect(resolveDesktopTheme("mggm-dark", false)).toBe("dark");
-    expect(asHex(getThemeColorsForMode(preset!, "dark")!.canvas)).toBe("#0a0a0a");
+    const mggmColors = getThemeColorsForMode(preset!, "dark")!;
+    expect(asHex(mggmColors.canvas)).toBe("#0a0a0a");
+    expect(asHex(mggmColors.sidebarForeground)).toBe(asHex(mggmColors.text));
+    expect(asHex(mggmColors.messageForeground)).toBe(asHex(mggmColors.text));
+    expect(contrastRatio(mggmColors.sidebarForeground, mggmColors.sidebar)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(
+      contrastRatio(mggmColors.messageForeground, mggmColors.messageSurface),
+    ).toBeGreaterThanOrEqual(4.5);
+
+    const updatedText = updateThemeColorFamily("dark", mggmColors, "text", "#c4c4c4");
+    expect(asHex(updatedText.text)).toBe("#c4c4c4");
+    expect(asHex(updatedText.sidebarForeground)).toBe("#c4c4c4");
+    expect(asHex(updatedText.messageForeground)).toBe("#c4c4c4");
+
+    const lightSidebar = updateThemeColorFamily("dark", updatedText, "sidebar", "#fafafa");
+    expect(
+      contrastRatio(lightSidebar.sidebarForeground, lightSidebar.sidebar),
+    ).toBeGreaterThanOrEqual(4.5);
+    const updatedTextWithLightSidebar = updateThemeColorFamily(
+      "dark",
+      lightSidebar,
+      "text",
+      "#d8d8d8",
+    );
+    expect(
+      contrastRatio(
+        updatedTextWithLightSidebar.sidebarForeground,
+        updatedTextWithLightSidebar.sidebar,
+      ),
+    ).toBeGreaterThanOrEqual(4.5);
+
+    const updatedDarkSidebar = updateThemeColorFamily("dark", updatedText, "sidebar", "#050505");
+    expect(asHex(updatedDarkSidebar.sidebarForeground)).toBe("#c4c4c4");
+    const updatedDarkBubble = updateThemeColorFamily(
+      "dark",
+      updatedText,
+      "messageSurface",
+      "#151515",
+    );
+    expect(asHex(updatedDarkBubble.messageForeground)).toBe("#c4c4c4");
 
     const customTheme = parseThemeFile({
       version: THEME_FILE_VERSION,
