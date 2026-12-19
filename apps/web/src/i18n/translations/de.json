@@ -8040,6 +8040,29 @@
   "6392f9e0f61ae70c": "Noch keine Projekte",
   "19df05d390e2c3ae": "Alle Projekte anzeigen",
   "84fa7d3765db7e84": "Noch keine Threads",
+  "57f6a7a84e965183": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Anfrage wartet"],
+        "other": [["count"], " Anfragen warten"]
+      }
+    ],
+    " länger als ",
+    ["thresholdSeconds"],
+    " s."
+  ],
+  "f9bc0acb1ca61d7a": "Anfragen ausblenden",
+  "6e31427d97fded16": "Anfragen anzeigen",
+  "c53fad41bd81565b": "Einige Anfragen sind langsam",
+  "66a2c5194e53910c": [
+    "Gestartet ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "5a1318ba39deca58": [
     {
       "i": 1,
@@ -21709,6 +21732,8 @@
   "6a2627f2d443b9d1": "Anfrage",
   "4e2cda7e59c8b279": "Limitiert",
   "f2c2d92538d121a6": "Fehlgeschlagen",
+  "81c265c916b954bd": "Reaktiviert",
+  "615d2fdc0a93bb24": "Aufgewacht",
   "3289313a9cc92802": "Fertig",
   "915c92ecde05b381": "Ausstehend",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
@@ -21745,6 +21770,7 @@
     }
   ],
   "4b53176b7af3d87a": "Snooze thread",
+  "4851fe12e61ec84b": "Benachrichtigung zum Aufwachen schließen",
   "9f20632581a1de90": "Pin",
   "fcd14f3717170dae": "Unpin",
   "8e800a9dfe7f9487": "Settle",
@@ -24570,6 +24596,7 @@
   "15925d523f2e5f8c": "Stoppen",
   "c1792bc2cfdda8d8": "Last activity",
   "d7a1fea92554999b": ["Dismiss ", ["wert1"], " notification"],
+  "9ff9ac68e992abe5": "Aufgewacht",
   "f637d01a31d66e22": ["Dismiss ", ["status"], " notification"],
   "415f50aed222f952": [
     "Dismiss ",

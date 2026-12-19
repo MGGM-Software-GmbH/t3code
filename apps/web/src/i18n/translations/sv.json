@@ -7916,6 +7916,29 @@
   "6392f9e0f61ae70c": "Inga projekt än",
   "19df05d390e2c3ae": "Visa alla projekt",
   "84fa7d3765db7e84": "Inga trådar än",
+  "57f6a7a84e965183": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " begäran"],
+        "other": [["count"], " begäranden"]
+      }
+    ],
+    " har väntat längre än ",
+    ["thresholdSeconds"],
+    " s."
+  ],
+  "f9bc0acb1ca61d7a": "Dölj begäranden",
+  "6e31427d97fded16": "Visa begäranden",
+  "c53fad41bd81565b": "Vissa begäranden är långsamma",
+  "66a2c5194e53910c": [
+    "Startade ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "5a1318ba39deca58": [
     {
       "i": 1,
@@ -21516,6 +21539,8 @@
   "6a2627f2d443b9d1": "Förfrågan",
   "4e2cda7e59c8b279": "Begränsad",
   "f2c2d92538d121a6": "Misslyckades",
+  "81c265c916b954bd": "Återaktiverad",
+  "615d2fdc0a93bb24": "Återupptagen",
   "3289313a9cc92802": "Klar",
   "915c92ecde05b381": "Väntar",
   "231c9f85d96ddef0": ["Ärende ", ["key"], ": ", ["title"], ", ", ["state"]],
@@ -21552,6 +21577,7 @@
     }
   ],
   "4b53176b7af3d87a": "Snooze thread",
+  "4851fe12e61ec84b": "Stäng meddelandet om återupptagning",
   "9f20632581a1de90": "Pin",
   "fcd14f3717170dae": "Unpin",
   "8e800a9dfe7f9487": "Settle",
@@ -24340,6 +24366,7 @@
   "15925d523f2e5f8c": "Stop",
   "c1792bc2cfdda8d8": "Last activity",
   "d7a1fea92554999b": ["Dismiss ", ["wert1"], " notification"],
+  "9ff9ac68e992abe5": "Återupptagen",
   "f637d01a31d66e22": ["Dismiss ", ["status"], " notification"],
   "415f50aed222f952": [
     "Dismiss ",

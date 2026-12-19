@@ -12,6 +12,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { createServerEnvironmentAtoms } from "./server.ts";
+import * as EnvironmentServers from "./environmentServers.ts";
 
 it.effect("shares the forecast query between readers and refreshes only every sixty minutes", () =>
   Effect.gen(function* () {
@@ -49,17 +50,22 @@ it.effect("shares the forecast query between readers and refreshes only every si
       session: sessions,
     } as unknown as EnvironmentSupervisor.EnvironmentSupervisor["Service"];
     const environments = {
+      entries: yield* SubscriptionRef.make(new Map<EnvironmentId, never>()),
       run: (_id: EnvironmentId, effect: Effect.Effect<unknown>) =>
         Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
       followStream: (_id: EnvironmentId, stream: Stream.Stream<unknown>) =>
         Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
     } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
     const runtime = Atom.runtime(
-      Layer.merge(
-        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environments),
-        Layer.succeed(
-          Persistence.EnvironmentCacheStore,
-          {} as Persistence.EnvironmentCacheStore["Service"],
+      EnvironmentServers.layer().pipe(
+        Layer.provideMerge(
+          Layer.merge(
+            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environments),
+            Layer.succeed(
+              Persistence.EnvironmentCacheStore,
+              {} as Persistence.EnvironmentCacheStore["Service"],
+            ),
+          ),
         ),
       ),
     );

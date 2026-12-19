@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages, msg } from "gt-react";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "./hooks/useLocalStorage";
-import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors/translatable";
+import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
 import { useOpenEditorWithFeedback } from "./useOpenEditorWithFeedback";
 import { readEnvironmentScope } from "./state/session";
 

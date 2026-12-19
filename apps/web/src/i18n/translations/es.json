@@ -7978,6 +7978,29 @@
   "6392f9e0f61ae70c": "Aún no hay proyectos",
   "19df05d390e2c3ae": "Mostrar todos los proyectos",
   "84fa7d3765db7e84": "Aún no hay hilos",
+  "57f6a7a84e965183": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " solicitud lleva"],
+        "other": [["count"], " solicitudes llevan"]
+      }
+    ],
+    " esperando más de ",
+    ["thresholdSeconds"],
+    " s."
+  ],
+  "f9bc0acb1ca61d7a": "Ocultar solicitudes",
+  "6e31427d97fded16": "Mostrar solicitudes",
+  "c53fad41bd81565b": "Algunas solicitudes van lentas",
+  "66a2c5194e53910c": [
+    "Iniciado ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "5a1318ba39deca58": [
     {
       "i": 1,
@@ -21624,6 +21647,8 @@
   "6a2627f2d443b9d1": "Solicitud",
   "4e2cda7e59c8b279": "Limitado",
   "f2c2d92538d121a6": "Falló",
+  "81c265c916b954bd": "Reactivado",
+  "615d2fdc0a93bb24": "Despertado",
   "3289313a9cc92802": "Hecho",
   "915c92ecde05b381": "Pendiente",
   "231c9f85d96ddef0": ["Incidencia ", ["key"], ": ", ["title"], ", ", ["state"]],
@@ -21660,6 +21685,7 @@
     }
   ],
   "4b53176b7af3d87a": "Snooze thread",
+  "4851fe12e61ec84b": "Descartar notificación de activación",
   "9f20632581a1de90": "Pin",
   "fcd14f3717170dae": "Unpin",
   "8e800a9dfe7f9487": "Settle",
@@ -24507,6 +24533,7 @@
   "15925d523f2e5f8c": "Stop",
   "c1792bc2cfdda8d8": "Last activity",
   "d7a1fea92554999b": ["Dismiss ", ["wert1"], " notification"],
+  "9ff9ac68e992abe5": "Despertado",
   "f637d01a31d66e22": ["Dismiss ", ["status"], " notification"],
   "415f50aed222f952": [
     "Dismiss ",
