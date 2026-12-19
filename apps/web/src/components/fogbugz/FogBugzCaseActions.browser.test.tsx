@@ -1535,7 +1535,7 @@ it("groups threads sharing a FogBugz case into activity-sorted folders with case
   };
   const case2Old = {
     ...threadWithHistory("case2-old", 1),
-    title: "Benchmark snapshots",
+    title: "Benchmark snapshots with a long title for two-line wrap verification",
     latestUserMessageAt: isoAgo(6 * hour),
   };
   const singleCaseThread = {
@@ -1699,6 +1699,66 @@ it("groups threads sharing a FogBugz case into activity-sorted folders with case
   expect(outlineTitles.some((text) => text.includes("Fix VAT rounding"))).toBe(true);
   expect(outlineTitles.some((text) => text.includes("Initial investigation"))).toBe(true);
   expect(outlineTitles.some((text) => text.includes("Invoice export rounding fix"))).toBe(false);
+
+  // Folder thread rows stay single-line by default with the provider icon on the right of line 1.
+  const shortOutlineRow = screen
+    .getByTestId("sidebar-row-outline")
+    .filter({ hasText: "Fix VAT rounding" });
+  const longOutlineRow = screen
+    .getByTestId("sidebar-row-outline")
+    .filter({ hasText: "Benchmark snapshots" });
+  const shortRowEl = shortOutlineRow.element() as HTMLElement;
+  const longRowEl = longOutlineRow.element() as HTMLElement;
+  const shortRect = shortRowEl.getBoundingClientRect();
+  const longRect = longRowEl.getBoundingClientRect();
+  expect(shortRect.height).toBeLessThanOrEqual(42);
+  expect(Math.abs(longRect.height - shortRect.height)).toBeLessThanOrEqual(1);
+
+  const shortProviderIcon = shortRowEl.querySelector<HTMLElement>(
+    '[data-testid="sidebar-fogbugz-folder-provider-icon"]',
+  );
+  const shortTitleEl = shortOutlineRow.getByText("Fix VAT rounding", { exact: true }).element();
+  expect(shortProviderIcon).not.toBeNull();
+  const shortIconRect = shortProviderIcon!.getBoundingClientRect();
+  const shortTitleRect = shortTitleEl.getBoundingClientRect();
+  expect(shortIconRect.width).toBeGreaterThan(0);
+  expect(shortIconRect.left).toBeGreaterThanOrEqual(shortTitleRect.right - 1);
+  expect(shortIconRect.right).toBeGreaterThanOrEqual(shortRect.right - 20);
+  expect(shortIconRect.top).toBeGreaterThanOrEqual(shortRect.top);
+  expect(shortIconRect.bottom).toBeLessThanOrEqual(shortRect.bottom);
+
+  // When title wrapping is enabled in sidebarRowLayout, only long titles expand to two lines
+  // while short titles stay single-line and the provider icon stays aligned to line 1 on the right.
+  await act(() =>
+    persistClientSettingsPatch(
+      {
+        sidebarRowLayout: {
+          top: ["projectIcon", "projectName", "spacer", "time"],
+          middle: ["title:wrap"],
+          bottom: ["agents"],
+          hidden: ["environment:wide", "branch:wide"],
+        },
+      },
+      async () => {},
+    ),
+  );
+  await expect.element(longOutlineRow).toBeVisible();
+  const shortWrappedRect = shortRowEl.getBoundingClientRect();
+  const longWrappedRect = longRowEl.getBoundingClientRect();
+  const longProviderIcon = longRowEl.querySelector<HTMLElement>(
+    '[data-testid="sidebar-fogbugz-folder-provider-icon"]',
+  );
+  expect(longProviderIcon).not.toBeNull();
+  const longIconRect = longProviderIcon!.getBoundingClientRect();
+  expect(shortWrappedRect.height).toBeLessThanOrEqual(42);
+  expect(longWrappedRect.height).toBeGreaterThanOrEqual(shortWrappedRect.height + 12);
+  expect(longIconRect.right).toBeGreaterThanOrEqual(longWrappedRect.right - 20);
+  expect(longIconRect.bottom).toBeLessThanOrEqual(longWrappedRect.top + 32);
+  await page.screenshot({ path: ".t3/fogbugz-case-folders-wrap-wide.png" });
+
+  // Restore default sidebarRowLayout before verifying collapsible shelves and default screenshots.
+  await act(() => persistClientSettingsPatch({ sidebarRowLayout: {} }, async () => {}));
+  expect(longRowEl.getBoundingClientRect().height).toBeLessThanOrEqual(42);
 
   // Expand Idle Projects and project to verify >24h case folder grouping.
   // Programmatic settings toggle above shifted rows without pointer input, so open via keyboard.

@@ -1303,9 +1303,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         props.layout[line].some((token) => token.id === "title") &&
         props.layout[line].some((token) => token.id === "spacer"),
     );
-  // Cards can let a long title wrap onto a second line; slim and folder rows stay one line.
+  const inFogBugzFallOrdner = props.inFogBugzFallOrdner === true;
+  // Cards and FogBugz case folder rows can let a long title wrap onto a second line; slim and other
+  // folder rows stay one line.
   const titleWraps =
-    variant === "card" &&
+    (variant === "card" || inFogBugzFallOrdner) &&
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
@@ -1333,7 +1335,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"
             ? cn(
-                titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
+                titleWraps
+                  ? cn(
+                      "line-clamp-2 break-words whitespace-normal",
+                      inFogBugzFallOrdner && "py-0.5 leading-5",
+                    )
+                  : "truncate",
                 shouldRecede
                   ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
                   : status === "failed" && !isUnread && !isWoke
@@ -1731,11 +1738,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // and so does the top line, where hover controls narrow the title and would make it rewrap.
   const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
   const inFolderVariant = variant !== "card" && variant !== "project-card" && variant !== "slim";
-  // Folder and outline rows sit under a heading and draw the title themselves: the title's line
-  // keeps its other items, and every other line joins one line under it.
-  // An outline row ends the line under its title with its pull request and provider icon.
+  // Folder and outline rows draw the title themselves; other lines merge underneath.
+  // Regular outline rows end that merged line with PR and provider icon; FogBugz case folders place
+  // the provider icon on the first line so rows stay single-line unless titles wrap or badges need space.
   const endsOutline = (token: SidebarRowToken) =>
-    variant === "outline" && (token.id === "pullRequest" || token.id === "agents");
+    variant === "outline" &&
+    (token.id === "pullRequest" || (!inFogBugzFallOrdner && token.id === "agents"));
   const withoutFolderItems = (tokens: ReadonlyArray<SidebarRowToken>) =>
     tokens.filter(
       // Folder rows show the time in their own slot.
@@ -1744,6 +1752,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         token.id !== "projectName" &&
         token.id !== "title" &&
         token.id !== "time" &&
+        !(inFogBugzFallOrdner && token.id === "agents") &&
         !endsOutline(token),
     );
   const resolvedLines = resolveSidebarRowLines(
@@ -1767,8 +1776,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           },
           titleLine: "middle",
           // The merged line keeps whenever any of the card's lines is kept. Outline rows always keep
-          // it, so the provider icon stays under the title.
-          keepLines: props.layout.keepLines.length > 0 || variant === "outline" ? ["bottom"] : [],
+          // it so the provider icon stays under the title, except FogBugz case folder rows where the
+          // provider icon lives on the first line and empty metadata folds away.
+          keepLines: inFogBugzFallOrdner
+            ? []
+            : props.layout.keepLines.length > 0 || variant === "outline"
+              ? ["bottom"]
+              : [],
           hasContent: (token) => nodeFor(token) !== null,
         }
       : {
@@ -1819,6 +1833,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     }) + (fogbugzCase ? 42 / 16 : 0)
   }rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
+  const fallOrdnerProviderIcon =
+    inFogBugzFallOrdner &&
+    shows("agents") &&
+    resolveThreadProviderStack(thread).some((instanceId) =>
+      props.providerEntryByInstanceId.has(instanceId),
+    ) ? (
+      <span
+        aria-hidden
+        data-testid="sidebar-fogbugz-folder-provider-icon"
+        className={cn(
+          "pointer-events-none inline-flex shrink-0 items-center gap-1",
+          isWoke && "group-any-hover/sidebar-row:hidden",
+        )}
+      >
+        {providerIcon}
+      </span>
+    ) : null;
 
   const inProjectGroup = variant === "project-card";
   if (variant !== "card" && !inProjectGroup) {
@@ -1916,8 +1947,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder && (!fogbugzCase || props.inFogBugzFallOrdner) ? null : (
+          <div
+            className={
+              multiline
+                ? cn(
+                    "flex min-w-0 gap-2.5",
+                    titleWraps ? "min-h-6 items-start" : "h-6 items-center",
+                  )
+                : "contents"
+            }
+          >
+            {inFolder && (!fogbugzCase || inFogBugzFallOrdner) ? null : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -1932,19 +1972,50 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : null}
               </span>
             )}
-            {outline ? projectFavicon : null}
-            {draftIndicator}
+            {outline && projectFavicon ? (
+              titleWraps ? (
+                <span className="flex h-6 shrink-0 items-center">{projectFavicon}</span>
+              ) : (
+                projectFavicon
+              )
+            ) : null}
+            {draftIndicator ? (
+              titleWraps ? (
+                <span className="flex h-6 shrink-0 items-center">{draftIndicator}</span>
+              ) : (
+                draftIndicator
+              )
+            ) : null}
             {title}
             {outline ? (
-              // The title keeps most of the line: a long machine name truncates first.
-              <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
-                {titleLineItems}
-              </span>
+              titleLineItems.length > 0 ? (
+                // The title keeps most of the line: a long machine name truncates first.
+                <span
+                  className={cn(
+                    "flex max-w-[40%] min-w-0 items-center gap-1.5",
+                    titleWraps && "h-6",
+                  )}
+                >
+                  {titleLineItems}
+                </span>
+              ) : null
             ) : multiline ? (
               titleLineItems
             ) : null}
-            {pinIndicator}
-            {hostPressureIcon}
+            {pinIndicator ? (
+              titleWraps ? (
+                <span className="flex h-6 shrink-0 items-center">{pinIndicator}</span>
+              ) : (
+                pinIndicator
+              )
+            ) : null}
+            {titleWraps ? (
+              <span className="flex h-6 shrink-0 items-center empty:hidden">
+                {hostPressureIcon}
+              </span>
+            ) : (
+              hostPressureIcon
+            )}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
             {isRegeneratingTitle ? (
@@ -1965,7 +2036,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               >
                 <span
                   className={cn(
-                    "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
+                    "inline-flex items-center justify-end gap-1.5 tabular-nums text-secondary-label transition-opacity",
                     !isWoke && "group-any-hover/sidebar-row:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
@@ -2032,6 +2103,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       />
                     </span>
                   )}
+                  {fallOrdnerProviderIcon}
                 </span>
                 {variantAction === "unsnooze" ? (
                   !props.snoozeSupported ? null : (
