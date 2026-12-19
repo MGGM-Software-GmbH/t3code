@@ -1,4 +1,5 @@
 import "../../composer-markdown-math";
+import { useGT } from "gt-react";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import type { ServerProviderSkill } from "@t3tools/contracts";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
@@ -8,6 +9,7 @@ import { msg, useMessages } from "gt-react";
 import { fileDisplayName } from "@t3tools/shared/path";
 import {
   CircleDashedIcon,
+  HashIcon,
   ImageIcon,
   MessageCircleIcon,
   MessagesSquareIcon,
@@ -68,12 +70,13 @@ export function CollapsedComposerPromptPreview(props: {
   contextRecords: ComposerDraftContextRecords;
   theme: Theme;
 }) {
-  return renderSegments(props, useMessages());
+  return renderSegments(props, useMessages(), useGT());
 }
 
 function renderSegments(
   props: Parameters<typeof CollapsedComposerPromptPreview>[0],
   m: ReturnType<typeof useMessages>,
+  uebersetzen: ReturnType<typeof useGT>,
 ): ReactNode[] {
   let offset = 0;
   return splitPromptIntoComposerSegments(props.prompt).map((segment) => {
@@ -87,6 +90,15 @@ function renderSegments(
         return segment.source;
       case "secret":
         return <SavedSecretChip key={key} name={segment.name} />;
+      case "fogbugz-reference":
+        return (
+          <ContextChip key={key} kind="neutral">
+            <HashIcon aria-hidden="true" />
+            <ContextChipLabel>
+              {uebersetzen`FogBugz #${{ wert1: segment.caseId }}`}
+            </ContextChipLabel>
+          </ContextChip>
+        );
       case "citation":
         return (
           <ContextChip key={key} kind="citation">

@@ -8,6 +8,8 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import { EnvironmentRpcRequestObserver } from "@t3tools/client-runtime/rpc";
+import { getSlowRpcAckRequests, setSlowRpcAckThresholdSeconds } from "../rpc/requestLatencyState";
 import { afterEach, vi } from "vite-plus/test";
 import {
   ConnectionBlockedError,
@@ -22,6 +24,7 @@ import {
   prepareDesktopSshEnvironment,
   provisionDesktopSshEnvironment,
   secondaryRegistrationsToRetainAfterTopologyRead,
+  layerRpcRequestObserver,
 } from "./platform.ts";
 import { APP_VERSION } from "../branding.ts";
 
@@ -121,6 +124,36 @@ function makeBridge(
     },
   } as unknown as DesktopBridge;
 }
+
+describe("slow RPC observer", () => {
+  it.effect("tracks the web request observer and clears a completed request", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers();
+      setSlowRpcAckThresholdSeconds(0);
+      setSlowRpcAckThresholdSeconds(1);
+      try {
+        const complete = yield* Effect.gen(function* () {
+          const observer = yield* EnvironmentRpcRequestObserver;
+          return yield* observer.observe({
+            environmentId: "slow-test",
+            environmentLabel: "Slow test host",
+            method: "server.getConfig",
+          });
+        }).pipe(Effect.provide(layerRpcRequestObserver));
+        vi.advanceTimersByTime(1_000);
+        expect(getSlowRpcAckRequests()).toMatchObject([
+          { tag: "server.getConfig · Slow test host", thresholdMs: 1_000 },
+        ]);
+        yield* complete;
+        expect(getSlowRpcAckRequests()).toEqual([]);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        setSlowRpcAckThresholdSeconds(0);
+        vi.useRealTimers();
+      }
+    }),
+  );
+});
 
 describe("desktop SSH pairing", () => {
   it.effect(

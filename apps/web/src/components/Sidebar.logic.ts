@@ -1,14 +1,19 @@
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
+import type {
+  EnvironmentConnectionPhase,
+  EnvironmentServerConfig,
+} from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
+import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { type ThreadListSection } from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
   resolveThreadListStatus,
+  type ThreadListStatus,
   type ThreadListStatusInput,
   waitsOnlyOnUserAction,
 } from "@t3tools/client-runtime/state/thread-status";
@@ -25,10 +30,12 @@ import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit
 import {
   type ContextMenuItem,
   type EnvironmentId,
+  type FogBugzCase,
   type ProjectId,
   type ResolvedKeybindingsConfig,
   type ScopedProjectRef,
   type ScopedThreadRef,
+  type ThreadGroup,
 } from "@t3tools/contracts";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type { AsyncResult } from "effect/reactivity";
@@ -46,6 +53,7 @@ import {
   type ThreadSortInput,
 } from "@t3tools/client-runtime/state/thread-sort";
 import type { SidebarThreadSummary, Thread } from "../types";
+import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
 import { normalizeSearchText } from "../lib/utils";
 import { isLatestRunSettled } from "../session-logic";
 import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
@@ -74,11 +82,10 @@ export function shouldNavigateAfterThreadPark(input: {
   readonly thread: (ThreadSnoozeShell & Pick<SidebarThreadSummary, "settledOverride">) | null;
 }): boolean {
   return (
+    input.action === "snooze" &&
     input.threadKey === input.currentThreadKey &&
     input.thread !== null &&
-    (input.action === "settle"
-      ? input.thread.settledOverride === "settled"
-      : effectiveSnoozed(input.thread, { now: input.now }))
+    effectiveSnoozed(input.thread, { now: input.now })
   );
 }
 
@@ -210,6 +217,30 @@ export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
 
 export type SidebarSection = ThreadListSection;
 
+export function isSidebarEnvironmentDisconnected(
+  phase: EnvironmentConnectionPhase,
+  shellIsLive: boolean,
+): boolean {
+  return phase !== "connecting" && (phase !== "connected" || !shellIsLive);
+}
+
+export function belongsInSidebarWorkingShelf<
+  TThread extends { readonly environmentId: EnvironmentId },
+>(
+  thread: TThread,
+  input: {
+    readonly enabled: boolean;
+    readonly disconnectedEnvironmentIds: ReadonlySet<EnvironmentId>;
+    readonly isWorking: (thread: TThread) => boolean;
+  },
+): boolean {
+  return (
+    input.enabled &&
+    !input.disconnectedEnvironmentIds.has(thread.environmentId) &&
+    input.isWorking(thread)
+  );
+}
+
 const SIDEBAR_MARKER_PREFIX = "sidebar-marker-";
 
 export type SidebarListMarker =
@@ -218,6 +249,10 @@ export type SidebarListMarker =
   | "settled-placeholder"
   | "pinned-divider"
   | "working-header"
+  | "idle-recent-header"
+  | "idle-projects-header"
+  | `idle-project:${string}`
+  | `fogbugz-case:${string}`
   | "snoozed-header"
   | "settled-header";
 
@@ -249,6 +284,9 @@ export function sidebarListItemId(item: SidebarListItem): string {
   return item.kind === "marker" ? sidebarMarkerId(item.marker) : item.key;
 }
 
+/** The section a slot belongs to, read off the markers around it: pins,
+    optionally Working, then the inbox after the pinned divider, followed
+    by snoozed and settled shelves. */
 function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number): SidebarSection {
   let section: SidebarSection = "pinned";
   for (let i = 0; i < index && i < items.length; i += 1) {
@@ -289,6 +327,10 @@ const inGroup = (item: SidebarListItem | undefined, group: string) =>
 const hiddenIn = (item: SidebarListItem | undefined, group: string) =>
   item?.kind === "thread" && item.group === group && item.hidden === true;
 
+function isPinningDrop(from: SidebarSection, to: SidebarDropTarget["section"]): boolean {
+  return to === "pinned" || (from === "pinned" && to === "active");
+}
+
 /**
  * Where a drag over `overId` puts the dragged row. A thread dropped under a group's heading or
  * between its members joins the group; dropped anywhere else in Pinned or Active, it leaves its
@@ -299,6 +341,7 @@ export function resolveSidebarDropTarget(
   items: readonly SidebarListItem[],
   activeKey: string,
   overId: string,
+  pinningOnly = false,
 ): SidebarDropTarget | null {
   const activeIndex = items.findIndex((item) => sidebarListItemId(item) === activeKey);
   const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
@@ -332,6 +375,8 @@ export function resolveSidebarDropTarget(
   const section = sectionAtSidebarSlot(moved, at);
   if (section === "working" || section === "snoozed") return null;
   if (active.kind === "group" && (section !== active.section || section === "settled")) return null;
+  if (pinningOnly && active.kind === "thread" && !isPinningDrop(active.section, section))
+    return null;
   const pinnedOrder: string[] = [];
   const activeOrder: string[] = [];
   const pinnedRows: string[] = [];
@@ -341,14 +386,11 @@ export function resolveSidebarDropTarget(
   for (const item of moved) {
     if (item.kind === "marker") {
       if (item.marker === "pinned-divider") currentSection = "active";
-      else if (
-        item.marker === "working-header" ||
-        item.marker === "snoozed-header" ||
-        item.marker === "settled-header"
-      )
-        break;
+      else if (item.marker === "working-header") currentSection = "working";
+      else if (item.marker === "snoozed-header" || item.marker === "settled-header") break;
       continue;
     }
+    if (currentSection !== "pinned" && currentSection !== "active") continue;
     (currentSection === "pinned" ? pinnedRows : activeRows).push(item.key);
     if (item.kind === "thread")
       (currentSection === "pinned" ? pinnedOrder : activeOrder).push(item.key);
@@ -455,7 +497,7 @@ type SidebarThreadDropPlan =
     }
   | {
       readonly kind: "move-active";
-      readonly order: readonly string[];
+      readonly order: readonly string[] | null;
       readonly assignments: ReadonlyArray<{ readonly id: string; readonly orderKey: string }>;
       readonly unpin: boolean;
       readonly unsettle: boolean;
@@ -585,6 +627,9 @@ export function planSidebarThreadDrop(input: {
   readonly reorderableKeys: ReadonlySet<string>;
   readonly activeOrder: readonly string[];
   readonly activeKeysById: ReadonlyMap<string, string | null | undefined>;
+  readonly activeReorderableKeys?: ReadonlySet<string>;
+  readonly activeTimeOrdered?: boolean;
+  readonly pinningOnly?: boolean;
 }): SidebarThreadDropPlan {
   const {
     activeKey,
@@ -600,7 +645,10 @@ export function planSidebarThreadDrop(input: {
   } = input;
   // An unpinned member of a pinned group has a section other than its row's. Without this, a
   // drop back on its own place would pin it.
-  if (activeSection === "working" || target.stays) return { kind: "none" };
+  if (target.stays) return { kind: "none" };
+  if (input.pinningOnly) {
+    if (!isPinningDrop(activeSection, target.section)) return { kind: "none" };
+  } else if (activeSection === "working") return { kind: "none" };
   if (input.supportsSettlement === false && (target.section === "settled" || activeSettled)) {
     return { kind: "none" };
   }
@@ -709,6 +757,18 @@ export function planSidebarThreadDrop(input: {
   };
   switch (target.section) {
     case "active": {
+      if (input.activeTimeOrdered || input.pinningOnly) {
+        return activeSection === "active"
+          ? { kind: "none" }
+          : {
+              kind: "move-active",
+              order: null,
+              assignments: [],
+              unpin: activePinned,
+              unsettle: activeSettled,
+              unsnooze: activeSection === "snoozed",
+            };
+      }
       const order = target.activeOrder;
       if (
         activeSection === "active" &&
@@ -885,6 +945,7 @@ export interface ThreadStatusPill {
 type ThreadStatusInput = Pick<
   SidebarThreadSummary,
   | "hasActionableProposedPlan"
+  | "hasWorkingChild"
   | "hasPendingApprovals"
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
@@ -1135,6 +1196,101 @@ export function resolveAdjacentThreadId<T>(input: {
   return threadIds[(currentIndex + step + threadIds.length) % threadIds.length] ?? null;
 }
 
+function firstValidTimestampMs(...candidates: ReadonlyArray<string | null | undefined>): number {
+  for (const candidate of candidates) {
+    if (candidate == null) continue;
+    const parsed = Date.parse(candidate);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
+export type SidebarThreadStatus = ThreadListStatus;
+
+export function shouldRecedeSidebarThread(input: {
+  status: SidebarThreadStatus;
+  isUnread: boolean;
+  isWoke: boolean;
+  isActive: boolean;
+  isSelected: boolean;
+}): boolean {
+  if (
+    input.isActive ||
+    input.isSelected ||
+    input.status === "input" ||
+    input.status === "request"
+  ) {
+    return false;
+  }
+  if (input.status === "preparing" || input.status === "working" || input.status === "waiting") {
+    return true;
+  }
+  if (input.status === "ready" || input.status === "approval") {
+    return !input.isUnread && !input.isWoke;
+  }
+  return false;
+}
+
+type SidebarThreadStatusInput = Pick<
+  SidebarThreadSummary,
+  | "hasPendingApprovals"
+  | "hasPendingUserInput"
+  | "pendingSubagentRequest"
+  | "pendingGuestMessageCount"
+  | "runtime"
+  | "blockedOnThreadWait"
+  | "connectionPhase"
+  | "remoteWorking"
+  | "hasWorkingChild"
+>;
+
+function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
+  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+    return "approval";
+  }
+  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+    return "input";
+  }
+  // A guest is waiting on the owner; the agent's own requests come first.
+  if ((thread.pendingGuestMessageCount ?? 0) > 0) {
+    return "request";
+  }
+  const connectionStatus = resolveThreadConnectionStatus(thread);
+  if (connectionStatus !== null) return connectionStatus;
+  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
+    return "waiting";
+  }
+  if (thread.runtime?.status === "preparing") {
+    return "preparing";
+  }
+  if (
+    thread.runtime !== null &&
+    ["queued", "starting", "running", "waiting"].includes(thread.runtime.status)
+  ) {
+    return "working";
+  }
+  if (thread.runtime?.status === "idle") {
+    return "waiting";
+  }
+  if (thread.remoteWorking) return "working";
+  if (thread.runtime?.status === "failed") {
+    return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
+  }
+  if (thread.hasWorkingChild) return "working";
+  return "ready";
+}
+
+/** Sidebar row status: a failure the user has already opened settles to ready, like Done. */
+export function resolveSidebarRowStatus(
+  thread: ThreadStatusInput & SidebarThreadStatusInput,
+): SidebarThreadStatus {
+  const status = resolveSidebarThreadStatus(thread);
+  if (status === "ready" && thread.hasWorkingChild && isThreadWorking(thread)) return "working";
+  // A runtime failure without a failed run has nothing to date it, so it stays.
+  if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
+  return hasUnseenRunFailure(thread) ? status : "ready";
+}
+
 /** What the window title says the open thread is doing, in the words its announcer uses. */
 export function resolveWindowTitleThreadStatus(
   thread: ThreadListStatusInput,
@@ -1222,6 +1378,265 @@ export type SidebarTopStatusKind =
 
 export { pinOrderKeyBetween };
 export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@t3tools/client-runtime/state/thread-sort";
+
+export function resolveWorkingShelfThreads<
+  TThread extends Pick<SidebarThreadSummary, "environmentId" | "id">,
+>(input: {
+  readonly threads: readonly TThread[];
+  readonly expanded: boolean;
+  readonly routeThreadKey: string | null;
+  readonly mggmThreadSidebarEnabled: boolean;
+}): readonly TThread[] {
+  if (input.expanded) return input.threads;
+  if (input.mggmThreadSidebarEnabled || input.routeThreadKey === null) return [];
+  const routeThread = input.threads.find(
+    (thread) =>
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) === input.routeThreadKey,
+  );
+  return routeThread === undefined ? [] : [routeThread];
+}
+
+export type SidebarThreadActivity = Pick<
+  SidebarThreadSummary,
+  | "id"
+  | "environmentId"
+  | "projectId"
+  | "createdAt"
+  | "updatedAt"
+  | "latestUserMessageAt"
+  | "latestChildActivityAt"
+  | "latestRun"
+  | "snoozedUntil"
+  | "lastSnoozeWakeAt"
+>;
+
+export interface FogBugzThreadFallZuordnung {
+  readonly fallKey: string;
+  readonly fall: FogBugzCase;
+}
+
+type GroupableSidebarThread = SidebarThreadActivity & {
+  readonly group?: ThreadGroup | null | undefined;
+};
+
+interface FogBugzActivityUnit<TThread extends GroupableSidebarThread> {
+  readonly latestActivity: number;
+  readonly threads: readonly TThread[];
+}
+
+function compareThreadActivityDesc<TThread extends GroupableSidebarThread>(
+  left: { readonly thread: TThread; readonly activity: number },
+  right: { readonly thread: TThread; readonly activity: number },
+): number {
+  return (
+    right.activity - left.activity ||
+    left.thread.environmentId.localeCompare(right.thread.environmentId) ||
+    left.thread.id.localeCompare(right.thread.id)
+  );
+}
+
+/**
+ * Groups threads into activity-sorted atomic units for MGGM FogBugz case folders:
+ * 2+ threads without an explicit upstream group sharing the same case form a cluster,
+ * explicit upstream thread groups stay intact, and remaining threads stand alone.
+ * Both units and threads within each case cluster sort by latest activity descending.
+ */
+function buildFogBugzActivityUnits<TThread extends GroupableSidebarThread>(
+  threads: readonly TThread[],
+  fallByThreadKey: ReadonlyMap<string, FogBugzThreadFallZuordnung>,
+  now: number,
+): readonly FogBugzActivityUnit<TThread>[] {
+  const dated = threads.map((thread) => {
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    return {
+      thread,
+      activity: Date.parse(resolveSidebarThreadActivityTimestamp(thread, now)),
+      zuordnung: thread.group ? undefined : fallByThreadKey.get(key),
+    };
+  });
+
+  const fallCounts = new Map<string, number>();
+  for (const entry of dated) {
+    if (!entry.zuordnung) continue;
+    fallCounts.set(entry.zuordnung.fallKey, (fallCounts.get(entry.zuordnung.fallKey) ?? 0) + 1);
+  }
+
+  const fallBuckets = new Map<string, Array<(typeof dated)[number]>>();
+  const upstreamGroups = new Map<string, Array<(typeof dated)[number]>>();
+  const units: Array<FogBugzActivityUnit<TThread>> = [];
+
+  for (const entry of dated) {
+    if (entry.thread.group) {
+      const bucket = upstreamGroups.get(entry.thread.group.id);
+      if (bucket) bucket.push(entry);
+      else upstreamGroups.set(entry.thread.group.id, [entry]);
+      continue;
+    }
+    if (entry.zuordnung && (fallCounts.get(entry.zuordnung.fallKey) ?? 0) >= 2) {
+      const bucket = fallBuckets.get(entry.zuordnung.fallKey);
+      if (bucket) bucket.push(entry);
+      else fallBuckets.set(entry.zuordnung.fallKey, [entry]);
+      continue;
+    }
+    units.push({ latestActivity: entry.activity, threads: [entry.thread] });
+  }
+
+  for (const bucket of fallBuckets.values()) {
+    bucket.sort(compareThreadActivityDesc);
+    units.push({
+      latestActivity: bucket[0]!.activity,
+      threads: bucket.map((entry) => entry.thread),
+    });
+  }
+
+  for (const bucket of upstreamGroups.values()) {
+    let latest = Number.NEGATIVE_INFINITY;
+    for (const entry of bucket) {
+      if (entry.activity > latest) latest = entry.activity;
+    }
+    units.push({
+      latestActivity: latest,
+      threads: bucket.map((entry) => entry.thread),
+    });
+  }
+
+  units.sort((left, right) => {
+    const byActivity = right.latestActivity - left.latestActivity;
+    if (byActivity !== 0) return byActivity;
+    const leftLead = left.threads[0]!;
+    const rightLead = right.threads[0]!;
+    return (
+      leftLead.environmentId.localeCompare(rightLead.environmentId) ||
+      leftLead.id.localeCompare(rightLead.id)
+    );
+  });
+
+  return units;
+}
+
+export function orderThreadsWithFogBugzCaseFolders<TThread extends GroupableSidebarThread>(
+  threads: readonly TThread[],
+  fallByThreadKey: ReadonlyMap<string, FogBugzThreadFallZuordnung>,
+  now: number,
+): readonly TThread[] {
+  if (fallByThreadKey.size === 0 || threads.length < 2) return threads;
+  return buildFogBugzActivityUnits(threads, fallByThreadKey, now).flatMap((unit) => unit.threads);
+}
+
+export function resolveSidebarThreadActivityTimestamp(
+  thread: SidebarThreadActivity,
+  now = Date.now(),
+): string {
+  const activity = [
+    thread.latestUserMessageAt,
+    thread.latestChildActivityAt,
+    thread.latestRun?.requestedAt,
+    thread.latestRun?.startedAt,
+    thread.latestRun?.completedAt,
+    thread.snoozedUntil != null && Date.parse(thread.snoozedUntil) <= now
+      ? thread.snoozedUntil
+      : null,
+    thread.lastSnoozeWakeAt,
+  ].flatMap((timestamp) => {
+    const parsed = toSortableTimestamp(timestamp ?? undefined);
+    return parsed === null ? [] : [parsed];
+  });
+  // Shell metadata also changes on visits, pinning and settlement, without conversation activity.
+  const timestamp =
+    activity.length > 0
+      ? Math.max(toSortableTimestamp(thread.createdAt) ?? 0, ...activity)
+      : firstValidTimestampMs(thread.updatedAt, thread.createdAt);
+  return new Date(timestamp).toISOString();
+}
+
+export function groupIdleSidebarThreads<TThread extends GroupableSidebarThread>(
+  threads: readonly TThread[],
+  projects: readonly Pick<
+    SidebarProjectSnapshot,
+    "projectKey" | "displayName" | "memberProjectRefs"
+  >[],
+  now: number,
+  fogbugzFallByThreadKey?: ReadonlyMap<string, FogBugzThreadFallZuordnung>,
+) {
+  const projectByRef = new Map<string, (typeof projects)[number]>(
+    projects.flatMap((project) =>
+      project.memberProjectRefs.map(
+        (ref) => [`${ref.environmentId}:${ref.projectId}`, project] as const,
+      ),
+    ),
+  );
+  const recent: TThread[] = [];
+  const groups = new Map<
+    string,
+    { projectKey: string; displayName: string; latestActivityAt: string; threads: TThread[] }
+  >();
+  if (fogbugzFallByThreadKey && fogbugzFallByThreadKey.size > 0) {
+    // Keep open threads for the same FogBugz case together under their most recent member's activity.
+    const units = buildFogBugzActivityUnits(threads, fogbugzFallByThreadKey, now);
+    for (const unit of units) {
+      if (unit.latestActivity >= now - 24 * 60 * 60 * 1000) {
+        recent.push(...unit.threads);
+        continue;
+      }
+      const lead = unit.threads[0]!;
+      const refKey = `${lead.environmentId}:${lead.projectId}`;
+      const project = projectByRef.get(refKey);
+      const projectKey = project?.projectKey ?? refKey;
+      let group = groups.get(projectKey);
+      if (group === undefined) {
+        group = {
+          projectKey,
+          displayName: project?.displayName ?? "Unknown project",
+          latestActivityAt: new Date(unit.latestActivity).toISOString(),
+          threads: [],
+        };
+        groups.set(projectKey, group);
+      }
+      group.threads.push(...unit.threads);
+    }
+  } else {
+    const sorted = threads
+      .map((thread) => ({
+        thread,
+        activity: Date.parse(resolveSidebarThreadActivityTimestamp(thread, now)),
+      }))
+      .sort(
+        (left, right) =>
+          right.activity - left.activity ||
+          left.thread.environmentId.localeCompare(right.thread.environmentId) ||
+          left.thread.id.localeCompare(right.thread.id),
+      );
+    for (const { thread, activity: timestamp } of sorted) {
+      if (timestamp >= now - 24 * 60 * 60 * 1000) {
+        recent.push(thread);
+        continue;
+      }
+      const refKey = `${thread.environmentId}:${thread.projectId}`;
+      const project = projectByRef.get(refKey);
+      const projectKey = project?.projectKey ?? refKey;
+      let group = groups.get(projectKey);
+      if (group === undefined) {
+        group = {
+          projectKey,
+          displayName: project?.displayName ?? "Unknown project",
+          latestActivityAt: new Date(timestamp).toISOString(),
+          threads: [],
+        };
+        groups.set(projectKey, group);
+      }
+      group.threads.push(thread);
+    }
+  }
+  const projectRank = new Map(projects.map((project, index) => [project.projectKey, index]));
+  const projectGroups = [...groups.values()].sort(
+    (left, right) =>
+      Date.parse(right.latestActivityAt) - Date.parse(left.latestActivityAt) ||
+      (projectRank.get(left.projectKey) ?? Number.MAX_SAFE_INTEGER) -
+        (projectRank.get(right.projectKey) ?? Number.MAX_SAFE_INTEGER) ||
+      left.projectKey.localeCompare(right.projectKey),
+  );
+  return { recent, projectGroups };
+}
 
 export function pullRequestMatchesSearchQuery(
   pullRequest: Parameters<typeof threadPullRequestSearchTerms>[0],
@@ -1369,6 +1784,15 @@ export function resolveThreadStatusPill(input: {
       colorClass: "text-violet-600 dark:text-violet-300/90",
       dotClass: "bg-violet-500 dark:bg-violet-300/90",
       pulse: false,
+    };
+  }
+
+  if (thread.hasWorkingChild && isThreadWorking(thread)) {
+    return {
+      label: msg("Working"),
+      colorClass: "text-sky-600 dark:text-sky-300/80",
+      dotClass: "bg-sky-500 dark:bg-sky-300/80",
+      pulse: true,
     };
   }
 

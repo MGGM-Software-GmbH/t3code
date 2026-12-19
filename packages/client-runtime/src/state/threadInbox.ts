@@ -14,6 +14,8 @@ type WorkingThreadInput = Pick<
   | "hasPendingApprovals"
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
+  | "hasWorkingChild"
+  | "pendingGuestMessageCount"
   | "interactionMode"
   | "latestRun"
   | "runtime"
@@ -24,7 +26,13 @@ export function isThreadWorking(thread: WorkingThreadInput): boolean {
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
   if (thread.pendingSubagentRequest != null) return false;
   if (thread.remoteWorking) return true;
-  if (!threadRuntimeIsActive(thread.runtime) && thread.runtime?.status !== "idle") return false;
+  const heldByChild =
+    thread.hasWorkingChild === true &&
+    thread.runtime?.status !== "failed" &&
+    (thread.pendingGuestMessageCount ?? 0) === 0;
+  if (!heldByChild && !threadRuntimeIsActive(thread.runtime) && thread.runtime?.status !== "idle") {
+    return false;
+  }
   const run = thread.latestRun;
   const runSettled =
     run !== null &&
@@ -58,7 +66,7 @@ export function asLaunchingThread<T extends EnvironmentThreadShell>(thread: T): 
 
 type InboxThreadInput = Pick<
   EnvironmentThreadShell,
-  "id" | "environmentId" | "createdAt" | "unsettledAt" | "latestRun"
+  "id" | "environmentId" | "createdAt" | "unsettledAt" | "latestRun" | "latestChildActivityAt"
 > &
   Partial<
     Pick<EnvironmentThreadShell, "activeOrderKey" | "activeOrderAt" | "archivedAt" | "group">
@@ -83,6 +91,7 @@ function computeInboxThreadSortKey(thread: InboxThreadInput, observedReturnAt?: 
     toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0,
     toSortableTimestamp(thread.latestRun?.requestedAt ?? undefined) ?? 0,
     toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0,
+    toSortableTimestamp(thread.latestChildActivityAt ?? undefined) ?? 0,
   );
   // The tracker drops an observed return when it sees a later move, so one still here is newer
   // than the move. Comparing it to the stamp would mix two clocks.
@@ -140,8 +149,15 @@ export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
 
 type WorkingSortInput = Pick<
   EnvironmentThreadShell,
-  "id" | "environmentId" | "createdAt" | "latestRun" | "latestUserAuthoredMessageAt"
->;
+  | "id"
+  | "environmentId"
+  | "createdAt"
+  | "latestRun"
+  | "latestUserAuthoredMessageAt"
+  | "latestChildActivityAt"
+> & {
+  readonly runtime?: EnvironmentThreadShell["runtime"] | undefined;
+};
 
 export function sortWorkingThreadsBySend<T extends WorkingSortInput>(threads: readonly T[]): T[] {
   const timestamps = new Map(
@@ -154,6 +170,9 @@ export function sortWorkingThreadsBySend<T extends WorkingSortInput>(threads: re
             ? thread.latestRun?.requestedAt
             : thread.latestUserAuthoredMessageAt) ?? undefined,
         ) ?? 0,
+        threadRuntimeIsActive(thread.runtime ?? null)
+          ? 0
+          : (toSortableTimestamp(thread.latestChildActivityAt ?? undefined) ?? 0),
       ),
     ]),
   );

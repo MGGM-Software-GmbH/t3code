@@ -1,3 +1,13 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { IssueTrackerKind } from "@t3tools/contracts";
+import { type IssueDetail } from "@t3tools/contracts";
+import { type IssueRef } from "@t3tools/contracts";
+import { type ThreadIssueLink } from "@t3tools/contracts";
+import stylesheet from "~/index.css?inline";
+import { environmentContextRecord } from "~/lib/composerContextRecords";
+import { usePromptStashStore } from "~/promptStashStore";
+import { answerAssetUrls } from "../../test/fakeEnvironment";
+import { threadWithQuestion } from "../../test/fakeEnvironment";
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
   scopeProjectRef,
@@ -13,10 +23,13 @@ import {
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
 
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
@@ -34,6 +47,9 @@ import {
   PROJECT_ID,
   answerRpc,
   dispatchedCommands,
+  emitThreadEvent,
+  emitThreadShell,
+  hasPendingAssetUrl,
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
@@ -113,6 +129,319 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
       return actual.prepareImageForAttachment(...args);
     },
   };
+});
+
+it("opens a linked Linear issue from an inactive thread's sidebar badge", async () => {
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  const first = threadWithHistory("issue-first", 1);
+  const linked = threadWithHistory("issue-linked", 1);
+  const issueRef = {
+    projectId: PROJECT_ID,
+    tracker: IssueTrackerKind.make("linear"),
+    host: "linear.app",
+    scope: "WEB",
+    key: "WEB-123",
+  } satisfies IssueRef;
+  const issue: ThreadIssueLink = {
+    ...issueRef,
+    url: "https://linear.app/example/issue/WEB-123/add-keyboard-support",
+    source: "manual",
+    linkedAt: "2026-01-01T00:00:00.000Z",
+    displayKey: "#123",
+    title: "Add keyboard support",
+  };
+  const completed = {
+    ...issue,
+    key: "WEB-124",
+    displayKey: "WEB-124",
+    url: "https://linear.app/example/issue/WEB-124/keep-tabs-visible",
+    title: "Keep tabs visible",
+  };
+  const grouped = threadWithHistory("issue-grouped", 1);
+  using _environment = installFakeEnvironment([
+    first,
+    {
+      ...linked,
+      issues: [issue],
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "pingdotgg/t3code",
+          number: 124,
+          url: "https://github.com/pingdotgg/t3code/pull/124",
+          source: "manual",
+          linkedAt: "2026-01-01T00:00:00.000Z",
+          snapshot: null,
+          stack: null,
+        },
+      ],
+    },
+    { ...grouped, issues: [completed, issue] },
+  ]);
+  const liveTitle = "Add keyboard shortcuts to the sidebar";
+  using _detail = answerRpc(WS_METHODS.issuesDetail, (input: IssueRef) => {
+    const isCompleted = input.key === completed.key;
+    expect(input).toEqual({ ...issueRef, key: isCompleted ? completed.key : issue.key });
+    return Effect.succeed({
+      ...(isCompleted ? completed : issue),
+      title: isCompleted ? completed.title : liveTitle,
+      author: { login: "sam", name: null, avatarUrl: null },
+      state: isCompleted
+        ? { category: "closed", closeReason: "completed", name: "Done" }
+        : { category: "open", name: "Open" },
+      createdAt: issue.linkedAt,
+      updatedAt: issue.linkedAt,
+      closedAt: null,
+      assignees: [],
+      labels: [],
+      commentCount: 3,
+      projectTitle: "render",
+      writable: false,
+      capabilities: {
+        create: false,
+        edit: false,
+        comment: false,
+        labels: false,
+        assignees: false,
+        reactions: false,
+        templates: false,
+        linkedPullRequests: false,
+        events: false,
+        search: false,
+      },
+      viewerPermissions: {
+        setState: false,
+        comment: false,
+        edit: false,
+        labels: false,
+        assignees: false,
+      },
+      states: [],
+      viewer: null,
+      body: "",
+      comments: [],
+      commentsCursor: null,
+      events: [],
+      linkedPullRequests: [],
+    } satisfies IssueDetail);
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    // This scenario uses the ungrouped sidebar, without collapsed idle project groups.
+    mggmThreadSidebarEnabled: false,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const badge = page.getByRole("button", {
+    name: `Issue ${issue.displayKey}: ${issue.title}, Open`,
+  });
+  await expect.element(badge).toBeVisible();
+  expect(badge.element().querySelector("span")).toHaveClass(/text-emerald-600/);
+  expect(badge.element()).toHaveTextContent("123");
+  expect(badge.element()).not.toHaveTextContent("#");
+  const prBadge = page.getByRole("link", { name: "PR #124, status pending" });
+  await expect.element(prBadge).toHaveTextContent("124");
+  for (const control of [badge, prBadge]) {
+    expect(control.element().querySelector("span")).toHaveClass(
+      "contents",
+      "text-xs",
+      "tabular-nums",
+    );
+  }
+  const groupedBadge = page.getByRole("button", { name: "2 linked issues" });
+  await vi.waitFor(() =>
+    expect(groupedBadge.element().querySelector("span")).toHaveClass(/text-emerald-600/),
+  );
+  await userEvent.hover(badge);
+  const issueName = `Issue ${issue.displayKey}: ${liveTitle}`;
+  const previewLink = page.getByRole("link", { name: issueName });
+  await userEvent.hover(previewLink.getByText("sam", { exact: true }));
+  await expect.element(previewLink).toBeVisible();
+  const contextMenu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+  await act(() => previewLink.element().dispatchEvent(contextMenu));
+  expect(contextMenu.defaultPrevented).toBe(false);
+  await userEvent.click(badge);
+  const issueRow = page
+    .getByRole("region", { name: "Linked issues" })
+    .getByRole("link", { name: issueName });
+  await expect.element(issueRow.getByRole("img", { name: "Open" })).toBeVisible();
+  await expect.element(issueRow.getByRole("img", { name: "3 comments" })).toBeVisible();
+  await expect.element(issueRow.getByRole("img", { name: "Linear" })).toBeVisible();
+  await expect.element(issueRow.getByText(issue.scope, { exact: true })).toBeVisible();
+  await userEvent.click(issueRow);
+  expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${linked.id}`);
+  await expect.element(page.getByRole("heading", { name: liveTitle })).toBeVisible();
+  await act(() => useRightPanelStore.getState().close(scopeThreadRef(ENVIRONMENT_ID, linked.id)));
+  await expect
+    .element(
+      page.getByRole("region", { name: "Thread details" }).getByRole("link", {
+        name: issueName,
+        exact: true,
+      }),
+    )
+    .toBeVisible();
+});
+
+it("a machine chip stashed in one thread restores with its machine in another", async () => {
+  await page.viewport(1400, 900);
+  const other = threadWithHistory("thread-stash-restore", 1);
+  const asking = threadWithQuestion("thread-stash-question", "Which file should change?");
+  using _environment = installFakeEnvironment([other, asking]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-stash-machine");
+  const machine = environmentContextRecord(EnvironmentId.make("environment-build"), "Build box");
+  const drafts = useComposerDraftStore.getState();
+  drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+    threadId: ThreadId.make("thread-stash-machine"),
+  });
+  drafts.setPrompt(draftId, "Deploy on ");
+  drafts.addEnvironmentContexts(draftId, [machine]);
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const editor = page.getByTestId("composer-editor");
+  const pressStashShortcut = async () => {
+    await userEvent.click(editor);
+    await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+  };
+  await vi.waitFor(() => expect(editor.element().textContent).toContain("Deploy on"));
+  // A draft can't stash until the shell snapshot lists its project.
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await pressStashShortcut();
+  await vi.waitFor(() => expect(usePromptStashStore.getState().entries).toHaveLength(1));
+
+  // An answer carries no machines, so an open question refuses the restore and keeps the entry.
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${asking.id}` });
+  await expect.element(page.getByText("Which file should change?")).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: /^Stashed prompts/ }));
+  await userEvent.click(page.getByRole("button", { name: /^Restore stashed prompt/ }));
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Stashed machines can't go in an answer"),
+  );
+  expect(usePromptStashStore.getState().entries).toHaveLength(1);
+
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
+  await expect.element(page.getByText("Answer 0 for thread-stash-restore.")).toBeVisible();
+  await pressStashShortcut();
+
+  await vi.waitFor(() => expect(editor.element().textContent).toContain("Deploy on"));
+  expect(
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, other.id))
+      ?.environmentContexts,
+  ).toEqual([machine]);
+  expect(
+    useComposerDraftStore.getState().getComposerDraft(draftId)?.environmentContexts ?? [],
+  ).toEqual([]);
+});
+
+it("a question that opens while a stashed file is checked keeps a machine stash", async () => {
+  const thread = threadWithHistory("thread-stash-late-question", 1);
+  const asking = threadWithQuestion("thread-stash-late-question", "Which file should change?");
+  const [request] = asking.runtimeRequests ?? [];
+  const question = asking.items.at(-1);
+  if (!request || !question) throw new Error("threadWithQuestion has no question");
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  usePromptStashStore.getState().stashEntry({
+    id: "stash-late-question",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    prompt: "Deploy on ",
+    attachments: [],
+    files: [
+      {
+        id: "file-notes",
+        name: "notes.txt",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        attachmentId: "attachment-notes",
+        environmentId: ENVIRONMENT_ID,
+      },
+    ],
+    droppedImageNames: [],
+    records: [environmentContextRecord(EnvironmentId.make("environment-build"), "Build box")],
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText("Answer 0 for thread-stash-late-question.")).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: /^Stashed prompts/ }));
+  await userEvent.click(page.getByRole("button", { name: /^Restore stashed prompt/ }));
+
+  // The question opens while the restore still waits on the server's file check.
+  await vi.waitFor(() => expect(hasPendingAssetUrl()).toBe(true));
+  await emitThreadEvent(thread.id, { type: "turn-item.updated", payload: question });
+  await emitThreadEvent(thread.id, { type: "runtime-request.updated", payload: request });
+  await expect.element(page.getByText("Which file should change?")).toBeVisible();
+  await answerAssetUrls();
+
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Stashed machines can't go in an answer"),
+  );
+  expect(usePromptStashStore.getState().entries).toHaveLength(1);
+  usePromptStashStore.getState().takeEntry("stash-late-question");
+});
+
+it("main keeps a compact row while scratch machines and other branches get metadata", async () => {
+  await page.viewport(1400, 900);
+  const activityAt = DateTime.makeUnsafe("2099-03-18T09:00:00.000Z");
+  const threads = ["main", null, "feat/sidebar-branch", "master"].map((branch) => ({
+    ...threadWithHistory(`sidebar-branch-${(branch ?? "none").replaceAll("/", "-")}`, 0),
+    branch,
+    latestUserMessageAt: activityAt,
+  }));
+  using _environment = installFakeEnvironment(threads);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    mggmThreadSidebarEnabled: true,
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${threads[0]!.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  for (const thread of threads) await emitThreadShell(thread);
+  const heights: number[] = [];
+  for (const thread of threads) {
+    const row = page
+      .getByRole("navigation", { name: "Threads", exact: true })
+      .getByRole("button", { name: new RegExp(thread.title) });
+    await expect.element(row).toBeVisible();
+    if (thread.branch === "main") {
+      await expect.element(row.getByText("main", { exact: true })).not.toBeInTheDocument();
+    } else if (thread.branch !== null) {
+      expect(row.element().textContent).toContain(thread.branch);
+    }
+    heights.push(row.element().getBoundingClientRect().height);
+  }
+  expect(heights[1]).toBeGreaterThan(heights[0]!);
+  expect(heights[2]).toBeGreaterThan(heights[0]!);
+  expect(heights[3]).toBeGreaterThan(heights[0]!);
 });
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {
@@ -397,7 +726,9 @@ it("a file picked after the phone composer collapses still attaches", async () =
   using _uploads = acceptAttachmentUploads();
   const editor = page.getByTestId("composer-editor");
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Expand composer" }));
   await userEvent.click(editor);
+  await expect.element(editor).toHaveFocus();
   await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
   const input = document.querySelector<HTMLInputElement>(
     'form[data-chat-composer-form] input[type="file"]',
@@ -412,6 +743,8 @@ it("a file picked after the phone composer collapses still attaches", async () =
   input!.files = files.files;
   input!.dispatchEvent(new Event("change", { bubbles: true }));
 
+  await expect.element(page.getByRole("button", { name: "Preview picked.png" })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Expand composer" }));
   await expect.element(page.getByRole("img", { name: "picked.png" })).toBeVisible();
 });
 
@@ -496,6 +829,7 @@ it("a draft opened with a pull request chip starts with the caret after the chip
 });
 
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
+  await page.viewport(1400, 900);
   const thread = threadWithHistory("rejected-send", 1);
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
@@ -532,6 +866,7 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
 });
 
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
+  await page.viewport(1400, 900);
   const history = threadWithHistory("interrupted", 1);
   const interruptedRun = { ...history.runs[0]!, status: "interrupted" as const };
   const thread = { ...history, runs: [interruptedRun] };
@@ -1144,6 +1479,179 @@ it("a delegated thread names its source by the environment's current name in bot
   await expect
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");
+});
+
+it("cycles chat width per thread across comfortable, wide, and full from the header", async () => {
+  const storageKey = "t3code:chat-width-by-thread:v1";
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  localStorage.removeItem(storageKey);
+  delete document.documentElement.dataset.chatWidth;
+  useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
+  using _cleanup = {
+    [Symbol.dispose]: () => {
+      style.remove();
+      localStorage.removeItem(storageKey);
+      delete document.documentElement.dataset.chatWidth;
+      useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
+    },
+  };
+  const first = threadWithHistory("thread-width-first", 1);
+  const second = threadWithHistory("thread-width-second", 1);
+  const third = threadWithHistory("thread-width-third", 1);
+  using _environment = installFakeEnvironment([first, second, third]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    chatWidth: "comfortable",
+  });
+  await page.viewport(2000, 900);
+  const firstPath = `/${ENVIRONMENT_ID}/${first.id}`;
+  const secondPath = `/${ENVIRONMENT_ID}/${second.id}`;
+  const thirdPath = `/${ENVIRONMENT_ID}/${third.id}`;
+  const firstKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, first.id));
+  const secondKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, second.id));
+  const assertToggleLeftOfDetails = (widthButton: HTMLElement, detailsButton: HTMLElement) => {
+    const widthRect = widthButton.getBoundingClientRect();
+    const detailsRect = detailsButton.getBoundingClientRect();
+    expect(widthRect.right).toBeLessThanOrEqual(detailsRect.left);
+    expect(detailsRect.left - widthRect.right).toBeLessThanOrEqual(12);
+    expect(Math.abs(widthRect.top - detailsRect.top)).toBeLessThanOrEqual(2);
+  };
+  const measuredLaneWidths = () => {
+    const timeline = document.querySelector<HTMLElement>('[data-timeline-root="true"]');
+    const composer = document.querySelector<HTMLElement>(
+      "[data-chat-column] .group\\/composer-stack",
+    );
+    expect(timeline).not.toBeNull();
+    expect(composer).not.toBeNull();
+    return {
+      timeline: Math.round(timeline!.getBoundingClientRect().width),
+      composer: Math.round(composer!.getBoundingClientRect().width),
+    };
+  };
+
+  {
+    const router = getRouter(createMemoryHistory({ initialEntries: [firstPath] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+
+    const comfortableButton = page.getByRole("button", {
+      name: "Chat width: Comfortable (switch to Wide)",
+    });
+    const detailsButton = page.getByRole("button", { name: "Toggle thread details panel" });
+    await expect.element(comfortableButton).toBeVisible();
+    await expect.element(comfortableButton).toHaveAttribute("aria-pressed", "false");
+    assertToggleLeftOfDetails(
+      comfortableButton.element() as HTMLElement,
+      detailsButton.element() as HTMLElement,
+    );
+
+    await userEvent.click(detailsButton);
+    await expect.poll(() => measuredLaneWidths().timeline).toBe(736);
+    expect(measuredLaneWidths().composer).toBe(736);
+
+    await userEvent.click(comfortableButton);
+    const wideButton = page.getByRole("button", { name: "Chat width: Wide (switch to Full)" });
+    await expect.element(wideButton).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => measuredLaneWidths().timeline).toBe(1152);
+    expect(measuredLaneWidths().composer).toBe(1152);
+
+    await userEvent.click(wideButton);
+    const fullButton = page.getByRole("button", {
+      name: "Chat width: Full (switch to Comfortable)",
+    });
+    await expect.element(fullButton).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => measuredLaneWidths().timeline).toBeGreaterThan(1472);
+    expect(measuredLaneWidths().composer).toBe(measuredLaneWidths().timeline);
+    const chatColumn = document.querySelector<HTMLElement>("[data-chat-column]")!;
+    expect(getComputedStyle(chatColumn).getPropertyValue("--chat-content-max-width").trim()).toBe(
+      "100%",
+    );
+
+    // Reopening inline thread details keeps the full-width lane clear of the card.
+    await userEvent.click(detailsButton);
+    await expect.poll(() => document.querySelector("[data-thread-details-card]")).not.toBeNull();
+    await expect
+      .poll(() => {
+        const timelineRect = document
+          .querySelector<HTMLElement>('[data-timeline-root="true"]')!
+          .getBoundingClientRect();
+        const cardRect = document
+          .querySelector<HTMLElement>("[data-thread-details-card]")!
+          .getBoundingClientRect();
+        return cardRect.left - timelineRect.right;
+      })
+      .toBeGreaterThan(0);
+
+    await userEvent.click(page.getByRole("button", { name: "Toggle right panel" }));
+    await expect
+      .poll(() => document.querySelector("[data-chat-header] [data-chat-width-toggle]"))
+      .not.toBeNull();
+    const header = document.querySelector<HTMLElement>("[data-chat-header]")!;
+    assertToggleLeftOfDetails(
+      header.querySelector<HTMLElement>("[data-chat-width-toggle]")!,
+      detailsButton.element() as HTMLElement,
+    );
+
+    await router.navigate({ to: secondPath });
+    await expect.element(comfortableButton).toBeVisible();
+    await expect.element(comfortableButton).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => measuredLaneWidths().timeline).toBe(736);
+
+    await userEvent.click(comfortableButton);
+    await expect.element(wideButton).toHaveAttribute("aria-pressed", "true");
+  }
+
+  useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
+  {
+    const router = getRouter(createMemoryHistory({ initialEntries: [firstPath] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+
+    const fullButton = page.getByRole("button", {
+      name: "Chat width: Full (switch to Comfortable)",
+    });
+    await expect.element(fullButton).toBeVisible();
+    await expect.element(fullButton).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.click(fullButton);
+    await expect
+      .element(page.getByRole("button", { name: "Chat width: Comfortable (switch to Wide)" }))
+      .toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => measuredLaneWidths().timeline).toBe(736);
+    const persisted = JSON.parse(localStorage.getItem(storageKey) ?? "{}") as Record<
+      string,
+      string
+    >;
+    expect(persisted[firstKey]).toBeUndefined();
+    expect(persisted[secondKey]).toBe("wide");
+  }
+
+  {
+    document.documentElement.dataset.chatWidth = "full";
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      chatWidth: "full",
+    });
+    const router = getRouter(createMemoryHistory({ initialEntries: [thirdPath] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+
+    const fullDefaultButton = page.getByRole("button", {
+      name: "Chat width: Full (switch to Comfortable)",
+    });
+    await expect.element(fullDefaultButton).toBeVisible();
+    await expect.element(fullDefaultButton).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(fullDefaultButton);
+    await expect
+      .element(page.getByRole("button", { name: "Chat width: Comfortable (switch to Wide)" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => measuredLaneWidths().timeline).toBe(736);
+  }
 });
 
 it("a sent message keeps its prompt in the saved draft until its file finishes uploading", async () => {

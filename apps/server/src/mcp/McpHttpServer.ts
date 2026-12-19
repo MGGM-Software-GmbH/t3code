@@ -40,6 +40,7 @@ import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as PdSecrets from "../environment/PdSecrets.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
@@ -328,6 +329,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const pdSecrets = yield* Effect.serviceOption(PdSecrets.PdSecrets);
   const runtimeModeCeiling = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
   const linksDisabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
   // A managed policy turns links off here: they wait until it no longer does.
@@ -477,6 +479,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const forge =
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
+    const pdSecretsBrowserSignIn = Option.isSome(pdSecrets)
+      ? yield* pdSecrets.value.browserSignInAvailable()
+      : false;
     return {
       ...limited,
       questionCursor:
@@ -487,6 +492,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       threadGroups,
+      pdSecretsBrowserSignIn,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1849,10 +1855,10 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
           fiber.context,
           McpInvocationContext.McpInvocationContext,
         );
-        if (invocation?.thread === undefined) {
+        if (invocation?.thread === undefined || invocation.toolExposure !== "deferred-proxy") {
           return Effect.fail(
             new McpSchema.InvalidParams({
-              message: "tool_call requires an active T3 thread session.",
+              message: "tool_call requires a thread using deferred-proxy tool exposure.",
             }),
           );
         }

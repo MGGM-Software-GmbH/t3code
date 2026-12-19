@@ -5,6 +5,7 @@ import {
   type McpGatewayServersInput,
   type McpServerIcons as McpServerIconsResult,
   type McpGatewaySignInCompleteInput,
+  type McpGatewaySignInStartInput,
   type McpGatewaySignInStartResult,
   type McpServerConfig,
   type McpServerTransport,
@@ -75,7 +76,7 @@ export class McpSignIn extends Context.Service<
     readonly serverIcons: Effect.Effect<McpServerIconsResult, ServerSettingsError>;
     /** T3's own sign-in to one of the environment's servers or a project's own, outside any thread. */
     readonly gatewaySignInStart: (
-      input: McpGatewayServerInput,
+      input: McpGatewaySignInStartInput,
     ) => Effect.Effect<McpGatewaySignInStartResult, ProviderMcpSignInError>;
     readonly gatewaySignInComplete: (
       input: McpGatewaySignInCompleteInput,
@@ -329,7 +330,9 @@ const make = Effect.gen(function* () {
       owners.delete(key);
       const target = yield* gatewayTarget(input);
       if (target !== undefined) {
-        const started = yield* target.oauth.start(target.server).pipe(Effect.result);
+        const started = yield* target.oauth
+          .start(target.server, input.browserOrigin)
+          .pipe(Effect.result);
         if (started._tag === "Success") {
           owners.set(key, { owner: "t3" });
           return { authorizationUrl: started.success.authorizationUrl, signedInAt: null };
@@ -620,11 +623,11 @@ const make = Effect.gen(function* () {
   });
 
   const gatewaySignInStart = Effect.fn("McpSignIn.gatewaySignInStart")(function* (
-    input: McpGatewayServerInput,
+    input: McpGatewaySignInStartInput,
   ) {
     const { server, oauth: client } = yield* gatewayServer(input);
     const { authorizationUrl } = yield* client
-      .start(server)
+      .start(server, input.browserOrigin)
       .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
     return { authorizationUrl };
   });

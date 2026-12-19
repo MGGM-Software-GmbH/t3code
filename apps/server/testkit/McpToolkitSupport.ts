@@ -25,6 +25,7 @@ import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
+import { FogBugzService } from "../src/fogbugz/FogBugzService.ts";
 import * as GitWorkflow from "../src/git/GitWorkflowService.ts";
 import * as CommandReceiptStore from "../src/orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
@@ -252,6 +253,7 @@ export const makeMcpTestBaseLayer = (options?: {
   );
   return Layer.mergeAll(
     layerBase,
+    Layer.mock(FogBugzService)({ thread: () => Effect.succeed(null) }),
     layerAdapters,
     ...(options?.providerRegistry === undefined ? [] : [options.providerRegistry]),
   );

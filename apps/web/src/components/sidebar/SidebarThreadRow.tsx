@@ -11,6 +11,7 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
+import { useClientSettings } from "../../hooks/useSettings";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
 import { useDraggable } from "@dnd-kit/core";
 import { useSortable } from "@dnd-kit/sortable";
@@ -18,6 +19,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   canSnooze,
   hasQueuedTurnStart,
+  resolveThreadWakeNotification,
   QUEUED_TURN_START_GRACE_MS,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
@@ -38,6 +40,7 @@ import {
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ProjectIconColor,
+  type FogBugzCase,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 
@@ -57,6 +60,7 @@ import {
   GitBranchIcon,
   PinIcon,
   PinOffIcon,
+  RotateCcwIcon,
   SquarePenIcon,
   TerminalIcon,
   Undo2Icon,
@@ -86,13 +90,16 @@ import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useEnvironmentQuery } from "../../state/query";
+import { fogbugzEnvironment } from "../../state/fogbugz";
+import { FogBugzCategoryIcon } from "../fogbugz/FogBugzCategoryIcon";
+import { FogBugzThreadMetadata } from "../fogbugz/FogBugzThreadMetadata";
 import { threadEnvironment } from "../../state/threads";
 import {
   readEnvironmentScope,
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
-import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
+import { formatRelativeTime } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -116,6 +123,7 @@ import {
 import {
   animateSidebarLayoutChanges,
   resolveSidebarRowAccessibility,
+  resolveSidebarThreadActivityTimestamp,
   type SidebarDropVerb,
   type SidebarSection,
   resolveThreadLastVisitedAt,
@@ -208,6 +216,15 @@ function PendingSyncLabel() {
   );
 }
 
+function FogBugzCaseLabel({ item }: { item: FogBugzCase }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-secondary-label">
+      <FogBugzCategoryIcon item={item} />
+      <span># {item.id}</span>
+    </span>
+  );
+}
+
 // Subscribes to the minute tick itself, so only the label re-renders each
 // minute. The minute is passed as the clock so it is the formatter's input.
 export function RelativeTimeLabel(props: { timestamp: string | null }) {
@@ -224,6 +241,24 @@ export function SnoozeWakeLabel(props: { snoozedUntil: string }) {
   return snoozeWakeLabel(props.snoozedUntil, { now: `${nowMinute}:00.000Z` }, m);
 }
 
+function useThreadTimeTimestamp(thread: SidebarThreadSummary): string {
+  const mggmThreadSidebarEnabled = useClientSettings(
+    (settings) => settings.mggmThreadSidebarEnabled,
+  );
+  if (mggmThreadSidebarEnabled) {
+    return resolveSidebarThreadActivityTimestamp(thread);
+  }
+  const childAt = thread.latestChildActivityAt;
+  if (childAt != null) {
+    const childMs = Date.parse(childAt);
+    const userMs =
+      thread.latestUserMessageAt != null ? Date.parse(thread.latestUserMessageAt) : Number.NaN;
+    if (Number.isFinite(childMs) && (!Number.isFinite(userMs) || childMs > userMs)) {
+      return childAt;
+    }
+  }
+  return thread.latestUserMessageAt ?? thread.updatedAt;
+}
 export function JumpHintBadge(props: { label: string }) {
   return (
     <Kbd aria-hidden data-jump-hint>
@@ -325,6 +360,7 @@ export function SidebarProviderStack(props: {
 
 function SidebarThreadTooltip({
   thread,
+  title,
   project,
   projectIconFallbacks,
   projectDisplayName,
@@ -340,6 +376,7 @@ function SidebarThreadTooltip({
   terminalProcessCount,
 }: {
   thread: SidebarThreadSummary;
+  title: string;
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
   projectDisplayName: string | null;
@@ -368,7 +405,7 @@ function SidebarThreadTooltip({
   return (
     <>
       <ThreadHoverCard
-        title={thread.title}
+        title={title}
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -718,6 +755,7 @@ const TOP_STATUS_ICONS = {
   failed: CircleAlertFilledIcon,
   done: CircleCheckFilledIcon,
   woke: AlarmClockFilledIcon,
+  reactivated: RotateCcwIcon,
 } as const;
 
 export function TopStatusIcon(props: {
@@ -739,6 +777,7 @@ export function resolveThreadStatusPresentation(
     /** The thread works on an active goal. */
     readonly goal: boolean;
     readonly woke: boolean;
+    readonly reactivated?: boolean;
     readonly unread: boolean;
   },
 ) {
@@ -800,8 +839,10 @@ export function resolveThreadStatusPresentation(
                     }
                   : input.woke
                     ? {
-                        label: gt({ context: "thread status: woke from snooze" })`Woke`,
-                        icon: "woke" as const,
+                        label: input.reactivated
+                          ? gt`Reactivated`
+                          : gt({ context: "thread status: woke from snooze" })`Woke`,
+                        icon: input.reactivated ? ("reactivated" as const) : ("woke" as const),
                         className: "text-info-foreground",
                       }
                     : input.unread
@@ -822,12 +863,11 @@ export function resolveSidebarThreadStatus(
 ) {
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
   const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
-  const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
-  const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
-  const isWoke =
-    wokeAtDate !== null &&
-    (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
-    thread.settledOverride !== "settled";
+  const wakeNotification = resolveThreadWakeNotification(
+    { ...thread, lastVisitedAt: lastVisitedAt ?? null },
+    wokeAt,
+  );
+  const isWoke = wakeNotification !== null;
   const topStatus =
     status === "connecting" || status === "reconnecting" || status === "offline"
       ? {
@@ -844,9 +884,10 @@ export function resolveSidebarThreadStatus(
           status,
           goal: thread.goal?.status === "active",
           woke: isWoke,
+          reactivated: wakeNotification?.label === "Reactivated",
           unread: isUnread,
         });
-  return { status, topStatus, isWoke, isUnread };
+  return { status, topStatus, isWoke, isUnread, wakeNotification };
 }
 
 export function ThreadTopStatusLabel(props: {
@@ -882,7 +923,7 @@ type SidebarThreadRowProps = {
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
-  variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  variant: "card" | "project-card" | "slim" | "folder" | "folder-multiline" | "outline";
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -893,6 +934,8 @@ type SidebarThreadRowProps = {
   activeGroup?: boolean | undefined;
   /** Outline rows: the group's color, drawn behind the row. */
   groupTint?: ProjectIconColor | undefined;
+  /** Outline rows inside an MGGM FogBugz case folder always show the thread's own title. */
+  inFogBugzFallOrdner?: boolean | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
@@ -1020,6 +1063,7 @@ const NO_INTENT_PREFETCH = {
 } as const;
 
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+  const uebersetzen = useGT();
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1047,6 +1091,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
+  const falltitelErzwingen = useClientSettings(
+    (settings) => settings.mggmFogBugzFalltitelAlsThreadnameErzwingen,
+  );
+  const fogbugzCases = useEnvironmentQuery(
+    fogbugzEnvironment.threadCases({ environmentId: thread.environmentId, input: {} }),
+  );
+  const fogbugzCase = fogbugzCases.data?.find((item) => item.threadId === thread.id)?.case;
+  const fogbugzMeta = fogbugzCase ? <FogBugzThreadMetadata item={fogbugzCase} /> : null;
+  const nutztFalltitel =
+    !props.inFogBugzFallOrdner && falltitelErzwingen && fogbugzCase !== undefined;
+  const displayTitle = nutztFalltitel ? fogbugzCase.title : thread.title;
+  const activityTimestamp = useThreadTimeTimestamp(thread);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
     thread.environmentId,
@@ -1071,7 +1127,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       releaseLease?.();
     };
   };
-  const isRegeneratingTitle = thread.titleRegeneration != null;
+  const isRegeneratingTitle = !nutztFalltitel && thread.titleRegeneration != null;
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const isSelected = useThreadSelectionStore((state) => state.selectedThreadKeys.has(threadKey));
@@ -1123,7 +1179,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
+  const { isUnread, status, isWoke, topStatus, wakeNotification } = resolveSidebarThreadStatus(
     thread,
     lastVisitedAt,
     props.wokeAt,
@@ -1136,7 +1192,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isActive: props.isActive,
     isSelected,
   });
-  const isWokeStatus = topStatus?.icon === "woke";
+  const isWokeStatus = topStatus?.icon === "woke" || topStatus?.icon === "reactivated";
+  const wakeLabel = topStatus?.label ?? gt`Woke`;
+  const wakeIcon = topStatus?.icon === "reactivated" ? "reactivated" : "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -1162,6 +1220,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const detailsTooltip = (
     <SidebarThreadTooltip
       thread={checkoutThread}
+      title={displayTitle}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
       projectDisplayName={props.projectDisplayName}
@@ -1184,8 +1243,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const handleClick = (event: ReactMouseEvent) => {
     onThreadClick(event, threadRef);
   };
-  const wokeAt = isWoke ? props.wokeAt : null;
+  const wokeAt = wakeNotification?.at ?? null;
   const handleDismissWoke = wokeAt === null ? null : () => onAcknowledgeWoke(threadRef, wokeAt);
+  const handleAcknowledgeWokeClick = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (wakeNotification === null) return;
+    onAcknowledgeWoke(threadRef, wakeNotification.at);
+  };
   const handleContextMenu = (event: ReactMouseEvent) => {
     event.preventDefault();
     onContextMenu(threadRef, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
@@ -1361,7 +1426,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: displayTitle,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
@@ -1375,9 +1440,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         props.layout[line].some((token) => token.id === "title") &&
         props.layout[line].some((token) => token.id === "spacer"),
     );
-  // Cards can let a long title wrap onto a second line; slim and folder rows stay one line.
+  const inFogBugzFallOrdner = props.inFogBugzFallOrdner === true;
+  // Cards and FogBugz case folder rows can let a long title wrap onto a second line; slim and other
+  // folder rows stay one line.
   const titleWraps =
-    variant === "card" &&
+    (variant === "card" || inFogBugzFallOrdner) &&
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
@@ -1405,7 +1472,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"
             ? cn(
-                titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
+                titleWraps
+                  ? cn(
+                      "line-clamp-2 break-words whitespace-normal",
+                      inFogBugzFallOrdner && "py-0.5 leading-5",
+                    )
+                  : "truncate",
                 shouldRecede
                   ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
                   : status === "failed" && !isUnread && !isWoke
@@ -1427,11 +1499,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       : "text-secondary-label/70",
               ),
       )}
-      dir={textDirection(thread.title)}
+      dir={textDirection(displayTitle)}
     >
-      {thread.title}
+      {displayTitle}
       {isRegeneratingTitle ? (
-        <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+        <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
       ) : null}
     </span>
   );
@@ -1645,12 +1717,37 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
-    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+    isWokeStatus ? (
+      <SharedTooltipTrigger
+        holdPositionOnExit
+        render={
+          <button
+            type="button"
+            aria-label={gt`Dismiss ${{ status: topStatus.label }} notification`}
+            onClick={handleAcknowledgeWokeClick}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              topStatus.className,
+            )}
+          >
+            <TopStatusIcon icon={topStatus.icon} />
+            <span role="status">{topStatus.label}</span>
+          </button>
+        }
+        label={
+          <T>
+            Dismiss <Var>{topStatus.label}</Var> notification
+          </T>
+        }
+      />
+    ) : (
+      <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+    )
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
       case "projectIcon":
-        return projectFavicon;
+        return fogbugzCase ? <FogBugzCaseLabel item={fogbugzCase} /> : projectFavicon;
       case "projectName":
         return props.projectDisplayName ? (
           <span
@@ -1761,12 +1858,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
   // and so does the top line, where hover controls narrow the title and would make it rewrap.
   const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
-  const inFolderVariant = variant !== "card" && variant !== "slim";
-  // Folder and outline rows sit under a heading and draw the title themselves: the title's line
-  // keeps its other items, and every other line joins one line under it.
-  // An outline row ends the line under its title with its pull request and provider icon.
+  const inFolderVariant = variant !== "card" && variant !== "project-card" && variant !== "slim";
+  // Folder and outline rows draw the title themselves; other lines merge underneath.
+  // Regular outline rows end that merged line with PR and provider icon; FogBugz case folders place
+  // the provider icon on the first line so rows stay single-line unless titles wrap or badges need space.
   const endsOutline = (token: SidebarRowToken) =>
-    variant === "outline" && (token.id === "pullRequest" || token.id === "agents");
+    variant === "outline" &&
+    (token.id === "pullRequest" || (!inFogBugzFallOrdner && token.id === "agents"));
   const withoutFolderItems = (tokens: ReadonlyArray<SidebarRowToken>) =>
     tokens.filter(
       // Folder rows show the time in their own slot.
@@ -1775,6 +1873,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         token.id !== "projectName" &&
         token.id !== "title" &&
         token.id !== "time" &&
+        !(inFogBugzFallOrdner && token.id === "agents") &&
         !endsOutline(token),
     );
   const outlineEnd = (["pullRequest", "agents"] as const).flatMap((id) =>
@@ -1822,8 +1921,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           },
           titleLine: "middle",
           // The merged line keeps whenever any of the card's lines is kept. Outline rows always keep
-          // it, so the provider icon stays under the title.
-          keepLines: props.layout.keepLines.length > 0 || variant === "outline" ? ["bottom"] : [],
+          // it so the provider icon stays under the title, except FogBugz case folder rows where the
+          // provider icon lives on the first line and empty metadata folds away.
+          keepLines: inFogBugzFallOrdner
+            ? []
+            : props.layout.keepLines.length > 0 || variant === "outline"
+              ? ["bottom"]
+              : [],
           hasContent: (token) => nodeFor(token) !== null,
         }
       : {
@@ -1865,15 +1969,35 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // A growing title is hinted at one line: a card that has not painted yet can be one line short.
   // Summed in px at the 16px default, then set in rem so the card grows with the interface font
   // size like its contents do.
-  const cardHeight = `${sidebarCardHeightRem({
-    middleFolds,
-    bottomFolds,
-    titleLine,
-    reservesWrappedTitle: titleWraps && !titleGrows,
-  })}rem`;
+  const cardHeight = `${
+    sidebarCardHeightRem({
+      middleFolds,
+      bottomFolds,
+      titleLine,
+      reservesWrappedTitle: titleWraps && !titleGrows,
+    }) + (fogbugzCase ? 42 / 16 : 0)
+  }rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
+  const fallOrdnerProviderIcon =
+    inFogBugzFallOrdner &&
+    shows("agents") &&
+    resolveThreadProviderStack(thread).some((instanceId) =>
+      props.providerEntryByInstanceId.has(instanceId),
+    ) ? (
+      <span
+        aria-hidden
+        data-testid="sidebar-fogbugz-folder-provider-icon"
+        className={cn(
+          "pointer-events-none inline-flex shrink-0 items-center gap-1",
+          isWoke && "group-any-hover/sidebar-row:hidden",
+        )}
+      >
+        {providerIcon}
+      </span>
+    ) : null;
 
-  if (variant !== "card") {
+  const inProjectGroup = variant === "project-card";
+  if (variant !== "card" && !inProjectGroup) {
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
     const inFolder = variant === "folder" || multiline;
@@ -1902,6 +2026,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <li
         data-thread-item={threadKey}
         data-sidebar-section={props.section}
+        data-outline-row={outline ? "" : undefined}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
@@ -1981,8 +2106,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder ? null : (
+          <div
+            className={
+              multiline
+                ? cn(
+                    "flex min-w-0 gap-2.5",
+                    titleWraps ? "min-h-6 items-start" : "h-6 items-center",
+                  )
+                : "contents"
+            }
+          >
+            {inFolder && (!fogbugzCase || inFogBugzFallOrdner) ? null : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -1990,28 +2124,57 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
-                {props.project ? (
-                  <ProjectFavicon
-                    project={props.project}
-                    fallbackProjects={projectIconFallbacks}
-                    className="size-4"
-                  />
+                {fogbugzCase ? (
+                  <FogBugzCaseLabel item={fogbugzCase} />
+                ) : props.project ? (
+                  <ProjectFavicon project={props.project} className="size-4" />
                 ) : null}
               </span>
             )}
-            {outline ? projectFavicon : null}
-            {draftIndicator}
+            {outline && projectFavicon ? (
+              titleWraps ? (
+                <span className="flex h-6 shrink-0 items-center">{projectFavicon}</span>
+              ) : (
+                projectFavicon
+              )
+            ) : null}
+            {draftIndicator ? (
+              titleWraps ? (
+                <span className="flex h-6 shrink-0 items-center">{draftIndicator}</span>
+              ) : (
+                draftIndicator
+              )
+            ) : null}
             {title}
             {outline ? (
-              // The title keeps most of the line: a long machine name truncates first.
-              <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
-                {titleLineItems}
-              </span>
+              titleLineItems.length > 0 ? (
+                // The title keeps most of the line: a long machine name truncates first.
+                <span
+                  className={cn(
+                    "flex max-w-[40%] min-w-0 items-center gap-1.5",
+                    titleWraps && "h-6",
+                  )}
+                >
+                  {titleLineItems}
+                </span>
+              ) : null
             ) : multiline ? (
               titleLineItems
             ) : null}
-            {pinIndicator}
-            {hostPressureIcon}
+            {pinIndicator ? (
+              titleWraps ? (
+                <span className="flex h-6 shrink-0 items-center">{pinIndicator}</span>
+              ) : (
+                pinIndicator
+              )
+            ) : null}
+            {titleWraps ? (
+              <span className="flex h-6 shrink-0 items-center empty:hidden">
+                {hostPressureIcon}
+              </span>
+            ) : (
+              hostPressureIcon
+            )}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
             {isRegeneratingTitle ? (
@@ -2032,7 +2195,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               >
                 <span
                   className={cn(
-                    "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
+                    "inline-flex items-center justify-end gap-1.5 tabular-nums text-secondary-label transition-opacity",
                     hoverControlRenders && "group-any-hover/sidebar-row:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
@@ -2053,7 +2216,29 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
-                  ) : (inFolder || isWokeStatus) && topStatus ? (
+                  ) : (inFolder ? isWokeStatus : isWoke) ? (
+                    <SharedTooltipTrigger
+                      holdPositionOnExit
+                      render={
+                        <button
+                          type="button"
+                          aria-label={uebersetzen`Dismiss ${{ wert1: wakeLabel }} notification`}
+                          onClick={handleAcknowledgeWokeClick}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        >
+                          <TopStatusIcon icon={wakeIcon} className="size-3" />
+                          <span role="status">{wakeLabel}</span>
+                        </button>
+                      }
+                      label={
+                        <>
+                          <T>
+                            Dismiss <Var>{wakeLabel}</Var> notification
+                          </T>
+                        </>
+                      }
+                    />
+                  ) : inFolder && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span
@@ -2071,11 +2256,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         timestamp={
                           variantAction === "unsettle"
                             ? resolveSettledThreadTimestamp(thread)
-                            : resolveThreadActivityTimestamp(thread)
+                            : activityTimestamp
                         }
                       />
                     </span>
                   )}
+                  {fallOrdnerProviderIcon}
                 </span>
                 {!hoverControlRenders ? null : variantAction === "unsnooze" ? (
                   <button
@@ -2161,6 +2347,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
+          {multiline && fogbugzCase && !props.inFogBugzFallOrdner ? (
+            <span className="mt-0.5 truncate text-xs text-secondary-label">
+              {fogbugzCase.projectName}
+            </span>
+          ) : null}
+          {multiline && !props.inFogBugzFallOrdner ? fogbugzMeta : null}
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
       </li>
@@ -2350,6 +2542,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {titleLineItems}
             </div>
           )}
+          {fogbugzCase ? (
+            <span className="mt-0.5 block truncate text-xs leading-4 text-secondary-label">
+              {fogbugzCase.projectName}
+            </span>
+          ) : null}
+          {fogbugzMeta}
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
@@ -2392,8 +2590,17 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const thread =
     useQuietThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ??
     props.thread;
+  const falltitelErzwingen = useClientSettings(
+    (settings) => settings.mggmFogBugzFalltitelAlsThreadnameErzwingen,
+  );
+  const fogbugzCases = useEnvironmentQuery(
+    fogbugzEnvironment.threadCases({ environmentId: thread.environmentId, input: {} }),
+  );
+  const fogbugzCase = fogbugzCases.data?.find((item) => item.threadId === thread.id)?.case;
+  const nutztFalltitel = falltitelErzwingen && fogbugzCase !== undefined;
+  const displayTitle = nutztFalltitel ? fogbugzCase.title : thread.title;
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: displayTitle,
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
@@ -2406,11 +2613,12 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const { leaseLiveStatus, rowRef: leaseRowRef } = useSidebarRowSubscriptionLease(
     props.isHighlighted || props.isRouteActive,
   );
-  const isRegeneratingTitle = thread.titleRegeneration != null;
+  const isRegeneratingTitle = !nutztFalltitel && thread.titleRegeneration != null;
   const rowRef = (row: HTMLElement | null) => {
     setDragNodeRef(row);
     return leaseRowRef(row);
   };
+  const activityTimestamp = useThreadTimeTimestamp(thread);
   const gitCwd = thread.worktreePath ?? props.project?.workspaceRoot ?? null;
   const branchTarget =
     leaseLiveStatus && (thread.branch != null || thread.worktreePath !== null) && gitCwd !== null
@@ -2473,6 +2681,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         card={
           <SidebarThreadTooltip
             thread={checkoutThread}
+            title={displayTitle}
             project={props.project}
             projectIconFallbacks={projectIconFallbacks}
             projectDisplayName={props.projectDisplayName}
@@ -2532,7 +2741,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
-        {props.project ? (
+        {fogbugzCase ? (
+          <FogBugzCaseLabel item={fogbugzCase} />
+        ) : props.project ? (
           <ProjectFavicon
             project={props.project}
             fallbackProjects={projectIconFallbacks}
@@ -2549,6 +2760,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           <span className="flex min-w-0 items-center gap-2.5">
             <span
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
+              dir={textDirection(displayTitle)}
               className={cn(
                 "min-w-0 flex-1 truncate",
                 props.isSettled ? "font-normal" : "font-medium",
@@ -2559,9 +2771,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                     : "text-foreground",
               )}
             >
-              {thread.title}
+              {displayTitle}
               {isRegeneratingTitle ? (
-                <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+                <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
               ) : null}
             </span>
             <span id={`${props.resultId}-pr`} className="contents">
@@ -2573,9 +2785,17 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               />
             </span>
             <span className="min-w-8 shrink-0 text-right text-xs text-muted-foreground/55 tabular-nums">
-              <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+              <RelativeTimeLabel timestamp={activityTimestamp} />
             </span>
           </span>
+          {fogbugzCase && !props.isSettled ? (
+            <>
+              <span className="truncate text-xs text-secondary-label">
+                {fogbugzCase.projectName}
+              </span>
+              <FogBugzThreadMetadata item={fogbugzCase} />
+            </>
+          ) : null}
           {props.searchMatch ? (
             <ThreadSearchMatchExcerpt
               match={{

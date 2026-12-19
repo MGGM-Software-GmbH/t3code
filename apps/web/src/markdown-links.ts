@@ -37,8 +37,10 @@ export function rewriteMarkdownFileUriHref(href: string | undefined): string | n
   const target = parseFileUrlHref(normalized);
   if (!target) return null;
   const rewritten = `${target.path}${target.hash}`;
-  // Only the scheme marks some host paths, like `/nix/store/x/bin/tool`, as files.
-  return parseMarkdownFileLink(rewritten) || !parseMarkdownFileLink(normalized)
+  // Only the scheme marks some host paths, like `/nix/store/x/bin/tool`, or escaped `file://` URIs.
+  const rewrittenLink = parseMarkdownFileLink(rewritten);
+  const normalizedLink = parseMarkdownFileLink(normalized);
+  return (rewrittenLink && rewrittenLink.path === normalizedLink?.path) || !normalizedLink
     ? rewritten
     : normalized;
 }
@@ -47,10 +49,10 @@ const WINDOWS_DRIVE_PATH_REGEX = /^[A-Za-z]:[\\/]/;
 
 export function normalizeMarkdownLinkHrefKey(href: string): string {
   const normalizedHref = normalizeMarkdownLinkDestination(href);
-  const rewrittenHref = rewriteMarkdownFileUriHref(normalizedHref) ?? normalizedHref;
-  return WINDOWS_DRIVE_PATH_REGEX.test(rewrittenHref)
-    ? rewrittenHref.replaceAll("\\", "/")
-    : rewrittenHref;
+  // Keep file:// intact so file-link resolution can distinguish URI escapes from literal host paths.
+  return WINDOWS_DRIVE_PATH_REGEX.test(normalizedHref)
+    ? normalizedHref.replaceAll("\\", "/")
+    : normalizedHref;
 }
 
 export function isLocalEditorFileHref(href: string): boolean {

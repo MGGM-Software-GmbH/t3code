@@ -1,9 +1,32 @@
 import { useState } from "react";
+import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { DiffCommentAnnotation } from "./DiffCommentAnnotation";
+
+it("keeps saved comment text below its actions in a narrow file preview", async () => {
+  const text = "A review comment that remains readable beside the file explorer.";
+  await using screen = await render(
+    <div style={{ width: 160 }}>
+      <DiffCommentAnnotation
+        kind="comment"
+        rangeLabel="2"
+        text={text}
+        onCancel={() => {}}
+        onComment={() => {}}
+        onEdit={() => {}}
+        onDelete={() => {}}
+      />
+    </div>,
+  );
+  const comment = screen.container.querySelector("[data-diff-comment-annotation]")!;
+  const paragraph = page.getByText(text).element().getBoundingClientRect();
+  const edit = page.getByRole("button", { name: "Edit comment" }).element().getBoundingClientRect();
+  expect(paragraph.width).toBeGreaterThan(comment.getBoundingClientRect().width * 0.7);
+  expect(paragraph.top).toBeGreaterThanOrEqual(edit.bottom);
+});
 
 it.each(["textbox", "button"] as const)(
   "Escape from a diff comment %s cancels the comment without closing the right panel sheet",

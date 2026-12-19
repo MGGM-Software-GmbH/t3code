@@ -8,12 +8,14 @@ import {
   findDiffExcerpt,
   formatDiffExcerpt,
 } from "@t3tools/shared/diffExcerpt";
-import {
-  FILE_COMMENT_SECTION_TITLE,
+import { isFileReviewSectionId } from "@t3tools/shared/reviewCommentFormat";
+export {
+  buildFileReviewComment,
   inferReviewCommentFenceLanguage,
-  isFileReviewSectionId,
-  resolveReviewCommentSectionTitle,
-} from "@t3tools/shared/reviewCommentFormat";
+  refreshFileReviewComments,
+  remapFileReviewComments,
+  restoreFileReviewCommentRange,
+} from "@t3tools/shared/fileReviewComments";
 
 import { isLineInFileDiff } from "./components/pullRequest/pullRequestDiff.logic";
 
@@ -34,10 +36,13 @@ export const ReviewCommentContextSchema = Schema.Struct({
   endIndex: Schema.Number,
   rangeLabel: Schema.String,
   text: Schema.String,
+  editDraft: Schema.optional(Schema.String),
   diff: Schema.String,
   fenceLanguage: Schema.optional(Schema.String),
   selection: Schema.optional(ReviewCommentSelectionSchema),
   pullRequest: Schema.optional(PullRequestContextMetadata),
+  sourceAnchor: Schema.optional(Schema.Struct({ before: Schema.String, after: Schema.String })),
+  sourceStatus: Schema.optional(Schema.Literals(["current", "removed", "unresolved"])),
 });
 
 export interface ReviewCommentContext {
@@ -49,10 +54,13 @@ export interface ReviewCommentContext {
   readonly endIndex: number;
   readonly rangeLabel: string;
   readonly text: string;
+  readonly editDraft?: string | undefined;
   readonly diff: string;
   readonly fenceLanguage?: string | undefined;
   readonly selection?: ReviewCommentSelection | undefined;
   readonly pullRequest?: PullRequestContextMetadata | undefined;
+  readonly sourceAnchor?: { readonly before: string; readonly after: string } | undefined;
+  readonly sourceStatus?: "current" | "removed" | "unresolved" | undefined;
 }
 
 export function formatReviewCommentFence(language: string, contents: string): string {
@@ -62,43 +70,6 @@ export function formatReviewCommentFence(language: string, contents: string): st
   );
   const fence = "`".repeat(Math.max(3, longestBacktickRun + 1));
   return [`${fence}${language}`, contents.trimEnd(), fence].join("\n");
-}
-
-export { inferReviewCommentFenceLanguage };
-
-export function buildFileReviewComment(input: {
-  id: string;
-  filePath: string;
-  startLine: number;
-  endLine: number;
-  text: string;
-  contents: string;
-}): ReviewCommentContext {
-  const startLine = Math.max(1, Math.min(input.startLine, input.endLine));
-  const endLine = Math.max(startLine, Math.max(input.startLine, input.endLine));
-  // Lines break where the editor breaks them: at `\n`, `\r\n` and a lone `\r`.
-  const selectedLines = input.contents
-    .split(/\r\n|\r|\n/, Math.min(endLine, 0xffffffff))
-    .slice(startLine - 1);
-  const trimmedText = input.text.trim();
-  const sectionId = `file:${input.filePath}`;
-  return {
-    id: input.id,
-    sectionId,
-    sectionTitle: resolveReviewCommentSectionTitle({
-      sectionId,
-      sectionTitle: FILE_COMMENT_SECTION_TITLE,
-      text: trimmedText,
-    }),
-    filePath: input.filePath,
-    startIndex: startLine - 1,
-    endIndex: endLine - 1,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
-    rangeLabel: startLine === endLine ? `L${startLine}` : `L${startLine} to L${endLine}`,
-    text: trimmedText,
-    diff: selectedLines.join("\n"),
-    fenceLanguage: inferReviewCommentFenceLanguage(input.filePath),
-  };
 }
 
 function stripTrailingNewline(value: string): string {
@@ -240,7 +211,18 @@ export function restoreDiffReviewCommentRange(
   // A refresh can move the quoted lines; follow them before trusting the stored line numbers.
   const moved = relocateDiffReviewComment(fileDiff, comment)?.selection;
   if (moved) return moved;
-  if (comment.selection) return comment.selection;
+  if (comment.selection) {
+    const current = buildDiffReviewComment({
+      id: comment.id,
+      sectionId: comment.sectionId,
+      sectionTitle: comment.sectionTitle,
+      filePath: comment.filePath,
+      fileDiff,
+      range: comment.selection,
+      text: comment.text,
+    });
+    return current?.diff === comment.diff ? comment.selection : null;
+  }
 
   const includeExpandedContext = !fileDiff.isPartial;
   const startLine = buildDiffReviewLines(fileDiff, includeExpandedContext, {
@@ -258,12 +240,22 @@ export function restoreDiffReviewCommentRange(
   const start = getDiffReviewSelectionPoint(startLine);
   const end = getDiffReviewSelectionPoint(endLine);
   if (!start || !end) return null;
-  return {
+  const range: SelectedLineRange = {
     start: start.lineNumber,
     side: start.side,
     end: end.lineNumber,
     endSide: end.side,
   };
+  const current = buildDiffReviewComment({
+    id: comment.id,
+    sectionId: comment.sectionId,
+    sectionTitle: comment.sectionTitle,
+    filePath: comment.filePath,
+    fileDiff,
+    range,
+    text: comment.text,
+  });
+  return current?.diff === comment.diff ? range : null;
 }
 
 function findDiffReviewLineIndex(

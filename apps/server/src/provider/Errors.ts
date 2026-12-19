@@ -1,4 +1,5 @@
 import { missingWorkspaceMessage } from "@t3tools/contracts";
+import { workspaceInaccessibleMessage } from "@t3tools/provider-core/server/failure";
 import * as Schema from "effect/Schema";
 
 export class ProviderInstanceNotFoundError extends Schema.TaggedError<ProviderInstanceNotFoundError>()(
@@ -24,5 +25,19 @@ export class ProviderWorkspaceMissingError extends Schema.TaggedError<ProviderWo
 ) {
   override get message(): string {
     return missingWorkspaceMessage(this.cwd);
+  }
+}
+
+export class ProviderWorkspaceInaccessibleError extends Schema.TaggedError<ProviderWorkspaceInaccessibleError>()(
+  "ProviderWorkspaceInaccessibleError",
+  {
+    threadId: Schema.String,
+    cwd: Schema.String,
+    errnoCode: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return workspaceInaccessibleMessage(this.cwd, this.errnoCode);
   }
 }

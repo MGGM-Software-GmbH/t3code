@@ -484,6 +484,7 @@ function OpenCommandPaletteDialog(props: {
   readonly initialContext: CommandPaletteReturnContext | undefined;
   readonly submenuEscapeRef: RefObject<(() => boolean) | null>;
 }) {
+  const uebersetzen = useGT();
   const gt = useGT();
   const messages = useMessages();
   const router = useRouter();
@@ -2032,6 +2033,16 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (environments.some((environment) => environment.serverConfig !== null)) {
+    actionItems.push({
+      kind: "action",
+      value: "action:fogbugz-cases",
+      searchTerms: ["fogbugz", "cases", "tickets", "fälle"],
+      title: uebersetzen`Open Fogbugz Cases`,
+      icon: <span aria-hidden>#</span>,
+      run: async () => {
+        await navigate({ to: "/cases" });
+      },
+    });
     actionItems.push({
       kind: "action",
       value: "action:pull-requests",

@@ -8,6 +8,7 @@ import { type M, mSource, msg, plural, part as gtPart } from "gt-react-native";
 import {
   canSnooze,
   effectiveSnoozed,
+  hasUnseenRunFailure,
   hasQueuedTurnStart,
   pickSnoozePreset,
   QUEUED_TURN_START_GRACE_MS,
@@ -23,7 +24,10 @@ import {
   threadSearchMatchKey,
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
-import { createInboxReturnTracker } from "@t3tools/client-runtime/state/thread-inbox";
+import {
+  createInboxReturnTracker,
+  isThreadWorking,
+} from "@t3tools/client-runtime/state/thread-inbox";
 import {
   buildProjectFolderSections,
   createMemoizedSettledThreadSorter,
@@ -52,7 +56,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
-  resolveThreadListRowStatus,
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
@@ -288,6 +291,25 @@ export function threadListRowAccessibilityLabel(
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+/** Row status: a failure the user has already opened settles to ready, like Done. */
+export function resolveThreadListRowStatus(
+  thread: Parameters<typeof resolveThreadListStatus>[0] &
+    Pick<
+      EnvironmentThreadShell,
+      | "latestRun"
+      | "lastVisitedAt"
+      | "hasWorkingChild"
+      | "hasActionableProposedPlan"
+      | "interactionMode"
+    >,
+): ThreadListStatus {
+  const status = resolveThreadListStatus(thread);
+  if (status === "ready" && thread.hasWorkingChild && isThreadWorking(thread)) return "working";
+  // A runtime failure without a failed run has nothing to date it, so it stays.
+  if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
+  return hasUnseenRunFailure(thread) ? status : "ready";
 }
 
 export function getThreadListOrderedSection(input: {
@@ -649,6 +671,17 @@ export function buildThreadListRowItems(input: {
     });
     result.push(...section(workingShelfHeaderIndex, workingEnd, ["working"]));
   }
+  result.push(...pendingItems);
+  result.push(
+    ...(input.projectFolders != null
+      ? spliceProjectFolderListItems(
+          threadItems,
+          activeEnd,
+          input.projectFolders,
+          shelfDisabled,
+        ).slice(pinnedEnd)
+      : threadItems.slice(pinnedEnd, activeEnd)),
+  );
   if (snoozedShelfHeaderIndex !== null && snoozedCount > 0) {
     result.push({
       type: "list-snoozed-shelf",

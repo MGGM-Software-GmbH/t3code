@@ -75,6 +75,7 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import { ChatWidth } from "@t3tools/contracts/settings";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
@@ -178,6 +179,11 @@ import {
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
+import { isModelCapacityError } from "@t3tools/shared/orchestrationV2ThreadError";
+import { FogBugzThreadContext } from "./fogbugz/FogBugzThreadContext";
+import { performFogBugzCaseAction, type FogBugzCaseAction } from "./fogbugz/fogbugzCaseActions";
+import type { FogBugzCase } from "@t3tools/contracts";
+import { fogbugzEnvironment } from "../state/fogbugz";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
@@ -534,6 +540,27 @@ type ChatViewProps =
       routeKind: "draft";
       draftId: DraftId;
     };
+
+const CHAT_WIDTH_BY_THREAD_STORAGE_KEY = "t3code:chat-width-by-thread:v1";
+const CHAT_WIDTH_CYCLE: readonly ChatWidth[] = ["comfortable", "wide", "full"];
+const ChatWidthByThreadSchema = Schema.Record(Schema.String, ChatWidth);
+const EMPTY_CHAT_WIDTH_BY_THREAD: Readonly<Record<string, ChatWidth>> = {};
+
+function cycleThreadChatWidth(
+  current: Readonly<Record<string, ChatWidth>>,
+  threadKey: string,
+  defaultWidth: ChatWidth,
+): Readonly<Record<string, ChatWidth>> {
+  const effective = current[threadKey] ?? defaultWidth;
+  const next =
+    CHAT_WIDTH_CYCLE[(CHAT_WIDTH_CYCLE.indexOf(effective) + 1) % CHAT_WIDTH_CYCLE.length]!;
+  if (next === defaultWidth) {
+    if (!(threadKey in current)) return current;
+    const remaining = Object.entries(current).filter(([key]) => key !== threadKey);
+    return remaining.length === 0 ? EMPTY_CHAT_WIDTH_BY_THREAD : Object.fromEntries(remaining);
+  }
+  return { ...current, [threadKey]: next };
+}
 
 const DismissedFallbackWindowSchema = Schema.NullOr(Schema.String);
 
@@ -1321,7 +1348,9 @@ export default function ChatView(props: ChatViewProps) {
   const browserAvailable = isPreviewSupportedInRuntime() || activeEnvironmentServerBrowser;
   const activeThreadShell = serverThread;
   const limitRecoveryRun =
-    serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
+    serverRuntime?.status === "failed" &&
+    (serverRuntime.lastErrorClass === "usage_limit" ||
+      isModelCapacityError(serverRuntime.lastError))
       ? (activeThreadShell?.latestRun ?? null)
       : null;
   // The recovery banner offers Wake now for a snooze it set.
@@ -1464,6 +1493,26 @@ export default function ChatView(props: ChatViewProps) {
             threadCanStartHandoff(activeThreadShell.handoff),
         }
       : null;
+  const fogbugzStatus = useEnvironmentQuery(
+    activeProject
+      ? fogbugzEnvironment.status({ environmentId: activeProject.environmentId, input: {} })
+      : null,
+  );
+  const fogbugzThread = useEnvironmentQuery(
+    isServerThread && activeThreadRef
+      ? fogbugzEnvironment.thread({
+          environmentId: activeThreadRef.environmentId,
+          input: { threadId: activeThreadRef.threadId },
+        })
+      : null,
+  );
+  const fogbugzCasesAvailable =
+    isServerThread &&
+    fogbugzStatus.data?.projects.some((link) => link.projectId === activeProject?.id) === true;
+  const fogbugzCaseGitAvailable =
+    fogbugzThread.data !== null &&
+    canWriteSourceControl &&
+    fogbugzStatus.data?.connection?.capabilities?.caseGit !== false;
   const activeProjectSettings = resolveProjectSettings(
     settings,
     activeProject?.id ?? null,
@@ -2138,6 +2187,16 @@ export default function ChatView(props: ChatViewProps) {
       ? (activeRuntime?.providerInstanceId ?? activeThread?.modelSelection.instanceId ?? null)
       : null,
   });
+  const [chatWidthByThread, setChatWidthByThread] = useLocalStorage(
+    CHAT_WIDTH_BY_THREAD_STORAGE_KEY,
+    EMPTY_CHAT_WIDTH_BY_THREAD,
+    ChatWidthByThreadSchema,
+  );
+  const cycleChatWidthStable = useStableCallback(() => {
+    if (activeThreadKey === null) return;
+    const defaultWidth = settings.chatWidth;
+    setChatWidthByThread((current) => cycleThreadChatWidth(current, activeThreadKey, defaultWidth));
+  });
   const [resumeCompactionPermanentlyDismissed, setResumeCompactionPermanentlyDismissed] =
     useLocalStorage(
       `t3code:resume-compaction-dismissed:${environmentId}:${activeProviderInstanceId ?? "claudeAgent"}`,
@@ -2642,6 +2701,8 @@ export default function ChatView(props: ChatViewProps) {
     return result;
   };
 
+  const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
+  const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
   const {
     showScrollToBottom,
     timelineLiveFollowEnabled,
@@ -2662,6 +2723,7 @@ export default function ChatView(props: ChatViewProps) {
     composerTimelineInset,
     routeThreadKey,
     activeThreadKey,
+    findOpen: isThreadFindActive,
     isServerThread,
     serverProjection,
     threadStatus,
@@ -2935,6 +2997,7 @@ export default function ChatView(props: ChatViewProps) {
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
     addSubagentsSurfaceStable,
+    addFogBugzCasesSurfaceStable,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
     createBrowserSurface,
@@ -2969,6 +3032,7 @@ export default function ChatView(props: ChatViewProps) {
     supportsPullRequests,
     pullRequestsSurfaceAvailable: linkedItemsSurfaceAvailable,
     subagentsSurfaceAvailable,
+    fogbugzCasesAvailable,
     gitCwd,
     activeProjectCwd,
     onDiffPanelOpen,
@@ -3152,8 +3216,14 @@ export default function ChatView(props: ChatViewProps) {
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
           runId: limitRecoveryRun.runId,
+          capacity: isModelCapacityError(serverRuntime?.lastError),
           errorCode: serverRuntime?.lastErrorCode ?? null,
-          resetAt: serverRuntime?.usageLimitResetAt ?? null,
+          resetAt: isModelCapacityError(serverRuntime?.lastError)
+            ? settings.modelCapacityRetryDelayMinutes > 0 &&
+              activeThreadShell.limitRecovery?.runId === limitRecoveryRun.runId
+              ? activeThreadShell.limitRecovery.resetAt
+              : null
+            : (serverRuntime?.usageLimitResetAt ?? null),
           stoppedAt: limitRecoveryRun.completedAt ?? activeThreadShell.updatedAt,
           settled: activeThreadShell.settledOverride === "settled",
           requestPending: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
@@ -3336,8 +3406,6 @@ export default function ChatView(props: ChatViewProps) {
   const timelineSkills = activeProviderStatus
     ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)
     : EMPTY_PROVIDER_SKILLS;
-  const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
-  const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
       openThreadFind(activeThreadKey);
@@ -3624,6 +3692,7 @@ export default function ChatView(props: ChatViewProps) {
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
+    activeWorkspaceRoot,
     routeThreadKey,
     currentRouteThreadKeyRef,
     draftId,
@@ -3713,6 +3782,34 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  const processFogBugzCase = async (action: FogBugzCaseAction, item: FogBugzCase) => {
+    if (!activeThreadId || !activeProject || !canOperateThread) {
+      throw new Error("Case actions require a project and permission to send messages.");
+    }
+    const addContext = (text: string) => {
+      if (!composerRef.current?.insertTextAtEnd(text, { ensureLeadingBoundary: true })) {
+        throw new Error("The composer is busy; try again once it is ready.");
+      }
+      scheduleComposerFocusStable();
+    };
+    const baseUrl = fogbugzStatus.data?.connection?.baseUrl;
+    if (!baseUrl) throw new Error("Connect FogBugz before referencing a case.");
+    await performFogBugzCaseAction(action, {
+      caseId: item.id,
+      baseUrl,
+      isCurrentThread: () => currentRouteThreadKeyRef.current === routeThreadKey,
+      addContext,
+      sendMessage: async (text) => {
+        if (isServerThread) {
+          await sendAppMessage(text);
+        } else {
+          addContext(text);
+          await onSend();
+        }
+      },
+    });
+  };
+  const processFogBugzCaseStable = useStableCallback(processFogBugzCase);
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -4031,6 +4128,9 @@ export default function ChatView(props: ChatViewProps) {
       threadRef={activeThreadRef}
       serverThreadRef={routeKind === "server" ? routeThreadRef : null}
       environmentId={activeThread.environmentId}
+      projectId={activeThread.projectId}
+      onCaseAction={processFogBugzCaseStable}
+      canProcessCase={canOperateThread}
       visible={rightPanelOpen}
       composerDraftTarget={composerDraftTarget}
       keybindings={keybindings}
@@ -4082,7 +4182,15 @@ export default function ChatView(props: ChatViewProps) {
       }}
     />
   ) : null;
+  const rawChatWidthOverride =
+    activeThreadKey !== null ? (chatWidthByThread[activeThreadKey] ?? null) : null;
+  const chatWidthOverride =
+    rawChatWidthOverride === settings.chatWidth ? null : rawChatWidthOverride;
+  const effectiveChatWidth = chatWidthOverride ?? settings.chatWidth;
   const panelToggleControlProps = {
+    showChatWidthControl: true,
+    chatWidth: effectiveChatWidth,
+    chatWidthOverridden: chatWidthOverride !== null,
     terminalAvailable: activeProject !== null,
     terminalOpen: terminalUiState.terminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
@@ -4093,6 +4201,7 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelAvailable: activeProject !== null,
     rightPanelOpen,
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
+    onCycleChatWidth: cycleChatWidthStable,
     onToggleTerminal: toggleTerminalVisibilityStable,
     onToggleThreadPanel: toggleThreadPanelStable,
     onToggleRightPanel: toggleRightPanelStable,
@@ -4104,6 +4213,7 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
+      showChatWidthControl={!inlineRightPanelOwnsTitleBar}
       showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
     />
   );
@@ -4152,6 +4262,7 @@ export default function ChatView(props: ChatViewProps) {
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
+        data-chat-width={!embedded && chatWidthOverride !== null ? chatWidthOverride : undefined}
         style={
           {
             "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
@@ -4180,7 +4291,10 @@ export default function ChatView(props: ChatViewProps) {
             {isElectron && rightPanelControlsAtRoot ? (
               <span
                 aria-hidden
-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+                className={cn(
+                  "pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] [-webkit-app-region:no-drag]",
+                  inlineRightPanelOwnsTitleBar ? "w-28" : "w-36",
+                )}
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
@@ -4208,6 +4322,10 @@ export default function ChatView(props: ChatViewProps) {
             />
           </header>
         )}
+
+        {isServerThread && !backgroundThread && activeThreadRef ? (
+          <FogBugzThreadContext key={activeThreadKey} threadRef={activeThreadRef} />
+        ) : null}
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
@@ -4924,6 +5042,12 @@ export default function ChatView(props: ChatViewProps) {
           onAddFiles={addFilesSurfaceStable}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
+          onAddFogBugzCases={addFogBugzCasesSurfaceStable}
+          onAddFogBugzCaseGit={() => {
+            if (activeThreadRef && fogbugzCaseGitAvailable)
+              useRightPanelStore.getState().open(activeThreadRef, "fogbugz-case-git");
+          }}
+          fogbugzCaseGitAvailable={fogbugzCaseGitAvailable}
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
@@ -4933,6 +5057,7 @@ export default function ChatView(props: ChatViewProps) {
           filesAvailable={activeProject !== null}
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
+          fogbugzCasesAvailable={fogbugzCasesAvailable}
           deviceAvailable={activeThreadRef !== null}
           subagentsAvailable={subagentsSurfaceAvailable}
           subagentsStatus={subagentsTabStatus}

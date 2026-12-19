@@ -8,6 +8,7 @@ import {
   ProviderRequestKind,
 } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
@@ -23,6 +24,9 @@ import type {
   OrchestrationV2ThreadHistoryPage,
 } from "@t3tools/contracts";
 import {
+  GEMINI_CAPACITY_MESSAGE_PARTS,
+  MODEL_CAPACITY_ERROR_MESSAGE,
+  isModelCapacityError,
   latestRootProviderFailure,
   latestUnheldRun,
   runRanAfter,
@@ -244,6 +248,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "providerInstanceId"
   | "status"
   | "lastErrorClass"
+  | "lastError"
   | "latestRunId"
   | "usageLimitResetAt"
   | "archivedAt"
@@ -925,6 +930,7 @@ export interface ProjectionStoreV2Shape {
     readonly now: DateTime.Utc;
     readonly autoResume: boolean;
     readonly snooze: boolean;
+    readonly modelCapacityRetryDelayMinutes?: number;
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
@@ -1743,7 +1749,7 @@ const shellIndexLineage = (row: {
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeRowIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.Number)));
-// Bucket sizes must match the `>> 10` / `>> 26` trigger shifts in 161_TimelineHistoryReadIndexes.ts.
+// Bucket sizes must match the `>> 10` / `>> 26` trigger shifts in 167_TimelineHistoryReadIndexes.ts.
 const ORDINAL_FINE_BUCKET_SIZE = 1024;
 const ORDINAL_FINE_BUCKETS_PER_COARSE = 65_536;
 
@@ -2485,8 +2491,10 @@ export function threadShellFromProjection(
     settledOverride: projection.thread.settledOverride,
     settledAt: projection.thread.settledAt,
     unsettledAt: projection.thread.unsettledAt ?? null,
+    unsettledReason: projection.thread.unsettledReason,
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
+    lastSnoozeWakeAt: projection.thread.lastSnoozeWakeAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
@@ -2633,6 +2641,94 @@ function isActivityRunForShell(
   return isInterruptibleRunForShell(run) || run.status === "waiting";
 }
 
+type ShellSubagentChildActivityRow = {
+  readonly thread_id: string;
+  readonly parent_thread_id: string;
+  readonly created_at: string | null;
+  readonly latest_user_message_at: string | null;
+  readonly latest_run_requested_at: string | null;
+  readonly latest_run_started_at: string | null;
+  readonly latest_run_completed_at: string | null;
+};
+
+type ShellSubagentRecordActivityRow = {
+  readonly thread_id: string;
+  readonly started_at: string | null;
+  readonly payload_started_at: string | null;
+  readonly completed_at: string | null;
+};
+
+function latestIsoUtcMillis(values: ReadonlyArray<string | null>): number | null {
+  let latestMs: number | null = null;
+  for (const value of values) {
+    if (value === null) continue;
+    const ms = Date.parse(value);
+    if (Number.isFinite(ms) && (latestMs === null || ms > latestMs)) {
+      latestMs = ms;
+    }
+  }
+  return latestMs;
+}
+
+/**
+ * Rolls subagent conversation, run, and projection timestamps up through nested subagent
+ * chains, stopping at listed threads and side chats so deleted side chats cannot leave stale
+ * timestamps on their parent shell.
+ */
+function buildLatestSubagentActivityByThreadId(input: {
+  readonly childRows: ReadonlyArray<ShellSubagentChildActivityRow>;
+  readonly recordRows: ReadonlyArray<ShellSubagentRecordActivityRow>;
+}): ReadonlyMap<ThreadId, DateTime.Utc> {
+  const parentBySubagentId = new Map<string, string>();
+  const directActivityBySubagentId = new Map<string, number>();
+  for (const row of input.childRows) {
+    parentBySubagentId.set(row.thread_id, row.parent_thread_id);
+    const activityMs = latestIsoUtcMillis([
+      row.created_at,
+      row.latest_user_message_at,
+      row.latest_run_requested_at,
+      row.latest_run_started_at,
+      row.latest_run_completed_at,
+    ]);
+    if (activityMs !== null) {
+      directActivityBySubagentId.set(row.thread_id, activityMs);
+    }
+  }
+  const latestMsByThreadId = new Map<ThreadId, number>();
+  const propagateUp = (startParentId: string, activityMs: number, startChildId?: string) => {
+    const seen = new Set<string>(startChildId === undefined ? [] : [startChildId]);
+    let ancestorId: string | undefined = startParentId;
+    while (ancestorId !== undefined && !seen.has(ancestorId)) {
+      seen.add(ancestorId);
+      const key = ThreadId.make(ancestorId);
+      const current = latestMsByThreadId.get(key);
+      if (current === undefined || activityMs > current) {
+        latestMsByThreadId.set(key, activityMs);
+      }
+      ancestorId = parentBySubagentId.get(ancestorId);
+    }
+  };
+  for (const [childId, activityMs] of directActivityBySubagentId) {
+    const parentId = parentBySubagentId.get(childId);
+    if (parentId !== undefined) propagateUp(parentId, activityMs, childId);
+  }
+  for (const row of input.recordRows) {
+    const activityMs = latestIsoUtcMillis([
+      row.started_at,
+      row.payload_started_at,
+      row.completed_at,
+    ]);
+    if (activityMs !== null) {
+      propagateUp(row.thread_id, activityMs);
+    }
+  }
+  const latestByThreadId = new Map<ThreadId, DateTime.Utc>();
+  for (const [threadId, ms] of latestMsByThreadId) {
+    latestByThreadId.set(threadId, DateTime.makeUnsafe(ms));
+  }
+  return latestByThreadId;
+}
+
 type ShellThreadState = {
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
@@ -2687,6 +2783,7 @@ function shellStatusFromStoredRunStatus(status: string | null): OrchestrationV2S
 function shellFromState(input: {
   readonly state: ShellThreadState;
   readonly visibleItemCount: number;
+  readonly latestSubagentActivityAt?: DateTime.Utc | null;
 }): OrchestrationV2ThreadShell {
   return {
     createdBy: input.state.thread.createdBy,
@@ -2752,6 +2849,9 @@ function shellFromState(input: {
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
+    ...(input.latestSubagentActivityAt == null
+      ? {}
+      : { latestSubagentActivityAt: input.latestSubagentActivityAt }),
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     ...(input.state.runningSubagentCount > 0 ||
@@ -2768,8 +2868,10 @@ function shellFromState(input: {
     settledOverride: input.state.thread.settledOverride,
     settledAt: input.state.thread.settledAt,
     unsettledAt: input.state.thread.unsettledAt ?? null,
+    unsettledReason: input.state.thread.unsettledReason,
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
+    lastSnoozeWakeAt: input.state.thread.lastSnoozeWakeAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
@@ -6666,6 +6768,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
     );
 
+    const capacityFailureFilter = (payload: Statement.Fragment) => {
+      const message = sql`trim(json_extract(${payload}, '$.failure.message'))`;
+      return sql.or([
+        sql`${message} = ${MODEL_CAPACITY_ERROR_MESSAGE}`,
+        ...GEMINI_CAPACITY_MESSAGE_PARTS.map(
+          ([prefix, suffix]) => sql`${message} GLOB ${`${prefix}?*${suffix}`}`,
+        ),
+      ]);
+    };
+
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
         const rows = yield* sql<{
@@ -6673,11 +6785,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly run_id: string;
           readonly completed_at: string | null;
           readonly failure_payload_json: string;
+          readonly run_payload_json: string;
           readonly run_model: string;
           readonly last_error: string | null;
         }>`
           SELECT t.payload_json, r.run_id, r.completed_at,
             json_extract(r.payload_json, '$.modelSelection.model') AS run_model,
+            r.payload_json AS run_payload_json,
             item.payload_json AS failure_payload_json,
             (
               SELECT json_extract(session.payload_json, '$.lastError')
@@ -6717,18 +6831,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND t.provider_instance_id = r.provider_instance_id
             -- The sweep runs every scheduler tick. Without this list the latest-run
             -- lookup above sorts every run of every thread, tens of milliseconds
-            -- for one long thread; only threads with a usage-limit failure qualify.
+            -- for one long thread; only quota or enabled capacity retries qualify.
             AND t.thread_id IN (
               SELECT failure.thread_id FROM orchestration_v2_projection_turn_items failure
-              -- Spelled as in 099_BackgroundRecoveryIndexes so the partial index serves it.
+              -- Spelled as in 103_BackgroundRecoveryIndexes so the partial index serves it.
               WHERE failure.type = 'error' AND failure.status = 'failed'
                 AND ${options.threadId === undefined ? sql`1` : sql`failure.thread_id = ${options.threadId}`}
                 AND CASE WHEN json_valid(failure.payload_json) THEN
                   json_extract(failure.payload_json, '$.failure.class') = 'usage_limit'
                   ELSE 0 END
+              UNION ALL
+              SELECT failure.thread_id FROM orchestration_v2_projection_turn_items failure
+              WHERE ${booleanInt(!options.activeLimitsOnly && (options.modelCapacityRetryDelayMinutes ?? 0) > 0)}
+                AND failure.type = 'error' AND failure.status = 'failed'
+                AND CASE WHEN json_valid(failure.payload_json) THEN
+                  ${capacityFailureFilter(sql`failure.payload_json`)}
+                  ELSE 0 END
             )
             AND json_valid(item.payload_json)
-            AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
+            AND ((json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
             AND ${
               options.activeLimitsOnly
                 ? sql`(julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)})
@@ -6780,6 +6901,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
             )`
             }
+            ) OR (
+              ${booleanInt(!options.activeLimitsOnly && (options.modelCapacityRetryDelayMinutes ?? 0) > 0)}
+              AND ${capacityFailureFilter(sql`item.payload_json`)}
+              AND t.archived_at IS NULL
+              AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+                WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+              )
+            ))
           ORDER BY t.thread_id
         `;
         const candidates: Array<LimitRecoveryRow> = [];
@@ -6790,12 +6921,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             item.type === "error" ? item.failure : null,
             row.last_error,
           );
-          if (summary.lastErrorClass !== "usage_limit") continue;
+          if (summary.lastErrorClass !== "usage_limit" && !isModelCapacityError(summary.lastError))
+            continue;
+          if (
+            isModelCapacityError(summary.lastError) &&
+            !modelSelectionsEqual(
+              thread.modelSelection,
+              (yield* decodeRunPayload(row.run_payload_json)).modelSelection,
+            )
+          )
+            continue;
           candidates.push({
             id: thread.id,
             providerInstanceId: thread.providerInstanceId,
             status: "failed",
             lastErrorClass: summary.lastErrorClass,
+            lastError: summary.lastError,
             usageLimitResetAt: summary.usageLimitResetAt,
             latestRunId: RunId.make(row.run_id),
             latestRunModel: row.run_model,
@@ -12094,6 +12235,93 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         WHERE totals.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
       `;
 
+    const selectShellSubagentActivityRows = (targetThreadIds: ReadonlyArray<ThreadId>) =>
+      targetThreadIds.length === 0
+        ? Effect.succeed({
+            childRows: [] as ReadonlyArray<ShellSubagentChildActivityRow>,
+            recordRows: [] as ReadonlyArray<ShellSubagentRecordActivityRow>,
+          })
+        : Effect.gen(function* () {
+            const childRows = yield* sql<ShellSubagentChildActivityRow>`
+              WITH target_roots(root_thread_id) AS (
+                SELECT DISTINCT
+                  CASE WHEN json_valid(member.payload_json)
+                    THEN json_extract(member.payload_json, '$.lineage.rootThreadId')
+                  END
+                FROM orchestration_v2_projection_threads member
+                WHERE member.thread_id IN (SELECT value FROM json_each(${encodeIdList(targetThreadIds)}))
+              ),
+              subagent_children(thread_id, parent_thread_id, created_at) AS (
+                SELECT
+                  t.thread_id,
+                  json_extract(t.payload_json, '$.lineage.parentThreadId'),
+                  json_extract(t.payload_json, '$.createdAt')
+                FROM orchestration_v2_projection_threads t
+                WHERE CASE WHEN json_valid(t.payload_json)
+                    THEN json_extract(t.payload_json, '$.lineage.rootThreadId')
+                  END IN (SELECT root_thread_id FROM target_roots)
+                  AND t.deleted_at IS NULL
+                  AND t.archived_at IS NULL
+                  AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NOT NULL
+                  AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+              ),
+              subagent_runs AS (
+                SELECT
+                  r.thread_id,
+                  MAX(r.requested_at) AS latest_run_requested_at,
+                  MAX(json_extract(r.payload_json, '$.startedAt')) AS latest_run_started_at,
+                  MAX(r.completed_at) AS latest_run_completed_at
+                FROM orchestration_v2_projection_runs r
+                WHERE r.thread_id IN (SELECT thread_id FROM subagent_children)
+                  AND r.status <> 'rolled_back'
+                  AND NOT ${isSilentShellRun("r")}
+                GROUP BY r.thread_id
+              )
+              SELECT
+                sc.thread_id,
+                sc.parent_thread_id,
+                sc.created_at,
+                (
+                  SELECT message.updated_at
+                  FROM orchestration_v2_projection_messages message
+                  WHERE message.thread_id = sc.thread_id
+                    AND message.role = 'user'
+                    AND NOT ${isIdleCompactionMessage("message")}
+                  ORDER BY message.updated_at DESC, message.message_id DESC
+                  LIMIT 1
+                ) AS latest_user_message_at,
+                sr.latest_run_requested_at,
+                sr.latest_run_started_at,
+                sr.latest_run_completed_at
+              FROM subagent_children sc
+              LEFT JOIN subagent_runs sr ON sr.thread_id = sc.thread_id
+            `;
+            const ownerIds = new Set<string>(targetThreadIds);
+            for (const row of childRows) {
+              ownerIds.add(row.thread_id);
+            }
+            const recordRows = yield* sql<ShellSubagentRecordActivityRow>`
+              SELECT
+                s.thread_id,
+                s.started_at,
+                json_extract(s.payload_json, '$.startedAt') AS payload_started_at,
+                json_extract(s.payload_json, '$.completedAt') AS completed_at
+              FROM orchestration_v2_projection_subagents s
+              LEFT JOIN orchestration_v2_projection_threads child
+                ON child.thread_id = s.child_thread_id
+              WHERE s.thread_id IN (SELECT value FROM json_each(${encodeIdList([...ownerIds])}))
+                AND (
+                  s.child_thread_id IS NULL
+                  OR (
+                    child.thread_id IS NOT NULL
+                    AND child.deleted_at IS NULL
+                    AND child.archived_at IS NULL
+                  )
+                )
+            `;
+            return { childRows, recordRows };
+          });
+
     const selectShellProviderThreadRows = (threadIds?: ReadonlyArray<ThreadId>) =>
       threadIds === undefined
         ? sql<PayloadRow & { readonly thread_id: string }>`
@@ -12799,6 +13027,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         shellItemCountRows: yield* selectShellItemCounts(threadIds),
         providerThreadRows: yield* selectShellProviderThreadRows(threadIds),
         pendingTurnItemRows: yield* selectShellPendingTurnItemRows(threadIds, activeRunIds),
+        subagentActivityRows: yield* selectShellSubagentActivityRows(threadIds),
       };
     });
 
@@ -12806,6 +13035,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       rows: Effect.Success<ReturnType<typeof readShellRows>>,
     ) {
       if (rows === null) return [];
+      const latestSubagentActivityByThreadId = buildLatestSubagentActivityByThreadId(
+        rows.subagentActivityRows,
+      );
       const forkCounts = yield* shellForkCounts(rows.forkRows, rows.runRows);
       const itemCounts = new Map(
         rows.shellItemCountRows.map((row) => [row.thread_id, row.item_count]),
@@ -12830,7 +13062,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             id = fork.sourceId;
           }
         }
-        shells.push(shellFromState({ state, visibleItemCount }));
+        shells.push(
+          shellFromState({
+            state,
+            visibleItemCount,
+            latestSubagentActivityAt: latestSubagentActivityByThreadId.get(state.thread.id) ?? null,
+          }),
+        );
       }
       return shells;
     });

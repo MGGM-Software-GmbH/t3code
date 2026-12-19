@@ -13367,5 +13367,10 @@
   "1200e62a6d540c14": [["hop"], " · 未检查"],
   "35191466396e93e0": ["现在 +", ["percent"], "%"],
   "eb1790e015a8b351": ["+", ["percent"], "% 即将重置"],
-  "8e371011c030c973": [["duration"], " 后 +", ["percent"], "%"]
+  "8e371011c030c973": [["duration"], " 后 +", ["percent"], "%"],
+  "0c5afc9f6162da06": "Monthly weekdays are not available here",
+  "344e4c924711dded": "Update this environment to schedule a weekday of each month.",
+  "992b0261cac02b65": "Week of month",
+  "dc78be349533a155": [["wert1"], " of every month"],
+  "d7a1fea92554999b": ["Dismiss ", ["wert1"], " notification"]
 }

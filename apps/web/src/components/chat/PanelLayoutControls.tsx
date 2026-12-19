@@ -1,7 +1,11 @@
+import type { ChatWidth } from "@t3tools/contracts/settings";
 import {
+  FoldHorizontalIcon,
+  MoveHorizontalIcon,
   PanelBottomIcon,
   PanelRightIcon,
   SquareMenuIcon,
+  UnfoldHorizontalIcon,
   Maximize2Icon,
   Minimize2Icon,
 } from "lucide-react";
@@ -23,9 +27,12 @@ import { preloadThreadTerminalDrawer } from "../PersistentThreadTerminals";
 const THREAD_PANEL_HEADER_INSET_PX = 12;
 
 export interface PanelLayoutControlsProps {
+  showChatWidthControl?: boolean;
   showThreadPanelControl?: boolean;
   showTerminalControl?: boolean;
   showRightPanelControl?: boolean;
+  chatWidth?: ChatWidth;
+  chatWidthOverridden?: boolean;
   terminalAvailable: boolean;
   terminalOpen: boolean;
   terminalShortcutLabel: string | null;
@@ -37,15 +44,19 @@ export interface PanelLayoutControlsProps {
   rightPanelOpen: boolean;
   rightPanelShortcutLabel: string | null;
   rightPanelUnavailableLabel?: string;
+  onCycleChatWidth?: () => void;
   onToggleTerminal: () => void;
   onToggleThreadPanel: () => void;
   onToggleRightPanel: () => void;
 }
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
+  showChatWidthControl = false,
   showThreadPanelControl = true,
   showTerminalControl = true,
   showRightPanelControl = true,
+  chatWidth = "comfortable",
+  chatWidthOverridden = false,
   terminalAvailable,
   terminalOpen,
   terminalShortcutLabel,
@@ -57,6 +68,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   rightPanelOpen,
   rightPanelShortcutLabel,
   rightPanelUnavailableLabel,
+  onCycleChatWidth,
   onToggleTerminal,
   onToggleThreadPanel,
   onToggleRightPanel,
@@ -64,6 +76,37 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   const gt = useGT();
   const ownerDocument = useOwnerWindow().document;
   const closeFromPanelByPointer = useRef(false);
+  const chatWidthLabel =
+    chatWidth === "wide"
+      ? gt`Chat width: Wide (switch to Full)`
+      : chatWidth === "full"
+        ? gt`Chat width: Full (switch to Comfortable)`
+        : gt`Chat width: Comfortable (switch to Wide)`;
+  const chatWidthControl = (
+    <SharedTooltipTrigger
+      render={<span className="flex shrink-0" />}
+      label={chatWidthLabel}
+      side="bottom"
+    >
+      <Toggle
+        className="shrink-0 [-webkit-app-region:no-drag]"
+        pressed={chatWidthOverridden}
+        onPressedChange={onCycleChatWidth}
+        aria-label={chatWidthLabel}
+        data-chat-width-toggle
+        variant="ghost"
+        size="sm"
+      >
+        {chatWidth === "wide" ? (
+          <MoveHorizontalIcon className="size-4" />
+        ) : chatWidth === "full" ? (
+          <FoldHorizontalIcon className="size-4" />
+        ) : (
+          <UnfoldHorizontalIcon className="size-4" />
+        )}
+      </Toggle>
+    </SharedTooltipTrigger>
+  );
   const threadPanelToggle = (
     <Toggle
       className="relative shrink-0 [-webkit-app-region:no-drag]"
@@ -78,7 +121,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   );
   const threadPanelControl = (
     <SharedTooltipTrigger
-      render={<span className="flex shrink-0" data-thread-panel-toggle />}
+      render={<span className="flex shrink-0" />}
       label={
         threadPanelShortcutLabel
           ? gt`Toggle thread details (${{ shortcut: threadPanelShortcutLabel }})`
@@ -93,13 +136,20 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       )}
     </SharedTooltipTrigger>
   );
+  const threadHeaderControls =
+    showChatWidthControl || showThreadPanelControl ? (
+      <span className="flex shrink-0 items-center gap-1" data-thread-panel-toggle>
+        {showChatWidthControl ? chatWidthControl : null}
+        {showThreadPanelControl ? threadPanelControl : null}
+      </span>
+    ) : null;
 
   return (
     <div
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
     >
-      {showThreadPanelControl ? threadPanelControl : null}
+      {threadHeaderControls}
       {showTerminalControl ? (
         <SharedTooltipTrigger
           render={<span className="flex shrink-0" />}

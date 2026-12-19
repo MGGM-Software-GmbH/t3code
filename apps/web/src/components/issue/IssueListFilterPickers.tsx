@@ -256,7 +256,7 @@ function LabelChoices(props: {
 }) {
   const gt = useGT();
   const [query, setQuery] = useState("");
-  const known = useIssueFilterCandidates(props.scopes);
+  const known = useIssueFilterCandidates(props.scopes, "labels");
   const visible = issueFilterLabelChoices(known.labels, props.value, query);
   return (
     <>
@@ -317,7 +317,7 @@ function AssigneeChoices(props: {
 }) {
   const gt = useGT();
   const [query, setQuery] = useState("");
-  const known = useIssueFilterCandidates(props.scopes);
+  const known = useIssueFilterCandidates(props.scopes, "assignees");
   const trimmed = query.trim();
   const searchQuery = trimmed.length <= ISSUE_CANDIDATES_QUERY_MAX_LENGTH ? trimmed : "";
   const debouncedQuery = useDebouncedValue(searchQuery, 250);
@@ -328,6 +328,7 @@ function AssigneeChoices(props: {
           input: { ...target.input, query: debouncedQuery },
         }))
       : [],
+    "assignees",
   );
   const current = searchQuery.length > 0 && searchQuery === debouncedQuery;
   const visible = issueFilterAssigneeChoices(

@@ -8158,7 +8158,6 @@
     " nie zostanie znalezione po instalacji, dodaj folder wskazany przez instalator do PATH."
   ],
   "ba27e7c4e7a7e907": "Nie udało się otworzyć pliku skrótów klawiszowych",
-  "36c667ef3056f8c7": "Nieznany błąd podczas otwierania pliku.",
   "72a2da9567734e5e": [
     "Otwórz ",
     {
@@ -8747,10 +8746,7 @@
     ]
   ],
   "a23adc330fb9a3a3": "Pokaż mniej",
-  "1c8202dc72ed807c": "Przypięte",
   "3b9253caa570fffe": "Aktywne",
-  "abfca5724188e907": "Pracujące",
-  "738ac7479292dfc6": "Uśpione",
   "663f4b255cfd45d7": "Dokończone",
   "3fa8f2db539948b2": "Wczytywanie",
   "b655b62eded46c1a": "Nie udało się wczytać starszych wątków. Ponów",
@@ -9300,7 +9296,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesty", "mr": "merge requesty", "other": "pull requesty" }
+            {
+              "cr": "change requesty",
+              "mr": "merge requesty",
+              "other": "pull requesty"
+            }
           ]
         ],
         "many": [
@@ -9309,7 +9309,11 @@
           [
             "term",
             "select",
-            { "cr": "change requestów", "mr": "merge requestów", "other": "pull requestów" }
+            {
+              "cr": "change requestów",
+              "mr": "merge requestów",
+              "other": "pull requestów"
+            }
           ]
         ],
         "one": [
@@ -9318,7 +9322,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -9327,7 +9335,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesta", "mr": "merge requesta", "other": "pull requesta" }
+            {
+              "cr": "change requesta",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
           ]
         ]
       }
@@ -9355,7 +9367,6 @@
   "34451a5ac32cc390": "Nie udało się wyczyścić terminala",
   "1282bdb6f825543b": "Otwieranie linków jest niedostępne w tej przeglądarce.",
   "c6605c20bec259fd": "Nie można otworzyć linku",
-  "0f1b6a056664b5d9": "Nie można otworzyć ścieżki",
   "6a3e1703658aff72": "Nie można zainicjalizować libghostty-vt",
   "8b9207fb5f694c45": [["message"], ". Zamknij i otwórz ponownie terminal, aby ponowić."],
   "75564189a4660dd1": "Znajdź w terminalu",
@@ -14773,7 +14784,17 @@
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
   "3e42814d5a07cf27": "Podlinkuj",
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " chce scalić do ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chce scalić do ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
   "0132728080519974": [
     "Nie udało się skopiować linku do ",
@@ -16626,7 +16647,14 @@
   "90084d8fffa782d8": "Powiązane przez Ciebie",
   "d7ed527e069220cf": "Utworzone z tego wątku",
   "8f6d43742110dd63": "Powiązane przez agenta",
-  "a3d03da7c8b9912e": ["powiązano", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "powiązano",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Znalezione w stacku",
   "edd5611a96a67013": "Odrzucone",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
@@ -17405,7 +17433,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -18255,7 +18288,6 @@
   "40ac2ccd1592697e": ["Śr. ", ["average"], "%, szczyt ", ["peak"], "%"],
   "5d425a19a50fc757": "Okres historii procesów",
   "2c6975d322e1d722": ["Sprawdzono ", ["time"]],
-  "5366f6bf29b3653b": "Nie udało się otworzyć folderu logów.",
   "cb0baf7653941ff9": [
     "Wysłać SIGKILL do procesu ",
     ["pid"],
@@ -19005,7 +19037,6 @@
   "b5efb85b6c107222": "Anuluj nowy skrót klawiszowy",
   "e742dda6f2e965a4": "Nowy skrót klawiszowy",
   "a6b2496af352c6c2": "Niektóre skróty może jako pierwsza przechwycić przeglądarka. Aplikacja pulpikowa odbiera je wszystkie.",
-  "ef443da2fcc2c71f": "Plik skrótów klawiszowych nie został otwarty.",
   "d311efa3f66c37c2": "Nie udało się zapisać skrótu klawiszowego",
   "ee67cef9360aadab": "Skrót klawiszowy nie został zapisany.",
   "7654e172ff3b2511": "Nie udało się usunąć skrótu klawiszowego",
@@ -20807,10 +20838,8 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Najnowsza",
-  "cbf6a6bbc17e75e1": "Pokazuj powiadomienie, gdy inny wątek kończy się, kończy się niepowodzeniem lub wymaga danych wejściowych lub zatwierdzenia, gdy ta aplikacja ma fokus.",
   "83ca942c7163904f": "Łącz pasujące repozytoria między środowiskami.",
   "609da998ca13521e": "Kolejność projektów w selektorze projektów na pasku bocznym i palecie poleceń.",
-  "b4c541137a76b351": "Zwiń wątki robocze i monitorowane do sekcji roboczej. Wracają na górę skrzynki odbiorczej, gdy potrzebują Cię. Nudny pasek boczny w Laboratorium nie ma sekcji roboczej.",
   "e815f49e5abedcfd": "Pytaj przed odpięciem wątku z sekcji przypiętych.",
   "41210f99adeeba78": "Wymagaj drugiego kliknięcia akcji archiwizacji w wierszu, zanim wątek zostanie zarchiwizowany.",
   "84f3d2cefc8d2a74": "Pytaj przed usunięciem wątku i jego historii czatu.",
@@ -23206,7 +23235,6 @@
   "6a2627f2d443b9d1": "Żądanie",
   "4e2cda7e59c8b279": "Ograniczone",
   "f2c2d92538d121a6": "Niepowodzenie",
-  "615d2fdc0a93bb24": "Obudzony",
   "3289313a9cc92802": "Gotowe",
   "915c92ecde05b381": "Oczekujące",
   "231c9f85d96ddef0": ["Zgłoszenie ", ["key"], ": ", ["title"], ", ", ["state"]],
@@ -23254,7 +23282,6 @@
   "5c3e33c17a1c7cf2": "Obudź",
   "f8fec76a8dea38d4": "Niewysłany szkic",
   "b0b811c800c8af57": "Odepnij wątek",
-  "4851fe12e61ec84b": "Ukryj powiadomienie o obudzeniu",
   "4fca00950ff1db87": "Ponowne generowanie tytułu",
   "467c8192b9726ba6": "Cofnij dokończenie wątku",
   "9e8470dfcf1004d6": "Dokończ wątek",
@@ -25430,8 +25457,21 @@
   "a0a40e4f3b7652dd": [["label"], ": wpisy"],
   "6bfbb7478e35f0f6": "słownik",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" przez ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " przez ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
   "c626556267b04869": "Nie wysłano podyktowanej wiadomości. Zabezpiecz lub usuń klucze w pierwotnej wersji roboczej i wyślij ponownie.",
@@ -25455,11 +25495,21 @@
     " w ustawieniach Kontroli wersji."
   ],
   "a21254b9f28477f8": ["Konto ", ["label"], " dla ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Domyślne (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Domyślne (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Domyślne",
   "9074ac3bf0bf490a": [
     "Ten login nie jest już zalogowany, więc ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " używa konta domyślnego."
   ],
   "4e1b110c75783939": "Usuń nadpisanie",
@@ -25474,5 +25524,808 @@
   "db7510b9fd01d062": "Nadpisania",
   "4b0d04596075e4c8": "Każde repozytorium używa konta domyślnego. Dodaj nadpisanie, aby użyć innego loginu dla właściciela lub repozytorium.",
   "1c62629150f90c20": "Wszystkie repozytoria tego właściciela",
-  "d474542c17ada902": "Dodaj nadpisanie"
+  "d474542c17ada902": "Dodaj nadpisanie",
+  "24cfd3b629391923": "Set T3CODE_VSCODE_REMOTE_CLI to true or false in the server environment.",
+  "f78f88211c36eb5c": [
+    ["editor"],
+    " is unavailable (code 69). Open a window connected to this environment and try again."
+  ],
+  "4878f3f6701f3fa1": [
+    ["editor"],
+    " returned exit code ",
+    ["code"],
+    ". Run its command in the environment terminal for details."
+  ],
+  "849518541ff69305": [
+    ["editor"],
+    " did not respond. Check that its window is connected to this environment and try again."
+  ],
+  "b78313b283a4350a": ["This environment does not support opening ", ["editor"], "."],
+  "b1bd6b9e824ba8bb": [
+    "The environment could not find ",
+    ["editor"],
+    ". Check that its command is installed and on PATH."
+  ],
+  "f1d19fd39ffdcad8": [
+    "The environment could not start ",
+    ["editor"],
+    ". Check that its command can run in the environment terminal."
+  ],
+  "f297e75314e39ef5": [["editor"], " cannot open this path."],
+  "3318449f3195a345": "The editor command failed.",
+  "0cfd4c4fa40914f6": ["Waiting for ", ["editor"], "…"],
+  "544a73e62968014d": "Failed to open editor",
+  "461d35fc862d9fc5": "Open Fogbugz Cases",
+  "27fa58af594047df": [
+    "FogBugz #",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "0e3c2e98dc8008a2": "Fogbugz-Cases",
+  "7407bc96c18b7297": "FogBugz-Case-Git",
+  "af6cd157e448016e": "Open Git files for the linked FogBugz case.",
+  "742c4945ed7c7fcb": "Link this thread to a FogBugz case and allow source control access to open its Git files.",
+  "a9c296b54fdd7a38": "Browse FogBugz cases mapped to this project.",
+  "b0c7dade2be8333f": "Browsing cases requires a saved thread in a project with a FogBugz mapping.",
+  "e13121c85b52f04a": "Unknown project",
+  "41fe7e665edfed60": "Idle 24h",
+  "941604b37c2cfd82": "Idle Projects",
+  "0325345a208bc875": "Active",
+  "0308bab3285da649": "Snoozed",
+  "8e4718c779c60cce": "Settled",
+  "53a81a954c022ddf": "Source removed. This comment retains the last known snapshot.",
+  "4972344eb817ceb9": "Source changed. This comment cannot be assigned to the current lines.",
+  "ae2e269171033ca8": "Auto-redeem banked reset at 0% weekly limit",
+  "30427ff2dfe7316c": "Auto-redeem at 0%",
+  "d602f784040d3ff0": "Redeem a banked reset when a Codex account has no weekly allowance left. Applies to all Codex accounts on this environment, even when the picker is closed.",
+  "27f507c8e30bf27c": ["FogBugz #", ["wert1"]],
+  "3dbf9fff6496e3b4": "Zezwól na dostęp w przeglądarce i wróć do T3 Code.",
+  "d59809d9fd74cccc": [["wert1"], "% remaining"],
+  "f6389ba103358496": [["wert1"], " (local time)"],
+  "610b900c9986d9aa": "not reported",
+  "4d93393334a6b546": [
+    "Next banked reset expiry:",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "be581efe6fbdd4a3": "Szerokość czatu: Szeroka (przełącz na Pełną)",
+  "c6ac4ae6eef2fe3e": "Szerokość czatu: Pełna (przełącz na Wygodną)",
+  "641df02436bff6b6": "Szerokość czatu: Wygodna (przełącz na Szeroką)",
+  "1f14011de2815e3b": "Could not reorder queued message",
+  "9054514b005f058b": [
+    "Reorder queued message ",
+    ["position"],
+    " (drag or use the up and down arrow keys)"
+  ],
+  "4b64cea7efae1483": "Model at capacity",
+  "0d960efcf68b81d8": "Automatic retry cancelled. Use Play to resume.",
+  "4a6cf0e4c3d65bba": ["Retry with the same model ", ["wert1"]],
+  "6ba2ca15c57b239f": "Use Play to retry with the same model",
+  "b20c3b25a9724e41": "Schedule retry",
+  "f60017faedb21d64": "Could not refresh review comments.",
+  "d5ea0941e51a2dad": "Source changed. This comment refers to the selected snapshot, not the current lines.",
+  "458017c498c3949b": "Save comment",
+  "30f6db03422ec848": "Comment",
+  "8e999a3e77c6d9cc": "New file",
+  "b746ff89419e03ef": "New folder",
+  "6e3d04009c3db4c5": "Upload files",
+  "07f87b1a908f47cd": "Upload case files",
+  "c3fa29db243342d6": "Delete selected",
+  "ae259a8bf2cb18e4": "case root",
+  "4167a285838b21b5": [
+    "Drop files into ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "c4a582ac708e8505": "Commented lines were removed.",
+  "6227f999a24018c9": "Comment location could not be identified.",
+  "2c85512d74b11108": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "Last known location: ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "b6ea58668f6f63ae": [["hours"], " h"],
+  "ab5b25667dbd0fd3": "Customer approval",
+  "d3e8380e9f1c2c6a": "Billable XT hours",
+  "fd419ee3f8096cce": "Remaining budget",
+  "afde7346591ef3e9": "Total estimate",
+  "e6a05cec2b96b026": "Total XT hours",
+  "4c331fa58c5c431b": "Remaining effort",
+  "dddc4d0cae2a4ff2": "Of which this month",
+  "a04ed429e27ab7ed": "Over target",
+  "202399eb383f98b8": "Billable share",
+  "33568dfce3d7d8f9": "Billing rules",
+  "b8280dcc9dac7ca8": "Title",
+  "bad8bbecdafdfe0a": "Category",
+  "c8ddc6f50f377d91": "Area",
+  "8b3238586d385263": ["Prio ", ["id"]],
+  "a4627c1533e29c7d": "Priority",
+  "3e657d5982a0c332": "XT project",
+  "3d7fd45f09306ed2": "Metadata review is queued.",
+  "d5260bf7c1ccf412": "Metadata suggestions are currently being generated.",
+  "3e9cc913653a1e25": "Automatic metadata review failed.",
+  "ef1f3cbd006d5f29": "Automatic review produced no changes.",
+  "2006c6feea5b2b28": "Initial review pending for externally opened case.",
+  "1b9a4295a3f98d63": "Initial review & metadata suggestions",
+  "dd6df3e964da5536": "Apply all",
+  "1931bc876b7377f1": "Field",
+  "b476228f558fab19": "Suggestion",
+  "e321d312eb7386a8": "Apply",
+  "927cb48154a25f55": "Matches",
+  "f4edc93b154d3800": "Thumbs up",
+  "d35cb9dbe763a903": "Thumbs down",
+  "b7ce6f3b526cf561": "Laugh",
+  "be9e36a794d1ff4c": "Hooray",
+  "a546ef12380b0503": "Confused",
+  "dd1b83ddc99d5efb": "Heart",
+  "8a09825edf25b8cf": "Rocket",
+  "2bab4ffeb37ee224": "Eyes",
+  "d5bf3f2765547072": "Nie udało się przygotować pobierania. Kliknij, aby ponowić.",
+  "c56b684d9ded696f": "Ponów podgląd obrazu",
+  "e7766a568223bea8": ["Ponów podgląd obrazu dla ", ["name"]],
+  "61a3d1ef248832b0": ["Pobierz ", ["name"]],
+  "353896a3e1940ac9": "Add reaction",
+  "19334d85b1f0d118": ["Toggle reaction ", ["key"], " (", ["count"], ")"],
+  "6bc16c2986fda4d3": "Link copied",
+  "e7afceaea2046e5e": "Copy link to event",
+  "08c1b8f5844626ea": "Make entry public",
+  "8ae7cf6a0b6bb9d2": "Mark entry internal",
+  "e0f215427c7617fd": "Unpin entry",
+  "c586ea8277872c2e": "Pin entry",
+  "76cb1a8d4a5f86a9": "Edit entry",
+  "011669735161314a": "No email",
+  "72f580fbd04bdc17": ["Edited by ", ["name"], " · ", ["date"]],
+  "f4b7ca19f5d091dc": ["Notified ", ["date"]],
+  "02319755723f057d": "Edit entry text",
+  "b67dfd6af7548dc9": "Pinned",
+  "e9ad4262becf4128": "Internal",
+  "c19f58101bdffccf": "Pinned above",
+  "a10bf329100ea70f": [
+    "Notification confirmed",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f510356291976f4f": "Undo",
+  "5a024bcc743beb2d": "No email",
+  "122024321e4712dc": "Make entry public?",
+  "fa130be19b4c5085": "Mark entry internal?",
+  "e182c7a96cd84b27": "External users with access to this case will be able to read this entry.",
+  "a67432740242d9ab": "This entry will only remain visible to internal MGGM users.",
+  "5ed091b07eb4998f": "Could not read the case file",
+  "d2edc415f0bc99ca": "Could not update case Git.",
+  "37b5d7d698b69808": "Could not change case files.",
+  "bdad9fd4e99a5100": "Drop individual files. Create folders in the case file tree first.",
+  "062b8eed40bfa7d4": "Could not upload case files.",
+  "c441c0dd8001be66": "Case Git actions",
+  "701b84bc6a965cdf": "Save or discard the open file before using Git actions",
+  "ef864b6266b0c778": "Commit case files",
+  "45a30d7b2d30c6d1": "Revert case files",
+  "9f933b078363015e": "Commit all local file changes and publish case commits to FogBugz.",
+  "0b73e84b014f9b9d": "Discard all uncommitted changes in this case checkout, including new files. Existing commits and ignored files are kept.",
+  "f1158f09a67a1b00": "Commit and publish",
+  "9a20c6727305701e": "Delete case files",
+  "ab7321d8f4380439": "Source control permission is required to prepare case files.",
+  "0fde65c945c07df5": "Loading case…",
+  "7cad8afca4cb2613": "Link this thread to a FogBugz case to open its Git files.",
+  "8c138bbd91923a5c": "Preparing case Git checkout…",
+  "bd1e7e958a9d2fc2": "Updating case files…",
+  "17c26fc7cf2118fc": [
+    {
+      "t": "GitCommitHorizontal",
+      "i": 1
+    },
+    "Commit…"
+  ],
+  "c5acc39f514ca83d": [
+    {
+      "t": "RotateCcw",
+      "i": 1
+    },
+    "Revert…"
+  ],
+  "4abf3b3c1b2ab5fd": [
+    {
+      "t": "RefreshCw",
+      "i": 1
+    },
+    "Update"
+  ],
+  "a6b82cca5ecfd8bf": "No uncommitted changes.",
+  "2e463c1f880b8d56": "Commit message",
+  "41725f845a545da7": [
+    "Delete “",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "” and any files inside it from this checkout?"
+  ],
+  "191813e361510776": [
+    "Name in ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "eac377ff1364a214": "Restricted case",
+  "4adb23fd9205c99d": "Parent case:",
+  "eb4b9b73ea66e93d": "Duplicate of:",
+  "49556fb738b484c1": [
+    "Subcases (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " open,",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " closed)"
+  ],
+  "652255f3890bec92": [
+    "Subcases (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " open)"
+  ],
+  "ef8d641cced5586a": [
+    "Show ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " closed subcases"
+  ],
+  "088ddb6891237532": "Related cases",
+  "baa83ebc9ffd7909": "Duplicates",
+  "f00d3f7450ec43c1": ["Remove label ", ["name"]],
+  "911cf331aff7a987": "Edit labels",
+  "ac9919c76e32545f": "Filter labels…",
+  "25d309041cc0946d": "Filter labels",
+  "383b6b56a48ebe64": "No matching labels",
+  "1c5c9c9f9ad34439": "Select environment",
+  "f8ff2c052af40374": "Unable to open FogBugz case",
+  "09efddc760721447": "Unable to process the case",
+  "4aeef44c63c19409": "Search cases",
+  "3303d42b82b70527": "Case status",
+  "7b0aa21dde485b57": "Open",
+  "d6aea0c65ecc78f6": "All statuses",
+  "4ca6604763ab9ec4": "Assignee",
+  "912f90683037b440": "All assignees",
+  "b048429471fd8170": "T3 project",
+  "c135f8b7d943ef9f": "All linked projects",
+  "30819c389259381d": "Refreshing cases…",
+  "94bb71ae57ca14f4": "Loading cases…",
+  "ed4d703e9281dbeb": ["Case actions for #", ["wert1"]],
+  "ee71a2d27ef992ee": "Fogbugz Cases",
+  "07f6ddc377d4d9a1": "Connect to an environment to load cases.",
+  "d05f56d2129e990b": "Search",
+  "987796c2241442d7": "Closed",
+  "3b5c47a544990370": "All statuses",
+  "95b3315d03ef3288": "Assigned to me",
+  "166dce8b067ef85d": "All assignees",
+  "e50d2e59f203338e": "All linked projects",
+  "a3cd3aa772e07082": "Connect FogBugz",
+  "a54836e7e9eb638b": "Set up your account in Settings > MGGM.",
+  "ac9afec38998fed1": "Link a project",
+  "4fa6427dbfeb451a": "Assign a FogBugz project or group in Settings > Projects.",
+  "16b6ac1fed3f7de1": "No matching cases",
+  "c4a3236b92f236c3": "Change the search or filters, or refresh the list.",
+  "db89367b182189de": "Priority",
+  "95cbbe8d3c13e8f2": "Assigned to",
+  "e29aa628f19225cf": "Opened",
+  "e74a14ffc15ecb32": "Notified",
+  "fa1c5fb0735a6288": "Last modified",
+  "3eb056e2fa28f34d": "Showing the first 200 results. Narrow your search.",
+  "de52a93eb2ceb456": "The case changes could not be saved",
+  "33daf35a0a576a16": "Attachment limit reached",
+  "c2873db5bf5e76ad": ["At most ", ["count"], " files can be attached per update."],
+  "9f1228f1f000f535": ["Only ", ["count"], " more files could be added (maximum ", ["max"], ")."],
+  "d5be79975701ba8e": "Invalid file name",
+  "76b885b0248ff794": "Empty file skipped",
+  "1bd8889e42256a47": "File too large",
+  "3fd71dddc184a4af": [["name"], " exceeds the 25 MB limit."],
+  "c502582a59aaa388": "Total attachment size exceeded",
+  "f6c181f106dc303f": [["name"], " exceeds the 50 MB total upload limit."],
+  "56f89721e017bae4": "Some files were skipped to stay within upload limits.",
+  "194b1b0c69f90694": "Wklejony obraz",
+  "c457420390084256": "Komentarz jest za długi",
+  "e9fad8791452206a": "Usuń część tekstu przed wklejeniem kolejnego obrazu.",
+  "4db435a41a694b8d": "Nie można załączać folderów",
+  "2f8e2192abf489a0": "Zamiast tego wybierz lub upuść pojedyncze pliki.",
+  "2ea973b89d1b4618": "Submit the staged changes below",
+  "82d06dec686af59b": "Optional comment for the staged changes…",
+  "c8f9782b0950ef85": ["Remove attachment ", ["name"]],
+  "cb2ca8c21fc371dd": "Additional notifications are disabled while email notifications are suppressed",
+  "d0fa3495ac037a46": "Hide formatting toolbar",
+  "e4925c8e6c8b511f": "Show formatting toolbar",
+  "b0e0b1024e962937": "Toggle formatting toolbar",
+  "a95d59148e565182": "Internal entry (MGGM only)",
+  "e95134198cefa087": "Internal entry (currently public)",
+  "8851215d8dc4f68f": "Internal",
+  "677f1cba1ec15766": "No email notifications will be sent",
+  "f100f25aaa5f42db": "Suppress email notifications",
+  "be3d21097559f67f": "Saving changes",
+  "73d16aff41ef95c5": "Submit changes",
+  "6c2f03f573d07b91": "Could not save entry",
+  "b8ab9c2c968af43a": ["Prio ", ["id"], " · ", ["name"]],
+  "4c86204b50608099": "Undecided",
+  "20218150405e585d": ["Linked XT case #", ["id"], " has no XT project assigned."],
+  "94ab27105f3345ec": "Internal comments cannot be combined with closing a case.",
+  "5a8a0cd323011f33": "Internal comments cannot be combined with resolving or reactivating a case.",
+  "2713412d2969622f": ["Title: ", ["value"]],
+  "59aafae54cfc49f7": ["Category: ", ["value"]],
+  "e31b0f4b629ce6bc": ["Priority: ", ["value"]],
+  "c4a6c4bf195eade9": ["Status: ", ["value"]],
+  "0fa4c3737eaa7e14": ["Assigned: ", ["value"]],
+  "822b55269edf6e89": ["Area: ", ["value"]],
+  "b9752263cff84488": ["Milestone: ", ["value"]],
+  "63c655c7136edac4": ["XT project: ", ["value"]],
+  "8b5be0007ef7829a": ["XT case: ", ["value"]],
+  "6970a00e5fec60df": ["XT case: #", ["id"]],
+  "f94ea88c352414eb": "Action: Close case",
+  "f781104263fc8312": "Action: Reopen case",
+  "953d794b2451cbe4": ["Notify: ", ["name"]],
+  "32a8e79bf0861fcc": "Additional notifications cleared",
+  "3b0f67d4663c9d57": "Email notifications are suppressed for this update.",
+  "ef3d152d3302fb02": "External recipients removed",
+  "9dd9feac82576e21": "Internal entries can only notify internal MGGM users.",
+  "effb7448d4d23b73": ["Open XT case #", ["id"], ": ", ["title"]],
+  "cc269ad6ff6ec954": ["Open XT case #", ["id"]],
+  "f0768375a0943429": "Hide empty edit events without comments, attachments, or pins",
+  "120a114fe5ea7ad5": "Tidy",
+  "09086ddee9e9c308": "Refresh case",
+  "2cfc0cb73c6bd273": "Case title",
+  "9104f68691654135": "Save title",
+  "344a487f82c3261d": "Cancel title edit",
+  "fa6cca9c8f380a28": "Show compact case details",
+  "5d2ee5c1de9f6b05": "Edit case fields",
+  "28fa54a6f2864ffc": ["Area: ", ["area"]],
+  "93f76c74a9b0da6d": ["Milestone: ", ["milestone"]],
+  "261cc2e27e070355": ["Assigned to ", ["name"]],
+  "dcd6744225423cd0": "Internal case",
+  "93cb187ce0dbb8f8": ["Controlled by linked XT case #", ["id"]],
+  "aceaa4575b05345a": ["XT: ", ["project"]],
+  "b6c40f91b9f83e7a": "Remove XT project",
+  "7dae2366832a44d2": ["Unread notifications: ", ["count"], " · ", ["date"]],
+  "41f39ea5091cdbf1": ["Since ", ["date"]],
+  "8059fd6d9a33a557": ["Release: ", ["name"]],
+  "152f7d955e992db1": ["Test release: ", ["date"]],
+  "c4be51910a92bcad": ["Live release: ", ["date"]],
+  "8b5eb9c6ed9d3aa5": "Unpublished",
+  "10d20295b4fc5655": ["Risk: ", ["risk"]],
+  "37c45bb8d01da8b3": "Unrated",
+  "864a3c4e018e6a72": "Low",
+  "1385dbf1d12edecf": "Medium",
+  "b8a476b047eed214": "High",
+  "fdaf1d1de0dbf627": "Critical",
+  "84ad5f5f6707de6c": ["Test status: ", ["status"]],
+  "55250512f6deb3b0": "Untested",
+  "44d33c7edd1b54b7": "In testing",
+  "90ccec40604a0e75": "Passed",
+  "e5b0aeca2a248364": "Intentionally untested",
+  "0bb3e6f6c82b9bdb": ["Test owner: ", ["name"]],
+  "65a979648265a4f6": "Release details could not be loaded.",
+  "bafd33ad2a47061a": "Pinned at top",
+  "d0607b26f8f5cb18": "Refreshing case…",
+  "4f113bb0bc732b3d": "Clear",
+  "e8280e9009a855ce": "No options available",
+  "e6843bb7f7942888": "This case is unavailable for the current FogBugz account or project.",
+  "d04093938e6ac133": "Correspondent",
+  "bd15123ab4f44191": "Due",
+  "fc05d4fb26dd6f1a": "Tags",
+  "45c4f7021deb9af4": "Computer",
+  "8d1cf7f09c068db0": "Tidy",
+  "657f63d7dd4cfa76": "Area",
+  "d571b96c7464d24e": "Milestone",
+  "490a97736c93818f": "Assigned",
+  "204167c06dc9fb6e": "Status",
+  "04366bd061d7984a": "Close case",
+  "ed55acd3d552ce42": "Reopen case",
+  "c0c08b361db1bc73": "Confirm all",
+  "504184ce6d33fd87": "Pinned entries",
+  "616f567a9633def9": "Empty metadata edits are hidden by Tidy.",
+  "6cd8cd7b81097c73": "Jump to pinned entry",
+  "3c2156c2a803f73f": [
+    "Prio ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f04700434c174637": "Bold",
+  "89e9e823f08dab61": "bold text",
+  "e385758f0b6eff93": "Italic",
+  "4973b63b23b37e28": "italic text",
+  "59b13d75c8811014": "Strikethrough",
+  "680b88d6691bfcb6": "strikethrough",
+  "f3d0cff7f0d0b2b4": "Highlight",
+  "5c678bca4927c0dd": "highlighted text",
+  "d17c7e1ecc217554": "Heading",
+  "24f4ba83258c77c7": "Bullet list",
+  "de02f6f416249674": "List item",
+  "80420869800efa4f": "Numbered list",
+  "db49881381b6b23f": "Checklist",
+  "7bf80b0f25115d02": "Task",
+  "2d43e9bf484c2066": "Inline code",
+  "dbdb82c640c38d87": "code",
+  "b5e22bb307f1cc2d": "Code block",
+  "83e7fe6401f0176f": "Link",
+  "29d77c6d07312789": "link text",
+  "08d3a1bd16f4c921": "Quote",
+  "5cbe2c0769a9da58": "Horizontal rule",
+  "e2c51ea09c10ebe6": "Markdown formatting",
+  "32ab230a3bd58e21": "Edit Markdown",
+  "52017fa8bdbb332d": "Preview Markdown",
+  "a375dcd0b23c850d": "Preview",
+  "ce29fa7b6dc14c50": ["Notify additional users (", ["count"], " selected)"],
+  "4efa1ee481c2630a": "Notify additional users",
+  "e55a8fc050960491": "Filter users…",
+  "84f309b699084467": "Filter users to notify",
+  "d72746b534f6d571": "No matching users",
+  "de7bf3a63c84cee7": "Cust. approval",
+  "8f453f143de3f480": "Unable to prepare FogBugz case files",
+  "0448929c8cea593b": "Link FogBugz case",
+  "bda088aa381199c6": "FogBugz case number",
+  "bcc1469a06cd3b7f": "Open FogBugz case",
+  "51d40d135f82d3b5": "FogBugz-Case-Git",
+  "1b3eb59ee8a6b934": "Unlink FogBugz case",
+  "0e6d90e91e4c3ec5": "Link case",
+  "0e473c7f86d4c5b7": "Search case # or title…",
+  "302984298bc34214": "Search XT case",
+  "26e9ee81781faba9": ["Remove XT case (#", ["id"], " ", ["title"], ")"],
+  "a5743e0c8829a060": ["Remove XT case (#", ["id"], ")"],
+  "8be16b716804ce3c": "No XT project assigned",
+  "18e2a7fa7b3670c9": "No matching XT cases",
+  "e921dc581c9348af": "Insufficient permissions to stop XpertTimer",
+  "8a912dc361bb7a02": "Stop XpertTimer",
+  "5de7fe9fa2a6a253": "Insufficient permissions to start XpertTimer",
+  "32f0809000be604b": "XpertTimer cannot be started for this case right now",
+  "22d02a64493b2d05": "Start XpertTimer for this case",
+  "2da3bd1112fc5fa2": "Could not start XpertTimer",
+  "4728d9c82ddf95ae": "Could not stop XpertTimer",
+  "04d5f5c4335514b8": "XT-Stop",
+  "2f1ac4d804dc7e48": "XT-Start",
+  "4df6cff5c5652558": "Back to issue list",
+  "bbe9c6ce9086625c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tracker"],
+        "other": [["count"], " trackers"]
+      }
+    ]
+  ],
+  "dee82fdabed40f5b": "Select a tracker to show issues.",
+  "0483c786f1beff93": "Added to a new thread",
+  "dcd05b11fee69b22": "Auto-Link Single Case Reference",
+  "999531565c4ceb03": "Automatically links an unlinked thread when a prompt names one unique accessible FogBugz case, including reading and analysis. Existing links stay unchanged unless replaced explicitly, and manually unlinked threads remain unlinked.",
+  "51c77148ac51eb72": "Auto-Settle on",
+  "e3d883448fa733f4": "Auto-Unsettle On reactivate",
+  "48eb4c78a6117cd5": "Auto-Analyze New Cases",
+  "042336975868e2b7": "Starts an analysis-only agent run for newly created cases assigned to you, or also after a later assignment. Uses the project's default model and may incur costs.",
+  "4a87c6774076107c": "Select a default model for this scope to run automatic case analysis.",
+  "1ced3e2f40361dd6": "Case-Git checkout folder",
+  "fbccb86fd54dc813": [
+    "Absolute or project-relative path. Threads share ",
+    ["folder"],
+    "/FB12345; empty keeps per-thread checkouts. For SVN projects, adding this folder to svn:ignore is recommended."
+  ],
+  "b2902e7cd64fee60": "Separate per-thread checkouts",
+  "5917bf4419cd7bec": "Use an empty value or a directory path that is not a filesystem root and does not contain control characters, .git, or .svn.",
+  "35be0309491c34c8": "FogBugz project or group",
+  "f6db4e15d7516603": ["FogBugz project for ", ["wert1"]],
+  "2e17df79c02c38bb": "FogBugz project",
+  "e72ec8d2f83c42ef": "Loading projects…",
+  "90a98f45e53a1694": ["Group: ", ["wert1"]],
+  "3be48e3c3a1dc031": "FogBugz area",
+  "48779dafeda38057": ["FogBugz area for ", ["wert1"]],
+  "ad1a8a95b6ff970c": "Loading areas…",
+  "a89aaca9ad3c46e0": "All areas",
+  "92fbedc3a6887266": ["Area ", ["wert1"]],
+  "0ee44694148257bb": "Not linked",
+  "6e1e917ff887e8e8": [
+    "Group: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b326bad60cfa2e2d": "Set up connection",
+  "3530fabda9aa918a": "All areas",
+  "172bfe04ae12e57f": ["Connected as ", ["wert1"], "."],
+  "e49918b37679f2a3": "Base URL",
+  "65992c23775a4e6e": "FogBugz base URL",
+  "57a8c3edc4994b2c": "Account E-Mail",
+  "78755feefc3d2b49": "FogBugz account",
+  "0f4c779ff9a06fad": "Password (optional)",
+  "53830e86a134ef7a": "Changing the account clears its project and thread links.",
+  "f6e58dc5fb982734": "Sign in with your existing FogBugz account.",
+  "ac88907203588ca5": "Leave empty to keep your current sign-in. Changing the URL keeps your project and thread links.",
+  "3a2026e4aad57ec1": "FogBugz password",
+  "c5601c9f03589eea": "Account password",
+  "1300841dfcea3fce": "Keep current sign-in",
+  "f676a55179fab934": "Enter your password to save these connection changes.",
+  "a3bf83ec36b3d992": "Unsaved connection changes. Save changes to apply and verify them.",
+  "85331697e1558285": ["Connection verified: ", ["wert1"], "."],
+  "3fd5dabe31f9e23e": "Disconnected. T3 threads and FogBugz cases are preserved.",
+  "5e382e79f8783797": "FogBugz compatibility",
+  "e556c178a9047c22": "FogBugz automation",
+  "7de703a696b1aabd": "Sign in again to reconnect FogBugz.",
+  "94bb59ea3b00f802": [
+    "Could not check integration features:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Use Test connection to retry."
+  ],
+  "e21546f5558d80e1": "Integration features have not been checked. Use Test connection to check this FogBugz version.",
+  "81eaf5657dab6a90": "Project groups are not supported by this FogBugz version. You can link individual projects. Existing group links are preserved but cannot load cases until FogBugz is updated.",
+  "e98d3d994321409f": "Automatic browser sign-in is not supported by this FogBugz version. Sign in directly in the Browser panel.",
+  "d1ef0fa93f3ecf89": "Case-Git is not supported by this FogBugz version. Threads and cases remain available; case files and automatic file synchronization require a FogBugz update.",
+  "6f7ec4827dd45a9d": "All integration features are supported.",
+  "eda8829bc2a872d7": "Update FogBugz to enable these features, then use Test connection to check again.",
+  "6f46a9515d8891b3": "Workplace maintenance succeeded.",
+  "a3a5204a29b9c28f": "Skipped: default maintenance script was not found on this environment.",
+  "908b1f5be478cebb": "Skipped: maintenance script is empty.",
+  "86b7193afaab9d6a": "Skipped: pd-secrets cache is disconnected.",
+  "121f06ecb4fb63d3": "Workplace maintenance failed.",
+  "8a8767b4dae9aa3e": "Run maintenance now",
+  "8415d381c23debc5": "Execute the configured maintenance script immediately on the selected environment.",
+  "c7833cf9956f8ca1": "Running…",
+  "ee3624f690dee81b": "Run now",
+  "4802c448cd6ab4e7": "Allow browser sign-in via pd-secrets",
+  "7695e3c9197cfa71": "Only use with a trusted agent and login page. Filled credentials can be read by both. Applies to the selected environments.",
+  "43a81b8b1e8cbb7e": "Workplace maintenance",
+  "cfb62ee55c92b3ee": "Disabled because the maintenance script path is empty.",
+  "d48a65868671bde7": "Runs the maintenance script on server startup and daily at 06:00 and 13:00 local time while pd-secrets is connected.",
+  "d9e35771d6cb3488": "Reset automatic workplace maintenance to default",
+  "ae926c096cea9e32": "Automatic workplace maintenance",
+  "a665c6253247323b": "Bash script on this environment, run after pd-secrets sign-in, automatically when enabled, and on demand. Use an absolute path or ~/; leave empty to disable.",
+  "52cd20e58ff9ad2f": "Reset maintenance script to default",
+  "0617a8a72073b7e7": "Maintenance script",
+  "d0fec79d03593c68": "No script (disabled)",
+  "822e09e16c923e76": "Redeem a banked reset during its last hour before expiry, even when the model picker is closed. Applies to Codex accounts on this environment.",
+  "f1f7b7fabec917be": "Reset Redeem expiring banked resets to default",
+  "3f4ee4f1f2cdc881": "Redeem expiring banked resets",
+  "c68cec0232ee1b47": "Layout",
+  "8419493c5dfd823b": "Group idle threads by activity and project, with compact project cards and group separators.",
+  "33066c8032178abf": "Reset MGGM thread layout to default",
+  "d8138267d3c27562": "MGGM thread layout",
+  "d7fe1a6fd0592313": "Show a shortcut to the FogBugz case list below the thread list.",
+  "b3a1fe86e92da3e7": "Open the linked FogBugz case from the thread panel in the native case tab instead of the browser.",
+  "60e9149a54740732": "Show the linked FogBugz case title instead of the thread title in the thread list.",
+  "434915e874965c0d": "Group threads linked to the same FogBugz case into activity-sorted folders using the case title as the folder heading and each thread's own title inside.",
+  "01ad563732dfdce7": "Bash script on this environment, run after successful sign-in, on startup and schedule when automatic maintenance is enabled, and on demand. Use an absolute path or ~/; leave empty to disable.",
+  "03d79bb8b9edd6b8": "Reset pd-secrets post-login script to default",
+  "3fae0e00884a7003": "Post-login script",
+  "a0d9fbe271921bcd": "No script",
+  "0c5afc9f6162da06": "Monthly weekdays are not available here",
+  "344e4c924711dded": "Update this environment to schedule a weekday of each month.",
+  "ccd1176d1d1ca762": "Repeat",
+  "992b0261cac02b65": "Week of month",
+  "652b56316179c8ac": "Every week",
+  "dc78be349533a155": [["wert1"], " of every month"],
+  "81be1b0bf35f07dd": "Every week",
+  "05f222ceee3c5845": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of every month"
+  ],
+  "d06721b6db7a79ce": "Fogbugz global case list",
+  "c2dcbea0c541393d": "Open FogBugz case in native tab",
+  "dbd92da5c845f6cc": "Enforce case title as thread name",
+  "4985debece043307": "Group threads by FogBugz case",
+  "e04c8a27ea78e565": "Seconds before showing a slow-request warning. Set to 0 to disable.",
+  "7a51d607a2dfddcc": "Reset slow request warning threshold to default",
+  "f2a4a5a00dbe8d07": "Slow request warning threshold (seconds)",
+  "7a5d47719b0066d6": "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.",
+  "81f9aef206924545": "Minutes before retrying a model-capacity stop with the same model. Set to 0 to disable. Play resumes immediately.",
+  "b4f130a07c261df3": "Model capacity retry delay (minutes)",
+  "27eb86947e6c478e": "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.",
+  "5173f0eb2ea9d0ef": "MGGM",
+  "83a1f2801b165bc4": "Model capacity retry delay",
+  "33eaa46d6f79046e": "Slow request warning threshold",
+  "f98d905ccc6bab15": ["pd-secrets sign-in interrupted on ", ["wert1"]],
+  "02ba06c57621dbac": "The environment disconnected.",
+  "e43fbf346d427816": ["pd-secrets is disconnected on ", ["wert1"]],
+  "ed783bee4b920a0a": "This session cannot manage environment credentials.",
+  "600cdb683e8f07bb": "Could not check pd-secrets",
+  "41dd8357cd7c29a4": "pd-secrets is connected",
+  "9dc1bfdf18d6b232": ["pd-secrets is connected on ", ["wert1"]],
+  "0fce4039ba23c92d": ["pd-secrets setup failed on ", ["wert1"]],
+  "474f9d8e7aad9f6e": ["Could not sign in to pd-secrets on ", ["wert1"]],
+  "e50863f45dc58b12": "pd-secrets TOTP",
+  "972a2511abf90041": "pd-secrets password",
+  "865e4136c2f8c7a4": "Signing in to pd-secrets",
+  "3d039be2d3377e8f": "Sign in to pd-secrets",
+  "5ca65237e00c109b": "TOTP code",
+  "e43d7953c3ad6d12": "Password Depot password",
+  "9594f30f02de153c": "Waiting for the environment to reconnect.",
+  "b90a8b5b91f7245a": "Verify code",
+  "1a6824712d2c0e1d": "check failed",
+  "8ccc8bdc63dc2f37": "Signing in and completing setup…",
+  "62f00defec23cc38": "Continue in background",
+  "ac9c86983326c9cc": "Fogbugz Cases",
+  "dbbe67d0d686dcdf": ["XT conflict: ", ["count"], " running"],
+  "822c9c2ff6f1588c": "XT paused",
+  "90957504ddd6fbab": "XT active",
+  "eb1e078ef6b177eb": ["XpertTimer details (", ["duration"], ")"],
+  "2641e96ead74fb75": "Synced",
+  "5d3ae92a6dc179e0": "Sync pending",
+  "4877fe7dccdbdc37": [
+    "Today: Σ ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "15925d523f2e5f8c": "Stop",
+  "c1792bc2cfdda8d8": "Last activity",
+  "d7a1fea92554999b": ["Dismiss ", ["wert1"], " notification"],
+  "f637d01a31d66e22": ["Dismiss ", ["status"], " notification"],
+  "415f50aed222f952": [
+    "Dismiss ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " notification"
+  ],
+  "8bb19a7af2059019": "Open Codex Forecast",
+  "f195717578448b92": "Click to open Codex Forecast.",
+  "9a5460f0c4696454": "Loading forecast…",
+  "50808fc67519b381": "Forecast unavailable. A current estimate could not be read.",
+  "abd81e36a7011f0a": "Codex reset forecast",
+  "a38d690696263d51": "Statistical estimate, not a guaranteed reset.",
+  "09554224cf218fd1": "Chance within 24 hours",
+  "295cab950966530e": [
+    "Chance within ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " hours"
+  ],
+  "6ec044d9735311ca": "24-hour uncertainty range",
+  "4ae8e4d3e5697023": [
+    "Last reset:",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "time",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "9e992d3a278d060e": [
+    "Time since last reset:",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "6f9b863fe10acb42": "Last reset: not reported",
+  "2f17bc647af26328": [
+    "Forecast from",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "time",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "(local time). Updated every 60 minutes."
+  ],
+  "5f5d1a5f4aef71ab": "LunarWerx forecast of additional Codex resets. Separate from your regular account reset.",
+  "e979bc9617bccf6d": "Usage details",
+  "3abfe644f28d2773": "Click for usage details.",
+  "790fdc66777516f9": "Combined percentage unavailable: plan capacities are unknown or not comparable.",
+  "d556d2b6168ed87b": "No account-wide seven-day limit reported.",
+  "3f9a776fd140dacb": [" · ", ["wert1"], " accounts, weighted by plan allowance"],
+  "d504d986b8a91988": "Weekly period elapsed: not reported",
+  "b6edf273550d5e23": ["Weekly period elapsed: ", ["wert1"], " of 7 days", ["wert2"]],
+  "ae38083cbf146bb3": ["; ", ["wert1"], " periods not reported."],
+  "f3b7e503b365985f": "Banked resets: not reported",
+  "050a94d65d6a0f6b": ["Banked resets", ["wert1"], ": ", ["wert2"]],
+  "5c51d253478737dc": ["; ", ["wert1"], " accounts not reported."],
+  "fe594a401d20606f": ["Reported reset ", ["wert1"], "; awaiting updated limits."],
+  "9fba3d28c161bd14": ["Next regular reset: ", ["wert1"], " (local time)"],
+  "4dbfc13da528667d": ["Reset ", ["wert1"]],
+  "ffe4d06d48a9b9d7": "Reset not reported",
+  "0ce7cd06301a3313": "Plan capacity unknown",
+  "7cb3ad0288526eac": [["wert1"], "× Plus allowance"],
+  "dec82b202f0e6270": "Period not reported",
+  "7003d8efaae61117": [["wert1"], " of 7 days elapsed"],
+  "78e96c80d372812a": [" · ", ["wert1"], " banked resets"],
+  "e3fd81b194924e38": ["Updated ", ["wert1"], ["wert2"], ". "],
+  "58c3b51296e2be6e": "Weekly limit, all accounts",
+  "4d6c3db485bbd9e9": ["Weekly limit, ", ["wert1"]],
+  "1adcb13cb72e241e": "Next banked reset expiry: ",
+  "49d7ca509eb37b83": [
+    {
+      "t": "time",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "(local time)"
+  ],
+  "64ea7215ab28ef1a": [
+    "(",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% remaining)"
+  ],
+  "8e6357ffc378b013": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": weekly limit unavailable"
+  ],
+  "0e4537e499b33191": "Outer ring: weekly allowance remaining. Inner segments: seven days elapsed. +N: banked resets."
 }

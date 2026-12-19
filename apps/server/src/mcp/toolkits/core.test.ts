@@ -34,6 +34,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
+import { FogBugzService } from "../../fogbugz/FogBugzService.ts";
 import * as ServerConfig from "../../config.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
@@ -217,6 +218,18 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
 
 const layerThreadServer = (options: CoreSupportOptions = {}) =>
   McpHttpServer.layerThreadToolkit.pipe(
+    Layer.provide(
+      Layer.mock(FogBugzService)({
+        thread: (threadId) =>
+          Effect.succeed({
+            threadId,
+            projectId: ProjectId.make("fogbugz-project"),
+            caseId: 42,
+            title: "Linked case",
+            url: "https://fogbugz.example/default.asp?ixBug=42",
+          }),
+      }),
+    ),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerCoreSupport(options)),
   );
@@ -1036,6 +1049,7 @@ it.effect("discovers workflow stop targets and requires orchestration capability
       );
     expect(read.isError).toBe(false);
     const result = yield* decodeThreadReadResult(read.structuredContent);
+    expect(result.fogbugz).toMatchObject({ caseId: 42, title: "Linked case" });
     expect(result.items[0]?.subagentId).toBe(subagentId);
     const call = (invocation: McpInvocationContext.McpInvocationScope) =>
       server

@@ -104,11 +104,13 @@ const threadLinkPickerThreadsAtomFamily = Atom.family((environmentId: Environmen
 export function ThreadLinkPicker({
   environmentId,
   pending,
+  includeThread,
   isLinked,
   onSelect,
 }: {
   environmentId: EnvironmentId;
   pending: boolean;
+  includeThread?: (thread: EnvironmentThreadShell) => boolean;
   isLinked: (thread: EnvironmentThreadShell) => boolean;
   onSelect: (threadId: ThreadId) => void;
 }) {
@@ -130,8 +132,10 @@ export function ThreadLinkPicker({
   const projectNameFor = (thread: EnvironmentThreadShell) =>
     projectNames.get(scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)));
   const matches = threadLinkMatcher(query);
-  const { candidates, matchesElsewhere } = threadLinkCandidates(threads, environmentId, (thread) =>
-    matches(`${thread.title} ${projectNameFor(thread) ?? ""}`),
+  const { candidates, matchesElsewhere } = threadLinkCandidates(
+    filterSearchableThreads(threads).filter((thread) => !includeThread || includeThread(thread)),
+    environmentId,
+    (thread) => matches(`${thread.title} ${projectNameFor(thread) ?? ""}`),
   );
   const notice = threadLinkPickerNotice({
     localPending: localSearch.isPending,

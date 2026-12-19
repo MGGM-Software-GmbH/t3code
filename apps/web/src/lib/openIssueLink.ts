@@ -1,10 +1,13 @@
 import type {
   EnvironmentId,
+  FogBugzConnection,
   IssueTrackerConnectionList,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { resolveIssueLinkTarget } from "@t3tools/client-runtime/issue-links";
+import { parseFogBugzCaseUrl, resolveIssueLinkTarget } from "@t3tools/client-runtime/issue-links";
 import { useNavigate } from "@tanstack/react-router";
+import { AsyncResult } from "effect/reactivity";
+import * as Option from "effect/Option";
 import type { MouseEvent } from "react";
 
 import { readIssueListPreferences } from "../components/issue/issueListPreferences";
@@ -12,6 +15,7 @@ import { ISSUES_PANEL_REF, PULL_REQUESTS_PANEL_REF, useRightPanelStore } from ".
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readProjects } from "../state/entities";
 import { environmentServerConfigsAtom } from "../state/server";
+import { fogbugzEnvironment } from "../state/fogbugz";
 
 /**
  * Opens an issue link beside the thread, and says whether it did. Anything else — a host no
@@ -31,9 +35,10 @@ export function useOpenIssueLink(
   targetUrl: string,
   targetEnvironmentId?: EnvironmentId,
   trackers?: IssueTrackerConnectionList,
+  fogbugzConnection?: FogBugzConnection | null,
 ) => boolean {
   const navigate = useNavigate();
-  return (event, targetUrl, targetEnvironmentId, trackers) => {
+  return (event, targetUrl, targetEnvironmentId, trackers, fogbugzConnection) => {
     // Shift and Alt keep their browser meaning (new window, download), as on commit links.
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
     const resolvedPanelRef = panelRef ?? threadRef;
@@ -42,6 +47,56 @@ export function useOpenIssueLink(
     if (resolvedPanelRef === undefined || environmentId === undefined) return false;
     // Read at click time so config/project pushes do not re-render every mounted markdown block.
     const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
+
+    const cachedFogBugzConnection =
+      fogbugzConnection !== undefined
+        ? fogbugzConnection
+        : (Option.getOrUndefined(
+            AsyncResult.value(
+              appAtomRegistry.get(fogbugzEnvironment.status({ environmentId, input: {} })),
+            ),
+          )?.connection ?? null);
+    const fogbugzLink = cachedFogBugzConnection?.authenticated
+      ? parseFogBugzCaseUrl(targetUrl, cachedFogBugzConnection.baseUrl)
+      : null;
+    if (fogbugzLink !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      const surface = {
+        projectId: "",
+        tracker: "fogbugz",
+        host: fogbugzLink.host,
+        scope: "fogbugz",
+        key: String(fogbugzLink.caseId),
+        url: targetUrl,
+      };
+      if (resolvedPanelRef === PULL_REQUESTS_PANEL_REF || resolvedPanelRef === ISSUES_PANEL_REF) {
+        useRightPanelStore.getState().openIssue(ISSUES_PANEL_REF, { ...surface, environmentId });
+        const selection = {
+          selectedEnvironmentId: environmentId,
+          selectedHost: fogbugzLink.host,
+          tracker: "fogbugz",
+          scope: "fogbugz",
+          key: String(fogbugzLink.caseId),
+        };
+        if (window.location.pathname === "/issues") {
+          void navigate({
+            from: "/issues",
+            to: "/issues",
+            search: (previous) => ({ ...previous, ...selection }),
+          });
+        } else {
+          void navigate({ to: "/issues", search: { ...readIssueListPreferences(), ...selection } });
+        }
+        return true;
+      }
+      useRightPanelStore.getState().openIssue(resolvedPanelRef, {
+        ...(resolvedPanelRef.environmentId === environmentId ? {} : { environmentId }),
+        ...surface,
+      });
+      return true;
+    }
+
     if (serverConfigs.get(environmentId)?.environment.capabilities.issues !== true) return false;
     const target = resolveIssueLinkTarget({
       url: targetUrl,

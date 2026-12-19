@@ -907,6 +907,10 @@
     "./composer-editor/markdown-math": {
       "types": "./src/composerEditor/markdownMath.ts",
       "default": "./src/composerEditor/markdownMath.ts"
+    },
+    "./state/fogbugz": {
+      "types": "./src/state/fogbugz.ts",
+      "default": "./src/state/fogbugz.ts"
     }
   },
   "scripts": {
