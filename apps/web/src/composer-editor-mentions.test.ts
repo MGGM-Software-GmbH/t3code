@@ -59,6 +59,62 @@ describe("splitPromptIntoComposerSegments", () => {
     ).toEqual([{ type: "text", text: "Read [the docs](https://example.com/docs) first" }]);
   });
 
+  it("keeps FogBugz references atomic without accepting mismatched or unsafe links", () => {
+    const url = "https://fogbugz.example/team/default.asp?42";
+    const source = `[FogBugz #42](${url} "Read this case through the FogBugz MCP.")`;
+    expect(splitPromptIntoComposerSegments(`前${source}後`)).toEqual([
+      { type: "text", text: "前" },
+      { type: "fogbugz-reference", caseId: 42, url, source },
+      { type: "text", text: "後" },
+    ]);
+    for (const invalid of [
+      "[FogBugz #42](javascript:alert(42))",
+      "[FogBugz #42](https://fogbugz.example/default.asp?43)",
+      "[FogBugz #42](https://fogbugz.example/not-a-case?42)",
+    ]) {
+      expect(splitPromptIntoComposerSegments(invalid)).toEqual([{ type: "text", text: invalid }]);
+    }
+  });
+
+  it("keeps multiple assistant citations atomic next to punctuation and Unicode", () => {
+    const source = serializeAssistantCitation(citation);
+    const otherCitation = {
+      ...citation,
+      messageId: MessageId.make("message-2"),
+      text: "A second quote",
+    };
+    const otherSource = serializeAssistantCitation(otherCitation);
+
+    expect(splitPromptIntoComposerSegments(`前(${source}),${otherSource}後`)).toEqual([
+      { type: "text", text: "前(" },
+      { type: "citation", citation, source },
+      { type: "text", text: ")," },
+      { type: "citation", citation: otherCitation, source: otherSource },
+      { type: "text", text: "後" },
+    ]);
+  });
+
+  it("preserves exact citation source encoding for adjacent chips at the end of a prompt", () => {
+    const source = serializeAssistantCitation(citation).replaceAll("+", "%20");
+
+    expect(splitPromptIntoComposerSegments(`${source}${source}`)).toEqual([
+      { type: "citation", citation, source },
+      { type: "citation", citation, source },
+    ]);
+  });
+
+  it.each(["@", "@AGENTS.md"])(
+    "keeps a citation after the unfinished mention %s intact",
+    (prefix) => {
+      const source = serializeAssistantCitation(citation);
+
+      expect(splitPromptIntoComposerSegments(`${prefix}${source}`)).toEqual([
+        { type: "text", text: prefix },
+        { type: "citation", citation, source },
+      ]);
+    },
+  );
+
   it("parses citations alongside file mentions, skills, and context references", () => {
     const source = serializeAssistantCitation(citation);
     const reference = formatTerminalContextReference({

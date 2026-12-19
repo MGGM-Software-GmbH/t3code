@@ -1,5 +1,53 @@
 # Settings and project overrides
 
+## FogBugz
+
+In **Settings > MGGM**, select an environment and connect your existing MGGM FogBugz account using its base URL, email and password. The environment stores the API token in its server-side secret store. Use **Test connection**, **Save changes**, or **Disconnect** to manage it.
+
+The FogBugz settings show when your server lacks project groups, automatic browser sign-in, or Case-Git. Individual project links and ordinary threads remain usable. Without automatic browser sign-in, sign in directly in the Browser panel. Existing links and files are preserved; a missing group feature requires a FogBugz update or an explicit change to a single-project link. After updating FogBugz, use **Test connection** to check feature support again.
+
+In **Settings > Projects**, select a T3 project and choose a **FogBugz project or group** visible to your account. A group includes all its currently accessible projects, including later membership changes. Each T3 project has its own assignment. Choose **Not linked** to remove it.
+
+For a directly linked FogBugz project, optionally choose a **FogBugz area**. **All areas** includes the entire project. A selected area restricts case lists, thread creation from those lists, and automation to cases in that area. Project groups cannot have an area restriction. Changing or clearing the project, group, or area preserves thread-case links and resets automation tracking.
+
+Open **Fogbugz Cases** from the command palette to see open cases assigned to that account in linked projects. To show its **#** shortcut below the thread list, enable **Settings > MGGM > Layout > Fogbugz global case list**. The shortcut is off by default. Search, filter, or refresh the list. The **+** menu processes a case in a new linked thread. When several T3 projects match, choose the destination project first. Existing threads appear as direct links.
+
+The **Issues** page includes mapped FogBugz cases alongside the other trackers. Select any combination of trackers in **Filter by tracker**, or choose **All**. Click a case title to open its details and history in a tab beside the list. You can keep several cases open and switch between them.
+
+In the case tab, post a comment, change the status, or assign the case to someone eligible for that case. Comments are regular FogBugz case events visible to readers of the case. Choose a resolved status to resolve a case, or an active status to reactivate it. Moving between resolved statuses preserves the assignee. FogBugz can record a new resolution date and resolver for that change. Resolved cases can be closed and closed cases can be reopened. Available actions depend on your T3 and FogBugz permissions, including restrictions on reassigning internally owned cases. If someone updates the case while you are editing, T3 refreshes its history and keeps your comment draft for the same account. Review the history before sending again.
+
+The issue filters use the FogBugz open/closed state, assignee, opening user, case labels and linked projects or areas. **Mentioning me** uses personal FogBugz case notifications. Search accepts text and case numbers such as `#42`. Sorting uses the opening date or the last edit date.
+
+In an existing thread, choose **Link FogBugz case** in thread details and enter the number of any case your connected account can read. This works across projects and areas, including when the T3 project has no FogBugz mapping. Use **Unlink FogBugz case** in the same panel to remove the association.
+
+You can also ask the agent to link the current thread to a FogBugz case by number. Each thread has one FogBugz case link. Linking another case replaces that link and leaves both cases unchanged.
+
+In any saved thread in a mapped T3 project, open **Fogbugz-Cases** from the side panel to browse the project's cases. The list uses the selected FogBugz area or project group even when the thread has no linked case.
+
+For a thread linked to a case, **FogBugz-Case-Git** in the FogBugz section of thread details or the side panel's surface menu opens that case's files using the existing file viewer. By default, T3 prepares a separate local clone for each thread under `<T3 home>/case-files/<connection>/<person>/<case>/<thread>/repo`. In **Settings > Projects > FogBugz**, set **Case-Git checkout folder** to share one checkout per case across the project's threads. Use an absolute path or a path relative to the project root; case 12345 uses `<folder>/FB12345`. The folder may be inside the project repository. For SVN projects, adding this folder to `svn:ignore` is recommended. T3 does not change SVN properties. Clearing or changing the setting keeps existing checkouts on disk. FogBugz creates a missing repository when your account has write access and the project's case file storage is enabled. Unlinking preserves the local files and the FogBugz repository.
+
+Drop files into this panel to add them at the checkout root, or onto a folder to add them there. You can also upload through the file picker, create files and folders, and delete selected entries after confirmation. A folder's context menu creates or uploads directly into that folder. Existing files are never overwritten by an upload. These actions change the local checkout. Use the Git menu's **Commit** action to review the changed paths, enter a message and publish the case commits. **Revert** discards uncommitted changes after confirmation, including new files; existing commits and ignored files are kept. **Update** fetches remote changes and applies fast-forwards or conflict-free merges without publishing local commits. The regular file refresh only reloads the local file list. Save or discard open editor changes before using Git actions. Empty folders remain local until they contain a file. File changes are unavailable while an agent is using the same checkout or the FogBugz account lacks write access. A shared checkout accepts only one agent turn at a time; finish that turn before starting work there from another thread.
+
+If the FogBugz project has file storage disabled or your account cannot access its files, the file panel explains that the storage is unavailable. Ordinary linked turns can still run without a case checkout. After storage or access is enabled, retry in the file panel.
+
+When case file storage is available, linked threads store planning artifacts, including INITIAL.md, PRP.md and prototypes, in the case checkout. Instructions that name the project's `docs/prp/` directory are redirected there. T3 gives the agent the checkout path and the server's file-size limits before each turn. The agent creates local checkpoint commits; T3 uploads those commits to the case repository after the turn. T3 checks for remote changes when opening the checkout and before a turn, and applies fast-forwards or conflict-free merges. Uncommitted changes and conflicts are preserved and reported for your decision. Synchronization does not change files while the agent is running.
+
+In the case lists, **Add to Context** adds a case reference to the composer without starting an agent run. **Create PRP** starts planning; **Implement** starts implementation. The side panel uses the current thread, including a new thread before its first message. These actions pass the case number and instructions to read it through the FogBugz MCP, rather than copying the case history into the prompt. The agent needs access to that MCP.
+
+Cases show category, status, priority, assignee and your latest notification time, or the last update when there is no notification. The list sorts by that displayed date, then by the last case update.
+
+The sidebar shows a linked thread under its FogBugz case title, with the case number immediately after the category icon. Detailed rows include the FogBugz project, priority, and status. Compact rows, including those under **Settled**, keep the case number and title on one line.
+
+Configure **Auto-Settle on**, **Auto-Unsettle On reactivate**, and **Auto-Analyze New Cases** in **Settings > MGGM**, or override them for a project in **Settings > Projects**. All three start disabled. The server checks linked projects every 30 seconds, even when the client is closed. Settling waits for active agent work to finish; reactivation shows the thread again without starting a turn.
+
+**Only initial event** analyzes new cases whose first two events are **Opened**, then **Assigned** to you. **Any assigned to me** also handles later assignments to you. Enabling analysis establishes a baseline on the next check; existing assignments do not start work. Each new assignment starts a separate linked thread using the project's default model and an analysis-only request through the FogBugz MCP. This can incur provider costs. Automatic analysis does not request implementation, file changes, or FogBugz comments. A missing default model prevents the run.
+
+For a later assignment, the analysis focuses on what you are expected to contribute now. It uses the assignment event and discussion to identify the requested review, decision, clarification, investigation, test, or implementation task, distinguishes explicit requests from inferred expectations, and flags missing information. New cases retain the initial requirements analysis.
+
+In the dedicated case lists, click a case number to open it in a new browser tab using your existing FogBugz browser session. In an **Issues** detail tab, the project name and case number above the title provide the same link. This link does not pass an API token.
+
+Creating a linked thread from the case list opens the case in the Browser panel using the selected browser profile. Switching between existing threads preserves your panel selection, including a closed panel. Use **Open FogBugz case** in thread details to open it again. T3 exchanges the stored API token for a browser session without another password prompt. This requires the MGGM FogBugz browser-session API. Changing the base URL for the same account preserves its sign-in and existing links. Changing the account or disconnecting removes the affected links while preserving T3 threads and FogBugz cases.
+
 T3 Code separates **device preferences** (saved locally per browser/device, like Appearance and Confirmations) from **server settings** (stored on each environment, like Threads, Worktrees, and Source control).
 
 ## Scope and inheritance
@@ -50,6 +98,20 @@ Enable automatic cleanup in **Settings → Worktrees → Cleanup** (off by defau
 
 Enable **Settings → Source control & issues → Automatically pull** to fast-forward clean default-branch checkouts from their configured upstream. Skips checkouts with local changes, untracked files, local commits, other branches, or no upstream.
 
+## General settings
+
+Under **Settings → General → Notifications**, **Slow request warning threshold** sets how
+long this browser waits before warning about a slow request. The default is 60 seconds;
+set it to `0` to disable these warnings. Changes take effect without reloading.
+
+In **General**, set **Model capacity retry delay** to the number of minutes to wait when
+Codex reports that the selected model is at capacity or Gemini reports that the server
+has no capacity for the model. The default is 5 minutes. Set it to 0 to disable automatic
+retries. Retries keep the same provider, model, and model options.
+Use **Play** in the stopped thread to continue immediately, or cancel its scheduled retry
+in the thread's recovery notice. A server restart preserves the scheduled retry. Changing
+the thread's model prevents the old capacity failure from automatically starting another model.
+
 ## Scheduled tasks and webhooks
 
 Create and manage scheduled tasks in **Settings → Scheduled tasks** (web, desktop, and mobile).
@@ -57,6 +119,12 @@ Create and manage scheduled tasks in **Settings → Scheduled tasks** (web, desk
 - **Schedules**: Recurring fixed-time schedules use the target environment's time zone. **Once** uses your local time zone (runs on reconnect if offline).
 - **Destination**: Choose **New thread each run**, **One thread (continue conversation)**, or **One thread (fresh session each run)**. Deleting a target thread deletes tasks bound to it; archiving a target thread causes runs to fail (settle it instead).
 - **Controls**: Edit, pause, resume, run now (except webhook tasks), or delete from the list.
+
+For a monthly weekday, choose **At a time**, select **First of every month**
+under **Week of month** (or **Repeat** on the web), and select Wednesday.
+The same menu offers the second, third, fourth, fifth, or last occurrence.
+A fifth weekday skips months without that occurrence. These schedules use
+the environment's time zone and keep their local time across daylight-saving changes.
 
 ### Webhook automations
 

@@ -13,6 +13,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import { FogBugzService } from "../../../fogbugz/FogBugzService.ts";
 
 // A linked machine with Thread groups on answers with groups; this machine's setting still decides.
 const groupsHidden = Effect.map(
@@ -191,13 +192,48 @@ const handlers = {
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        return yield* service.readThread(scope, input);
+        const result = yield* service.readThread(scope, input);
+        const fogbugz = yield* FogBugzService;
+        const linkedCase = yield* fogbugz
+          .thread(input.threadId)
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+            ),
+          );
+        return { ...result, fogbugz: linkedCase };
       }),
     ),
     (_input, _environmentId, read) =>
       Effect.map(groupsHidden, (hidden) =>
         hidden ? { ...read, thread: withoutGroup(read.thread) } : read,
       ),
+  ),
+  link_fogbugz_case: McpToolAccess.actsAsCaller(({ caseId, replace }) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.requireMcpCapability("orchestration");
+      const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "link_fogbugz_case");
+      const fogbugz = yield* FogBugzService;
+      const result = yield* fogbugz
+        .linkThreadFromAgent({
+          threadId: thread.threadId,
+          caseId,
+          ...(replace === true ? { replace: true } : {}),
+        })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+          ),
+        );
+      return result.previousCaseId !== undefined
+        ? {
+            ...result,
+            note: "Replaced the thread's FogBugz link. If case artifact Git is enabled, the newly linked case checkout loads on the next turn.",
+          }
+        : result;
+    }),
   ),
   t3_thread_update: McpToolAccess.writesThreads(
     (input) => [input.threadId],

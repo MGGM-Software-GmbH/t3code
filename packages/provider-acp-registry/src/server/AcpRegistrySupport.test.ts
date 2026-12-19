@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
+  DEFAULT_PROVIDER_INSTANCE_CONFIGS,
   DEFAULT_SERVER_SETTINGS,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -29,6 +30,7 @@ import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 const registryUrl = "https://registry.test/registry.json";
 const archiveUrl = "https://registry.test/example-agent.bin";
 const decodeAcpRegistrySettings = Schema.decodeSync(AcpRegistrySettings);
+const decodeUnknownAcpRegistrySettings = Schema.decodeUnknownSync(AcpRegistrySettings);
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 function makeAgent(
@@ -45,6 +47,15 @@ function makeAgent(
 
 function makeRegistry(agent: AcpRegistrySupport.AcpRegistryAgent): string {
   return JSON.stringify({ version: "1.0.0", agents: [agent] });
+}
+
+/** Keep the registry release newer than the PATH fixture to detect forced upgrades. */
+function makeCopilotAgent(): AcpRegistrySupport.AcpRegistryAgent {
+  return {
+    ...makeAgent({ npx: { package: "@github/copilot@1.0.98", args: ["--acp"] } }),
+    id: "github-copilot-cli",
+    version: "1.0.98",
+  };
 }
 
 function settings(input: Partial<AcpRegistrySettings> = {}): AcpRegistrySettings {
@@ -427,6 +438,100 @@ describe("AcpRegistrySupport", () => {
       );
     });
   });
+  it.effect(
+    "runs the shipped Copilot preset without installing or replacing the system CLI",
+    () => {
+      const agent = makeCopilotAgent();
+      const requests: Array<string> = [];
+      return Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-acp-registry-copilot-",
+        });
+        const toolchain = yield* makeFakeNpmToolchain(cacheDir);
+        const systemBin = path.join(cacheDir, "system-bin");
+        const systemBinary = path.join(systemBin, "copilot");
+        const installedCli = "#!/bin/sh\necho 'GitHub Copilot CLI 1.0.93.'\n";
+        yield* fileSystem.makeDirectory(systemBin);
+        yield* fileSystem.writeFileString(systemBinary, installedCli);
+        yield* fileSystem.chmod(systemBinary, 0o755);
+        const environment = {
+          ...toolchain.environment,
+          PATH: `${systemBin}:${toolchain.environment.PATH}`,
+        };
+        const preset = decodeUnknownAcpRegistrySettings(
+          DEFAULT_PROVIDER_INSTANCE_CONFIGS[ProviderInstanceId.make("githubCopilot")]?.config,
+        );
+        const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+          cacheDir,
+          toolsDir: `${cacheDir}/tools`,
+          registryUrl,
+        }).pipe(Effect.provideService(HostProcess.Environment, environment));
+
+        const resolved = yield* resolver.resolve(preset, "/workspace", environment);
+        expect(resolved.spawn.command).toBe(systemBinary);
+        expect(resolved.spawn.args).toEqual(["--acp"]);
+        expect(yield* fileSystem.readFileString(systemBinary)).toBe(installedCli);
+        expect(yield* fileSystem.readFileString(toolchain.logPath)).toBe("");
+
+        expect(requests).toEqual([registryUrl]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerResolver((request) => {
+            requests.push(request.url);
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent))),
+            );
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "reports a missing system CLI for the shipped Copilot preset without running npm",
+    () => {
+      const agent = makeCopilotAgent();
+      return Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-acp-registry-copilot-missing-",
+        });
+        const toolchain = yield* makeFakeNpmToolchain(cacheDir);
+        const environment = {
+          ...toolchain.environment,
+          PATH: path.dirname(toolchain.npmPath),
+        };
+        const preset = decodeUnknownAcpRegistrySettings(
+          DEFAULT_PROVIDER_INSTANCE_CONFIGS[ProviderInstanceId.make("githubCopilot")]?.config,
+        );
+        const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+          cacheDir,
+          toolsDir: `${cacheDir}/tools`,
+          registryUrl,
+        }).pipe(Effect.provideService(HostProcess.Environment, environment));
+
+        const unavailable = yield* resolver
+          .resolve(preset, "/workspace", environment)
+          .pipe(Effect.flip);
+        expect(unavailable).toMatchObject({
+          reason: "runner_unavailable",
+          detail: expect.stringContaining("'copilot'"),
+        });
+        expect(yield* fileSystem.readFileString(toolchain.logPath)).toBe("");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerResolver((request) =>
+            Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+          ),
+        ),
+      );
+    },
+  );
 
   it.effect("installs into T3 home a package and launches its exposed command", () => {
     const agent = makeAgent({
@@ -477,6 +582,221 @@ describe("AcpRegistrySupport", () => {
         .resolve(settings(), "/workspace", { ...userEnvironment, npm_config_bin_links: "false" })
         .pipe(Effect.flip);
       expect(failedRepair.reason).toBe("install_failed");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+        ),
+      ),
+    );
+  });
+
+  it.effect("initializes a fresh npm 12 prefix before installing an agent", () => {
+    const agent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-acp-registry-npm12-",
+      });
+      const toolchain = yield* makeFakeNpmToolchain(cacheDir);
+      const environment = { ...toolchain.environment, FAKE_NPM_REQUIRE_LIB: "1" };
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(Effect.provideService(HostProcess.Environment, environment));
+
+      const resolved = yield* resolver.resolve(settings(), "/workspace", environment);
+
+      expect(resolved.spawn.command).toBe(toolchain.executablePath);
+      expect(resolved.distribution).toBe("npx");
+      expect(yield* fileSystem.readFileString(toolchain.logPath)).toContain(
+        "install --global @example/acp@1.2.3",
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+        ),
+      ),
+    );
+  });
+
+  it.effect("uses its managed prefix despite a system-owned npm prefix", () => {
+    const agent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-acp-registry-user-global-package-",
+      });
+      const toolchain = yield* makeFakeNpmToolchain(cacheDir);
+      const systemPrefix = path.join(cacheDir, "system-global");
+      yield* fileSystem.makeDirectory(systemPrefix);
+      yield* fileSystem.chmod(systemPrefix, 0o555);
+      const userHome = path.join(cacheDir, "home");
+      const environment = {
+        ...toolchain.environment,
+        HOME: userHome,
+        FAKE_NPM_PREFIX: systemPrefix,
+      };
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(Effect.provideService(HostProcess.Environment, environment));
+
+      const resolved = yield* resolver.resolve(settings(), "/workspace", environment);
+      const userGlobalBin = toolchain.globalBin;
+      expect(resolved.spawn).toMatchObject({
+        command: path.join(userGlobalBin, "example-agent"),
+        env: { PATH: expect.stringMatching(new RegExp(`^${userGlobalBin}:`, "u")) },
+      });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+        ),
+      ),
+    );
+  });
+
+  it.effect("installs into its managed prefix with an npm that ignores npm_config_prefix", () => {
+    const agent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-acp-registry-npm-shim-prefix-",
+      });
+      const toolchain = yield* makeFakeNpmToolchain(cacheDir);
+      const environment = { ...toolchain.environment, FAKE_NPM_IGNORE_PREFIX_ENV: "1" };
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(Effect.provideService(HostProcess.Environment, environment));
+
+      const resolved = yield* resolver.resolve(settings(), "/workspace", environment);
+
+      expect(resolved.spawn.command).toBe(toolchain.executablePath);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+        ),
+      ),
+    );
+  });
+
+  it.effect("names the npm shim when npm cannot install into the managed prefix", () => {
+    const agent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-acp-registry-npm-shim-no-prefix-",
+      });
+      const toolchain = yield* makeFakeNpmToolchain(cacheDir);
+      const environment = { ...toolchain.environment, FAKE_NPM_IGNORE_PREFIX: "1" };
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(Effect.provideService(HostProcess.Environment, environment));
+
+      const error = yield* resolver
+        .resolve(settings(), "/workspace", environment)
+        .pipe(Effect.flip);
+
+      expect(error.message).toContain("shim");
+      const npmCommands = yield* fileSystem.readFileString(toolchain.logPath);
+      expect(npmCommands).not.toMatch(/^install /mu);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+        ),
+      ),
+    );
+  });
+
+  it.effect("gives Windows npm commands only the managed prefix spelling", () => {
+    const agent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-acp-registry-windows-npm-prefix-",
+      });
+      const toolchain = yield* makeFakeNpmToolchain(cacheDir);
+      const environment = { ...toolchain.environment, NPM_CONFIG_PREFIX: "C:\\inherited-npm" };
+      const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const npmEnvironments: Array<Record<string, unknown>> = [];
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, environment),
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(SpawnExecutableResolution, (command) =>
+          command === "npm" ? toolchain.npmPath : undefined,
+        ),
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) => {
+            if (command._tag === "StandardCommand" && command.command === toolchain.npmPath) {
+              npmEnvironments.push({ ...command.options.env });
+            }
+            return realSpawner.spawn(command);
+          }),
+        ),
+      );
+
+      yield* resolver.resolve(settings(), "C:\\workspace", environment).pipe(Effect.ignore);
+
+      expect(npmEnvironments.length).toBeGreaterThan(0);
+      for (const env of npmEnvironments) {
+        expect(Object.keys(env).filter((key) => key.toLowerCase() === "npm_config_prefix")).toEqual(
+          ["npm_config_prefix"],
+        );
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+        ),
+      ),
+    );
+  });
+
+  it.effect("keeps only the end of a failed install's output in its error", () => {
+    const agent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-acp-registry-failed-install-",
+      });
+      const toolchain = yield* makeFakeNpmToolchain(cacheDir);
+      const environment = { ...toolchain.environment, FAKE_NPM_INSTALL_FAILURE_LINES: "40000" };
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(Effect.provideService(HostProcess.Environment, environment));
+
+      const error = yield* resolver
+        .resolve(settings(), "/workspace", environment)
+        .pipe(Effect.flip);
+
+      expect(error.reason).toBe("install_failed");
+      expect(error.detail).toContain("exited with code 1");
+      expect(error.detail).toMatch(/npm error see the complete log for details$/u);
+      expect(error.detail.split("exited with code 1: ")[1]?.length).toBeLessThanOrEqual(1_000);
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -1120,6 +1440,91 @@ describe("AcpRegistrySupport", () => {
           requests.push(request.url);
           return Effect.succeed(
             HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent))),
+          );
+        }),
+      ),
+    );
+  });
+
+  it.effect("inspects from disk without waiting for a registry refresh", () => {
+    const agent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    let requests = 0;
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-acp-registry-cold-inspect-",
+      });
+      const registryDirectory = `${cacheDir}/acp-registry`;
+      yield* fileSystem.makeDirectory(registryDirectory, { recursive: true });
+      yield* fileSystem.writeFileString(`${registryDirectory}/registry.json`, makeRegistry(agent));
+
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      });
+      const inspection = yield* resolver.inspect(settings());
+
+      expect(inspection).toMatchObject({ status: "ready", agentId: agent.id });
+      expect(requests).toBe(0);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) => {
+          requests += 1;
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent))),
+          );
+        }),
+      ),
+    );
+  });
+
+  it.effect("recovers inspection from a corrupt cache once the registry is reachable", () => {
+    const agent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    let online = false;
+    let requests = 0;
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-acp-registry-offline-",
+      });
+      yield* fileSystem.makeDirectory(`${cacheDir}/acp-registry`, { recursive: true });
+      yield* fileSystem.writeFileString(`${cacheDir}/acp-registry/registry.json`, "{not json");
+      const options = { cacheDir, toolsDir: `${cacheDir}/tools`, registryUrl };
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog(options);
+
+      const offline = yield* resolver
+        .inspect(settings(), undefined, { allowRegistryFetch: true })
+        .pipe(Effect.flip);
+      expect(offline.reason).toBe("registry_unavailable");
+
+      online = true;
+      const concurrent = yield* Effect.all(
+        [
+          resolver.inspect(settings(), undefined, { allowRegistryFetch: true }),
+          resolver.inspect(settings(), undefined, { allowRegistryFetch: true }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      expect(concurrent).toMatchObject([{ status: "ready" }, { status: "ready" }]);
+      expect(requests).toBe(2);
+
+      const restarted = yield* AcpRegistrySupport.makeAcpRegistryCatalog(options);
+      expect(yield* restarted.inspect(settings())).toMatchObject({ status: "ready" });
+      expect(requests).toBe(2);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) => {
+          requests += 1;
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              online
+                ? new Response(makeRegistry(agent))
+                : new Response("unavailable", { status: 503 }),
+            ),
           );
         }),
       ),

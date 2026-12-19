@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { type CollisionDetection } from "@dnd-kit/core";
+import { closestCenter, type CollisionDetection } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
 import {
   createSidebarCollisionDetection,
@@ -33,6 +33,7 @@ function layout(
   over: string,
   scale = 1,
   cardHeight = 82,
+  pinnedHeaderHeight = 24,
 ) {
   let top = 100;
   const rects = items.map((item) => {
@@ -43,9 +44,11 @@ function layout(
       item.kind === "group" || (item.kind === "thread" && item.group !== undefined)
         ? 36 * scale
         : item.kind === "thread"
-          ? (item.section === "pinned" || item.section === "active" ? cardHeight : 36) * scale
+          ? (item.section === "pinned" || item.section === "active" || item.section === "working"
+              ? cardHeight
+              : 36) * scale
           : boundary
-            ? 24 * scale
+            ? (item.marker === "pinned-header" ? pinnedHeaderHeight : 24) * scale
             : (item.marker.endsWith("placeholder") ? 0 : 32) * scale;
     const rect = { top, height, bottom: top + height, left: 0, right: 260, width: 260 };
     top += height + (boundary || height === 0 ? 0 : 1);
@@ -164,6 +167,124 @@ describe("sidebar collision detection", () => {
     expect(checked).not.toContain("g1");
   });
 
+  it.each([
+    [false, sidebarMarkerId("settled-header")],
+    [true, sidebarMarkerId("pinned-divider")],
+  ] as const)(
+    "rejects unsupported Active instead of selecting %s / %s",
+    (blockedAboveSource, nearbyTarget) => {
+      const args = collisionArgs(blockedAboveSource);
+      const detector = createSidebarCollisionDetection((id) => id !== "blocked");
+      const filtered = closestCenter({
+        ...args,
+        droppableContainers: args.droppableContainers.filter(
+          (container) => container.id !== "blocked",
+        ),
+      });
+      expect(filtered[0]?.id).toBe(nearbyTarget);
+      expect(detector(args).map((collision) => collision.id)).toEqual(["source"]);
+    },
+  );
+
+  it.each(
+    [
+      { sourceSection: "active", pins: 0 },
+      { sourceSection: "active", pins: 1 },
+      { sourceSection: "pinned", pins: 1 },
+      { sourceSection: "settled", pins: 1 },
+    ].flatMap((entry) => [
+      { ...entry, pinningOnly: false, working: false },
+      { ...entry, pinningOnly: true, working: false },
+      { ...entry, pinningOnly: true, working: true },
+    ]) as ReadonlyArray<{
+      sourceSection: "active" | "pinned" | "settled";
+      pins: number;
+      pinningOnly: boolean;
+      working: boolean;
+    }>,
+  )(
+    "switches on crossing the divider row from $sourceSection with $pins pins (pinning only: $pinningOnly, Working visible: $working)",
+    ({ sourceSection, pins, pinningOnly, working }) => {
+      const items = [
+        pinnedHeader,
+        ...(pins ? [thread("p", "pinned")] : []),
+        ...(sourceSection === "pinned" ? [thread("source", "pinned")] : []),
+        ...(working ? [marker("working-header"), thread("worker", "working")] : []),
+        divider,
+        thread("a", "active"),
+        ...(sourceSection === "active" ? [thread("source", "active")] : []),
+        settledHeader,
+        ...(sourceSection === "settled" ? [thread("source", "settled")] : []),
+      ];
+      const { rects, activeIndex } = layout(items, "source", "a");
+      const sourceRect = rects[activeIndex]!;
+      let boundaryTop = 300;
+      const boundaryRect = () => ({
+        top: boundaryTop,
+        bottom: boundaryTop + 16,
+        left: 0,
+        right: 260,
+      });
+      const boundaryNode = {
+        getBoundingClientRect: boundaryRect,
+        querySelector: () => (pinningOnly ? null : { getBoundingClientRect: boundaryRect }),
+      } as unknown as HTMLElement;
+      const detector = createSidebarCollisionDetection(() => true, {
+        items,
+        activationY: sourceSection === "pinned" ? 200 : 600,
+        pinningOnly,
+      });
+      const at = (center: number) => {
+        const collisionRect = {
+          ...sourceRect,
+          top: center - sourceRect.height / 2,
+          bottom: center + sourceRect.height / 2,
+        };
+        const args = {
+          ...collisionArgs(),
+          active: {
+            id: "source",
+            data: { current: {} },
+            rect: { current: { initial: sourceRect, translated: collisionRect } },
+          },
+          collisionRect,
+          pointerCoordinates: { x: 130, y: center },
+          droppableRects: new Map(
+            items.map((item, index) => [sidebarListItemId(item), rects[index]!]),
+          ),
+          droppableContainers: items.map((item, index) => ({
+            id: sidebarListItemId(item),
+            key: sidebarListItemId(item),
+            disabled: false,
+            data: { current: {} },
+            node: {
+              current:
+                item === divider
+                  ? boundaryNode
+                  : ({
+                      getBoundingClientRect: () =>
+                        item === settledHeader ? { top: 600 } : rects[index],
+                    } as unknown as HTMLElement),
+            },
+            rect: { current: rects[index]! },
+          })),
+        };
+        const over = detector(args)[0];
+        return over ? resolveSidebarDropTarget(items, "source", String(over.id))?.section : null;
+      };
+      expect(at(330)).toBe("active");
+      expect(at(317)).toBe("active");
+      expect(at(316)).toBe("pinned");
+      boundaryTop = 400;
+      expect(at(316)).toBe("pinned");
+      expect(at(399)).toBe("pinned");
+      expect(at(400)).toBe("active");
+      boundaryTop = 300;
+      expect(at(400)).toBe("active");
+      expect(at(317)).toBe("active");
+      expect(at(316)).toBe("pinned");
+    },
+  );
   it.each([
     { sourceSection: "active", pins: 0 },
     { sourceSection: "active", pins: 1 },
@@ -307,6 +428,21 @@ describe("sidebar drag projection", () => {
     expect(result.get("p1")).toEqual({ ...stationary, y: 83 });
     expect(result.get(sidebarMarkerId("pinned-divider"))).toEqual(stationary);
     expect(result.get("a1")).toEqual(stationary);
+  });
+
+  it("uses the measured Pinned heading when reordering pins in the MGGM layout", () => {
+    const strategy = createSidebarSortingStrategy({
+      items: pinned,
+      pinningOnly: true,
+      settledOrder: [],
+      settledExpanded: true,
+    });
+    for (const height of [16, 32]) {
+      const args = layout(pinned, "p2", sidebarMarkerId("pinned-header"), 1, 82, height);
+      expect(strategy({ ...args, index: 0 })).toEqual(stationary);
+      expect(strategy({ ...args, index: 1 })).toEqual({ ...stationary, y: 83 });
+      expect(strategy({ ...args, index: 3 })).toEqual(stationary);
+    }
   });
 
   it.each([["a1", -83, 0]] as const)(
@@ -479,6 +615,102 @@ describe("sidebar drag projection", () => {
       index < 5 ? rect : { ...rect, top: rect.top + 300, bottom: rect.bottom + 300 },
     );
     expect(strategy({ ...args, rects, index: 5 })?.y).toBe(0);
+  });
+
+  it("keeps Working above the inbox while lower shelves retain their bottom spacing", () => {
+    const items = [
+      pinnedHeader,
+      marker("working-header"),
+      thread("working", "working"),
+      divider,
+      thread("first", "active"),
+      thread("second", "active"),
+      marker("snoozed-header"),
+      thread("snoozed", "snoozed"),
+      settledHeader,
+      thread("settled", "settled"),
+    ];
+    const args = layout(items, "first", "second");
+    const indexOf = (key: string) => items.findIndex((item) => sidebarListItemId(item) === key);
+    for (const rect of args.rects.slice(indexOf(sidebarMarkerId("snoozed-header")))) {
+      rect.top += 400;
+      rect.bottom += 400;
+    }
+    const strategy = createSidebarSortingStrategy({
+      items,
+      settledOrder: ["settled"],
+      settledExpanded: true,
+    });
+    expect(strategy({ ...args, index: indexOf("second") })?.y).toBe(-83);
+    for (const key of [
+      sidebarMarkerId("working-header"),
+      "working",
+      sidebarMarkerId("snoozed-header"),
+      sidebarMarkerId("settled-header"),
+    ]) {
+      expect(strategy({ ...args, index: indexOf(key) })).toEqual(stationary);
+    }
+  });
+
+  it("accepts unpinning onto a collapsed idle shelf without treating it as a settled drop", () => {
+    const items = [
+      pinnedHeader,
+      thread("p", "pinned"),
+      divider,
+      marker("active-placeholder"),
+      marker("idle-projects-header"),
+      settledHeader,
+    ];
+    expect(
+      resolveSidebarDropTarget(items, "p", sidebarMarkerId("idle-projects-header"))?.section,
+    ).toBe("active");
+    const result = preview(
+      { items, settledOrder: [], settledExpanded: false },
+      "p",
+      sidebarMarkerId("idle-projects-header"),
+    );
+    expect(result.get(sidebarMarkerId("idle-projects-header"))?.scaleY).toBe(1);
+    expect(result.get(sidebarMarkerId("active-placeholder"))?.scaleY).toBe(0);
+  });
+
+  it.each([
+    ["a1", "a2"],
+    ["a1", sidebarMarkerId("settled-header")],
+    ["p1", "a2"],
+    ["s1", "a2"],
+  ])("keeps automatic rows stationary during a pin-only drag from %s over %s", (active, over) => {
+    const items = [...pinned.slice(0, 5), thread("a2", "active"), ...pinned.slice(5)];
+    const result = preview(
+      { items, settledOrder: ["s1"], settledExpanded: true, pinningOnly: true },
+      active,
+      over,
+    );
+    for (const transform of result.values()) expect(transform).toEqual(stationary);
+  });
+
+  it("retains both idle shelves and project labels when an idle thread is pinned", () => {
+    const items = [
+      pinnedHeader,
+      thread("p", "pinned"),
+      divider,
+      marker("active-placeholder"),
+      marker("idle-recent-header"),
+      thread("recent", "active"),
+      marker("idle-projects-header"),
+      marker("idle-project:alpha"),
+      thread("older", "active"),
+      settledHeader,
+    ];
+    const result = preview({ items, settledOrder: [], settledExpanded: false }, "recent", "p");
+    for (const name of [
+      "idle-recent-header",
+      "idle-projects-header",
+      "idle-project:alpha",
+    ] as const) {
+      expect(result.get(sidebarMarkerId(name))?.scaleY).toBe(1);
+    }
+    expect(result.get("older")?.scaleY).toBe(1);
+    expect(result.get(sidebarMarkerId("active-placeholder"))?.scaleY).toBe(0);
   });
 });
 

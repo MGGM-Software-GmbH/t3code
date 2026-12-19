@@ -21,6 +21,7 @@ import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
 import * as CheckpointCapture from "./CheckpointCaptureService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -117,6 +118,10 @@ const layerFinalize = (input: {
           refreshAfterTurn: () => Effect.void,
           refreshRepositories: () => Effect.void,
         }),
+        Layer.succeed(FogBugzCaseGit.FogBugzCaseGit, {
+          prepareTurn: () => Effect.succeed(null),
+          finishTurn: () => Effect.void,
+        } as unknown as FogBugzCaseGit.FogBugzCaseGit["Service"]),
       ),
     ),
   );

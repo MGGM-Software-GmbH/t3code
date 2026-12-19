@@ -30,13 +30,17 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
 
-import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
+import {
+  ProviderWorkspaceInaccessibleError,
+  ProviderWorkspaceMissingError,
+} from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
@@ -69,6 +73,7 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { workspaceInaccessibleMessage } from "@t3tools/provider-core/server/failure";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
 const layerTestStores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
@@ -651,6 +656,7 @@ function layerTest(input: {
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
+  readonly fileSystemLayer?: Layer.Layer<FileSystem.FileSystem>;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -779,6 +785,7 @@ function layerTest(input: {
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
+          ...(input.fileSystemLayer === undefined ? [] : [input.fileSystemLayer]),
         ),
       ),
     ),
@@ -1048,6 +1055,73 @@ it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", ()
       ),
     );
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 unloads a thread from its old session after it resumes on another instance",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("cross-instance-switch");
+        const providerSessionId = idAllocator.derive.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+        });
+        const providerThread = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+        });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: CODEX_DRIVER,
+              occurredAt: now,
+              payload: providerThread,
+            },
+          ],
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* runtime.resumeThread({ providerThread, threadId, modelSelection, runtimePolicy });
+
+        // A restart_and_resume switch moves the same row to the other instance's session.
+        const otherInstanceId = ProviderInstanceId.make("codex-other");
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: CODEX_DRIVER,
+              occurredAt: now,
+              payload: {
+                ...providerThread,
+                providerInstanceId: otherInstanceId,
+                providerSessionId: idAllocator.derive.providerSession({
+                  providerInstanceId: otherInstanceId,
+                }),
+              },
+            },
+          ],
+        });
+        yield* manager.detach({ providerSessionId, threadId });
+        assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["native-thread"]);
+      }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })), Effect.scoped);
+    }),
 );
 
 it.effect("ProviderSessionManagerV2 closes every live session for a provider instance", () =>
@@ -2008,7 +2082,7 @@ it.effect.each([
         yield* resumeSecondThread;
         assert.equal((yield* Ref.get(state)).resumeCount, ++resumeCount);
 
-        assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
+        assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["native-thread-second"]);
 
         const reloadCases = [
           {
@@ -2047,7 +2121,10 @@ it.effect.each([
         assert.isTrue(Option.isSome(yield* manager.get(providerSessionId)));
         assert.equal((yield* Ref.get(state)).closeCount, 0);
         assert.equal((yield* Ref.get(state)).interruptCount, 1);
-        assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["native-thread"]);
+        assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, [
+          "native-thread-second",
+          "native-thread",
+        ]);
 
         yield* manager.detach({ providerSessionId, threadId: secondThreadId });
         yield* TestClock.adjust("1 second");
@@ -2180,6 +2257,139 @@ it.effect.each(["missing", "file"] as const)(
         );
       }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("rejects an inaccessible workspace before opening a provider session", () =>
+  Effect.gen(function* () {
+    const baseFileSystem = yield* FileSystem.FileSystem;
+    const cwd = "/mnt/d/Entwicklung/Anwendungen/plakatunion";
+
+    const runWithStatError = (statError: PlatformError.PlatformError, label: string) =>
+      Effect.gen(function* () {
+        const state = yield* Ref.make(emptyState);
+        const fileSystemLayer = Layer.succeed(FileSystem.FileSystem, {
+          ...baseFileSystem,
+          stat: (target) => (target === cwd ? Effect.fail(statError) : baseFileSystem.stat(target)),
+        });
+        return yield* Effect.gen(function* () {
+          const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+          const eventSink = yield* EventSink.EventSinkV2;
+          const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+          const idAllocator = yield* IdAllocator.IdAllocatorV2;
+          const threadId = ThreadId.make(`thread-${label}-workspace`);
+          const providerSessionId = yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          });
+          yield* eventSink.write({
+            events: [
+              yield* makeThreadCreatedEvent({
+                idAllocator,
+                threadId,
+                now: yield* DateTime.now,
+              }),
+            ],
+          });
+          const error = yield* manager
+            .open({
+              threadId,
+              providerSessionId,
+              modelSelection,
+              runtimePolicy: { ...runtimePolicy, cwd },
+            })
+            .pipe(Effect.flip);
+          assert.equal((yield* Ref.get(state)).openCount, 0);
+          assert.isTrue(Option.isNone(yield* manager.get(providerSessionId)));
+          assert.deepEqual(
+            (yield* projectionStore.getThreadProjection(threadId)).providerSessions,
+            [],
+          );
+          return error;
+        }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, fileSystemLayer })));
+      });
+
+    const ioError = yield* runWithStatError(
+      PlatformError.systemError({
+        _tag: "Unknown",
+        module: "FileSystem",
+        method: "stat",
+        pathOrDescriptor: cwd,
+        syscall: "stat",
+        cause: Object.assign(new Error(`EIO: i/o error, stat '${cwd}'`), {
+          errno: -5,
+          code: "EIO",
+          syscall: "stat",
+          path: cwd,
+        }),
+      }),
+      "eio",
+    );
+    assert.instanceOf(ioError, ProviderWorkspaceInaccessibleError);
+    assert.equal(ioError.errnoCode, "EIO");
+    assert.equal(ioError.message, workspaceInaccessibleMessage(cwd, "EIO"));
+
+    const permissionError = yield* runWithStatError(
+      PlatformError.systemError({
+        _tag: "PermissionDenied",
+        module: "FileSystem",
+        method: "stat",
+        pathOrDescriptor: cwd,
+        syscall: "stat",
+        cause: Object.assign(new Error(`EACCES: permission denied, stat '${cwd}'`), {
+          errno: -13,
+          code: "EACCES",
+          syscall: "stat",
+          path: cwd,
+        }),
+      }),
+      "eacces",
+    );
+    assert.instanceOf(permissionError, ProviderWorkspaceInaccessibleError);
+    assert.equal(permissionError.errnoCode, "EACCES");
+    assert.equal(permissionError.message, workspaceInaccessibleMessage(cwd, "EACCES"));
+
+    const notDirError = yield* runWithStatError(
+      PlatformError.systemError({
+        _tag: "BadResource",
+        module: "FileSystem",
+        method: "stat",
+        pathOrDescriptor: cwd,
+        syscall: "stat",
+        cause: Object.assign(new Error(`ENOTDIR: not a directory, stat '${cwd}'`), {
+          errno: -20,
+          code: "ENOTDIR",
+          syscall: "stat",
+          path: cwd,
+        }),
+      }),
+      "enotdir",
+    );
+    assert.instanceOf(notDirError, ProviderWorkspaceMissingError);
+    assert.equal(notDirError.message, missingWorkspaceMessage(cwd));
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 applies project device access independently of browser access",
+  () =>
+    Effect.gen(function* () {
+      const enabled = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: false,
+        projectOverride: false,
+        deviceOverride: true,
+        enableDeviceSupport: true,
+      });
+      assert.isTrue(enabled?.capabilities?.has("device"));
+      assert.isFalse(enabled?.browserToolsAvailable);
+      const denied = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: false,
+        projectOverride: false,
+        deviceOverride: true,
+        enableDeviceSupport: true,
+        projectExists: false,
+      });
+      assert.isFalse(denied?.capabilities?.has("device"));
+    }),
 );
 
 it.effect("ProviderSessionManagerV2 withholds device tools while device support is off", () =>

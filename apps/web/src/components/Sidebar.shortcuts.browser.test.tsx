@@ -54,15 +54,19 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
+    mggmThreadSidebarEnabled: false,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   await page.viewport(1400, 900);
   const path = (id: string) => `/${ENVIRONMENT_ID}/${id}`;
   const router = getRouter(createMemoryHistory({ initialEntries: [path(first.id)] }));
   await router.load();
+  const container = document.createElement("div");
+  container.style.cssText = "height: 900px; width: 1400px;";
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
     router: false,
+    container,
   });
   const composer = page.getByTestId("composer-editor");
   await userEvent.click(composer);

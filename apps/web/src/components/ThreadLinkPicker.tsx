@@ -19,11 +19,13 @@ type ThreadShell = ReturnType<typeof useVisibleThreadShells>[number];
 export function ThreadLinkPicker({
   environmentId,
   pending,
+  includeThread,
   isLinked,
   onSelect,
 }: {
   environmentId: EnvironmentId;
   pending: boolean;
+  includeThread?: (thread: ThreadShell) => boolean;
   isLinked: (thread: ThreadShell) => boolean;
   onSelect: (threadId: ThreadId) => void;
 }) {
@@ -46,11 +48,11 @@ export function ThreadLinkPicker({
     projectNames.get(scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)));
   const matches = threadLinkMatcher(query);
   const { candidates, matchesElsewhere } = threadLinkCandidates(
-    filterSearchableThreads(threads),
+    filterSearchableThreads(threads).filter((thread) => !includeThread || includeThread(thread)),
     environmentId,
     (thread) => matches(`${thread.title} ${projectNameFor(thread) ?? ""}`),
   );
-  // An older match elsewhere only reaches the shells once its environment's search answers.
+  // An older match elsewhere reaches the shells after that environment answers.
   const searchStatus = localSearch.isPending
     ? gt`Searching…`
     : localSearch.failed

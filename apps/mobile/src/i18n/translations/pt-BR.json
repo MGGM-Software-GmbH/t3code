@@ -14123,5 +14123,10 @@
     ")"
   ],
   "c868b348e6b2f4b0": "Remover da fila",
-  "a8edc9a3b31cf829": "Remover da fila?"
+  "a8edc9a3b31cf829": "Remover da fila?",
+  "0c5afc9f6162da06": "Monthly weekdays are not available here",
+  "344e4c924711dded": "Update this environment to schedule a weekday of each month.",
+  "992b0261cac02b65": "Week of month",
+  "dc78be349533a155": [["wert1"], " of every month"],
+  "d7a1fea92554999b": ["Dismiss ", ["wert1"], " notification"]
 }

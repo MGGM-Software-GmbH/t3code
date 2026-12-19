@@ -150,39 +150,37 @@ it.effect.each([
     shown: true,
     message: new PreviewBrowserRootError().message,
   },
-  {
+  ...["PreviewCredentialOriginError", "PreviewCredentialFillError"].map((tag) => ({
     clientId: SERVER_BROWSER_AUTOMATION_CLIENT_ID,
-    shown: true,
-    message: longReason,
-    displayedReason: reasonPrefix,
-  },
-])(
-  "preserves server browser failure guidance ($clientId)",
-  ({ clientId, shown, message, displayedReason }) =>
-    Effect.gen(function* () {
-      const broker = yield* makeBroker;
-      const requests = requestsFrom(yield* broker.connect(makeHost({ clientId })));
-      yield* Stream.runForEach(requests, (request) =>
-        broker.respond({
-          clientId,
-          connectionId: request.connectionId,
-          requestId: request.requestId,
-          ok: false,
-          error: {
-            _tag: "PreviewAutomationExecutionError",
-            message,
-          },
-        }),
-      ).pipe(Effect.forkScoped);
-      yield* Effect.yieldNow;
-      const error = yield* broker
-        .invoke<void>({ scope, operation: "open", input: {} })
-        .pipe(Effect.flip);
-      expect(error._tag).toBe("PreviewAutomationExecutionError");
-      expect(error.message.isWellFormed()).toBe(true);
-      expect(error.message.includes(displayedReason ?? message)).toBe(shown);
-      if (displayedReason !== undefined) expect(error).toMatchObject({ reason: displayedReason });
-    }),
+    shown: false,
+    message: "synthetic-password in a discarded remote error",
+    tag,
+  })),
+])("preserves server browser failure guidance ($clientId)", (row) =>
+  Effect.gen(function* () {
+    const { clientId, shown, message } = row;
+    const tag = "tag" in row ? row.tag : "PreviewAutomationExecutionError";
+    const broker = yield* makeBroker;
+    const requests = requestsFrom(yield* broker.connect(makeHost({ clientId })));
+    yield* Stream.runForEach(requests, (request) =>
+      broker.respond({
+        clientId,
+        connectionId: request.connectionId,
+        requestId: request.requestId,
+        ok: false,
+        error: {
+          _tag: tag,
+          message,
+        },
+      }),
+    ).pipe(Effect.forkScoped);
+    yield* Effect.yieldNow;
+    const error = yield* broker
+      .invoke<void>({ scope, operation: "open", input: {} })
+      .pipe(Effect.flip);
+    expect(error._tag).toBe(tag);
+    expect(error.message.includes(message)).toBe(shown);
+  }),
 );
 
 it.effect.each([

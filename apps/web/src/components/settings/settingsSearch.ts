@@ -20,6 +20,7 @@ import type { ResolvedSettingsScope } from "./settingsScope";
 export type SettingsPath =
   | "/settings/projects"
   | "/settings/general"
+  | "/settings/mggm"
   | "/settings/diagnostics"
   | "/settings/voice"
   | "/settings/appearance"
@@ -125,6 +126,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
   "/settings/archived": msg("Archive"),
+  "/settings/mggm": msg("MGGM"),
 };
 
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
@@ -147,6 +149,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     headingHidden: true,
     paths: [
       "/settings/general",
+      "/settings/mggm",
       "/settings/appearance",
       "/settings/chat",
       "/settings/diffs",
@@ -528,6 +531,99 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("sort projects sidebar manual created recent")],
   },
   {
+    id: "mggm-thread-sidebar",
+    title: msg("MGGM thread layout"),
+    to: "/settings/mggm",
+    searchTerms: ["sidebar idle 24h projects groups pinned compact activity separators"],
+  },
+  {
+    id: "mggm-fogbugz-global-case-list",
+    title: msg("Fogbugz global case list"),
+    to: "/settings/mggm",
+    searchTerms: ["fogbugz sidebar shortcut icon thread list issues fallliste symbol"],
+  },
+  {
+    id: "mggm-fogbugz-open-case-native-tab",
+    title: msg("Open FogBugz case in native tab"),
+    to: "/settings/mggm",
+    searchTerms: ["fogbugz case open thread panel details native tab browser fall öffnen nativ"],
+  },
+  {
+    id: "mggm-fogbugz-enforce-case-title",
+    title: msg("Enforce case title as thread name"),
+    to: "/settings/mggm",
+    searchTerms: [
+      "fogbugz case title thread name sidebar list override falltitel threadname erzwingen",
+    ],
+  },
+  {
+    id: "mggm-auto-svn-update",
+    title: msg("Automatic workplace maintenance"),
+    to: "/settings/mggm",
+    scope: "environment",
+    searchTerms: [
+      "svn subversion auto-svn-update maintenance arbeitsplatz update working copy checkout claude 06:00 13:00 startup",
+    ],
+  },
+  {
+    id: "mggm-workplace-maintenance-script",
+    title: msg("Maintenance script"),
+    to: "/settings/mggm",
+    scope: "environment",
+    searchTerms: [
+      "pd-secrets post-login maintenance arbeitsplatz script bash update-agent-workplace.sh gpg svn",
+    ],
+  },
+  {
+    id: "mggm-pd-secrets-browser-sign-in",
+    title: msg("Allow browser sign-in via pd-secrets"),
+    to: "/settings/mggm",
+    scope: "environment",
+    searchTerms: ["pd-secrets password depot browser login credentials sign-in"],
+  },
+  {
+    id: "mggm-codex-expiring-resets",
+    title: msg("Redeem expiring banked resets"),
+    to: "/settings/mggm",
+    scope: "environment",
+    searchTerms: ["codex banked reset credits automatic expiry hour"],
+  },
+  {
+    id: "fogbugz-auto-link",
+    title: msg("Auto-Link Single Case Reference"),
+    to: "/settings/mggm",
+    scope: "environment-defaults",
+    searchTerms: ["fogbugz cases automatic link thread reference prompt"],
+  },
+  {
+    id: "fogbugz-auto-settle",
+    title: msg("Auto-Settle on"),
+    to: "/settings/mggm",
+    scope: "environment-defaults",
+    searchTerms: ["fogbugz cases resolved closed never"],
+  },
+  {
+    id: "fogbugz-auto-unsettle",
+    title: msg("Auto-Unsettle On reactivate"),
+    to: "/settings/mggm",
+    scope: "environment-defaults",
+    searchTerms: ["fogbugz cases reopen status"],
+  },
+  {
+    id: "fogbugz-auto-analyze",
+    title: msg("Auto-Analyze New Cases"),
+    to: "/settings/mggm",
+    scope: "environment-defaults",
+    searchTerms: ["fogbugz cases assigned initial analysis agent"],
+  },
+  {
+    id: "fogbugz-case-git-directory",
+    title: msg("Case-Git checkout folder"),
+    to: "/settings/mggm",
+    scope: "environment-defaults",
+    searchTerms: ["fogbugz case git artifacts folder directory checkout"],
+  },
+  {
     id: "snooze-options",
     title: msg("Snooze options"),
     to: "/settings/threads",
@@ -546,6 +642,14 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Resume after usage limits"),
     to: "/settings/threads",
     searchTerms: [msg("usage quota rate limit reset recover continue")],
+  },
+  {
+    id: "model-capacity-retry-delay",
+    title: msg("Model capacity retry delay"),
+    to: "/settings/general",
+    searchTerms: [
+      "selected model at capacity retry minutes recover continue play same model disable",
+    ],
   },
   {
     id: "working-shelf",
@@ -861,6 +965,12 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Show usage consumed"),
     to: "/settings/general",
     searchTerms: [msg("usage limits bars direction used remaining quota percent")],
+  },
+  {
+    id: "slow-request-warning-threshold",
+    title: msg("Slow request warning threshold"),
+    to: "/settings/general",
+    searchTerms: ["some requests are slow warning timeout threshold seconds disable"],
   },
   {
     id: "time-format",
@@ -1286,6 +1396,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "pd-secrets-post-login-script",
+    title: msg("Post-login script"),
+    to: "/settings/access",
+    scope: "environment",
+    searchTerms: ["pd-secrets Password Depot sign in login bash script integration"],
+  },
+  {
     id: "agent-device-access",
     title: msg("Agents can use devices"),
     to: "/settings/devices",
@@ -1697,6 +1814,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/projects": "project",
   "/settings/general": null,
   "/settings/voice": null,
+  "/settings/mggm": null,
   "/settings/appearance": null,
   "/settings/chat": null,
   "/settings/diffs": null,

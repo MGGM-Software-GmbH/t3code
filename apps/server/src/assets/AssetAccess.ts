@@ -1,6 +1,7 @@
 import type { AssetResource } from "@t3tools/contracts";
 import {
   AssetAttachmentNotFoundError,
+  AssetFogBugzAttachmentUrlValidationError,
   AssetSourceControlMediaUrlValidationError,
   AssetPreviewTypeValidationError,
   AssetProjectFaviconInspectionError,
@@ -13,6 +14,7 @@ import {
   AssetWorkspacePathValidationError,
   AssetWorkspaceResolutionError,
   AssetWorkspaceRootNormalizationError,
+  FOGBUGZ_ATTACHMENT_ASSET,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
   NativeAppIconReference,
@@ -54,6 +56,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
+import { normalizeFogBugzAttachmentUrl } from "../fogbugz/FogBugzApi.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
@@ -210,6 +213,14 @@ const AssetClaimsSchema = Schema.Union([
     repository: Schema.optionalKey(Schema.String),
     expiresAt: Schema.Number,
   }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal(FOGBUGZ_ATTACHMENT_ASSET),
+    url: Schema.String,
+    fileName: Schema.optionalKey(Schema.String),
+    disposition: Schema.Literals(["inline", "attachment"]),
+    expiresAt: Schema.Number,
+  }),
 ]);
 type AssetClaims = typeof AssetClaimsSchema.Type;
 
@@ -238,6 +249,13 @@ export type ResolvedAsset =
       readonly url: string;
       readonly cwd: string;
       readonly repository?: string;
+      readonly expiresAt: number;
+    }
+  | {
+      readonly kind: "fogbugz-attachment";
+      readonly url: string;
+      readonly fileName?: string;
+      readonly disposition: "inline" | "attachment";
       readonly expiresAt: number;
     };
 
@@ -643,12 +661,23 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
   },
 );
 
+function sanitizeAssetUrlFileName(raw: string | undefined): string {
+  const cleaned = (raw ?? "")
+    .toWellFormed()
+    .replace(/[/\\\p{Cc}]/gu, "_")
+    .trim()
+    .slice(0, 180);
+  if (!cleaned || cleaned === "." || cleaned === "..") return "attachment";
+  return cleaned;
+}
+
 export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (input: {
   readonly resource: AssetResource;
   readonly workspaceRoot?: string;
   readonly projectFaviconPath?: string;
   /** Where a cloned project's checkout stands, while the clone tracker still knows it. */
   readonly projectCheckout?: "pending" | "cloned";
+  readonly fogbugzBaseUrl?: string;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -984,6 +1013,25 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileName = media.fileName;
       break;
     }
+    case FOGBUGZ_ATTACHMENT_ASSET: {
+      const normalized = input.fogbugzBaseUrl
+        ? normalizeFogBugzAttachmentUrl(input.fogbugzBaseUrl, input.resource.url)
+        : null;
+      if (normalized === null) {
+        return yield* new AssetFogBugzAttachmentUrlValidationError({});
+      }
+      const safeFileName = sanitizeAssetUrlFileName(input.resource.fileName ?? normalized.fileName);
+      claims = {
+        version: 1,
+        kind: FOGBUGZ_ATTACHMENT_ASSET,
+        url: normalized.url,
+        fileName: safeFileName,
+        disposition: input.resource.disposition ?? "attachment",
+        expiresAt,
+      };
+      fileName = safeFileName;
+      break;
+    }
   }
 
   if (claims.kind === "project-favicon" || claims.kind === "project-favicon-external") {
@@ -1107,6 +1155,11 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   if (claims.kind === SOURCE_CONTROL_MEDIA_ASSET) {
     const { version: _version, ...media } = claims;
     return { ...media, kind: "source-control-media" } satisfies ResolvedAsset;
+  }
+
+  if (claims.kind === FOGBUGZ_ATTACHMENT_ASSET) {
+    const { version: _version, ...attachment } = claims;
+    return { ...attachment, kind: "fogbugz-attachment" } satisfies ResolvedAsset;
   }
 
   if (claims.kind === "tool-output-image") {

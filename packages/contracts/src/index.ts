@@ -1,5 +1,6 @@
 export * from "./baseSchemas.ts";
 export * from "./canonicalDigest.ts";
+export * from "./fogbugz.ts";
 export * from "./assistantCitations.ts";
 export * from "./composerContext.ts";
 export * from "./composerContextClipboard.ts";
@@ -68,6 +69,7 @@ export * from "./preview.ts";
 export * from "./previewAutomation.ts";
 export * from "./previewCapture.ts";
 export * from "./usage.ts";
+export * from "./codexResetForecast.ts";
 export * from "./scheduledTask.ts";
 export * from "./milestones.ts";
 export * from "./workflow.ts";
@@ -79,6 +81,7 @@ export * from "./secretRequest.ts";
 export * from "./agentFeedback.ts";
 export * from "./secretReference.ts";
 export * from "./settingsSecretValue.ts";
+export * from "./pdSecrets.ts";
 export * from "./clientRpcPermissions.ts";
 
 export * from "./readAloud.ts";

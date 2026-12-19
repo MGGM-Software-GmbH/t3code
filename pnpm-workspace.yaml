@@ -158,6 +158,9 @@ overrides:
   # @cloudflare/unenv-preset peers on this exact version, but alchemy's runtime
   # takes a caret range, so lockfile-free installs drift to a newer prerelease.
   unenv: 2.0.0-rc.24
+  # Blume 2.2.7 takes MDX ^8.0.2 beside markdown-satteri ^0.4.1, but MDX 8.2 peers on
+  # markdown-satteri 0.5, so lockfile-free installs fail the strict peer check.
+  "blume@2.2.7>@astrojs/mdx": 8.1.6
   # The dbus-next patch drops usocket from the package, but pnpm resolves from the
   # registry manifest, so the edge has to be cut here as well.
   "dbus-next>usocket": "-"
@@ -364,6 +367,10 @@ publicHoistPattern:
   - "@cursor/sdk-*"
 
 minimumReleaseAgeExclude:
+  # Pinned by stable's knip 6.53.0 dependency update (#50551).
+  - "unbash@6.0.6"
+  # Pinned by the stable Vite+ lockfile; its transitive benchmark package shares that update.
+  - "tinybench@6.2.5"
   - "@legendapp/list@3.9.0"
   - "@effect/tsgo-darwin-arm64@0.76.2"
   - "@effect/tsgo-darwin-x64@0.76.2"

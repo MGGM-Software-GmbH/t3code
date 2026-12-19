@@ -106,6 +106,7 @@ function applySettle(
         settledOverride: "settled",
         settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
         unsettledAt: null,
+        unsettledReason: undefined,
         activeOrderKey: null,
         activeOrderAt: null,
         pinnedAt: null,
@@ -676,7 +677,8 @@ export function createThreadEnvironmentAtoms<R, E>(
     unsettle: triage.cancelQueued(
       optimistic.wrap(commands.unsettle, (thread, input, now) => ({
         ...thread,
-        settledOverride: input.reason === "user" ? "active" : null,
+        settledOverride: "active",
+        unsettledReason: input.reason,
         settledAt: null,
         unsettledAt:
           thread.settledOverride === "active"

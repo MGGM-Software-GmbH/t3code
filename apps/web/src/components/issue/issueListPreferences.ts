@@ -20,6 +20,7 @@ export interface IssueListPreferences {
   /** Projects left out of the list, so a project added later shows. */
   readonly hideProjects?: ReadonlyArray<readonly [EnvironmentId, ProjectId]> | undefined;
   readonly host?: string | undefined;
+  readonly hosts?: ReadonlyArray<string> | undefined;
   readonly q?: string | undefined;
   /** `label`, `assignee` and `order` for the same reason: the pull-request page has `labels` and `sort`. */
   readonly label?: ReadonlyArray<string> | undefined;
@@ -58,6 +59,7 @@ export const IssueListPreferencesSchema = Schema.Struct({
     ),
   ),
   host: Schema.optional(BoundedPreference),
+  hosts: Schema.optional(Schema.Array(BoundedPreference)),
   q: Schema.optional(BoundedPreference),
   label: Schema.optional(Schema.Array(BoundedPreference).check(Schema.isMaxLength(LABELS_MAX))),
   assignee: Schema.optional(BoundedPreference),
@@ -72,17 +74,7 @@ function storage(): PreferenceStorage | undefined {
 }
 
 /** Only list controls are remembered. The selected issue remains a URL and right-panel concern. */
-export function issueListPreferences(search: {
-  readonly who: IssueInvolvement;
-  readonly status: IssueListState;
-  readonly hideProjects?: ReadonlyArray<readonly [EnvironmentId, ProjectId]> | undefined;
-  readonly host?: string | undefined;
-  readonly q?: string | undefined;
-  readonly label?: ReadonlyArray<string> | undefined;
-  readonly assignee?: string | undefined;
-  readonly order?: "created" | undefined;
-}): IssueListPreferences {
-  const host = search.host ? boundIssueFilterText(search.host) : "";
+export function issueListPreferences(search: IssueListPreferences): IssueListPreferences {
   const q = search.q ? boundIssueFilterText(search.q) : "";
   const label = search.label
     ?.slice(0, LABELS_MAX)
@@ -95,7 +87,11 @@ export function issueListPreferences(search: {
     ...(search.hideProjects?.length
       ? { hideProjects: search.hideProjects.slice(0, ISSUE_LIST_MAX_EXCLUDED_PROJECTS) }
       : {}),
-    ...(host ? { host } : {}),
+    ...(search.hosts !== undefined
+      ? { hosts: [...new Set(search.hosts)].sort().map(boundIssueFilterText) }
+      : search.host
+        ? { hosts: [boundIssueFilterText(search.host)] }
+        : {}),
     ...(q ? { q } : {}),
     ...(label?.length ? { label } : {}),
     ...(assignee ? { assignee } : {}),

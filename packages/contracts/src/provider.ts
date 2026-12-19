@@ -41,10 +41,15 @@ export type ProviderUploadFeedbackResult = typeof ProviderUploadFeedbackResult.T
 const McpServerName = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 
 /** One of an agent's MCP servers, in the thread whose session asked for a sign-in. */
-export const ProviderMcpSignInStartInput = Schema.Struct({
+const McpSignInThread = {
   threadId: ThreadId,
   providerThreadId: ProviderThreadId,
   server: McpServerName,
+};
+const BrowserOrigin = Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256)));
+export const ProviderMcpSignInStartInput = Schema.Struct({
+  ...McpSignInThread,
+  browserOrigin: BrowserOrigin,
 });
 export type ProviderMcpSignInStartInput = typeof ProviderMcpSignInStartInput.Type;
 
@@ -57,7 +62,7 @@ export const ProviderMcpSignInStartResult = Schema.Struct({
 export type ProviderMcpSignInStartResult = typeof ProviderMcpSignInStartResult.Type;
 
 export const ProviderMcpSignInCompleteInput = Schema.Struct({
-  ...ProviderMcpSignInStartInput.fields,
+  ...McpSignInThread,
   /** The address the browser was sent to after approving, usually a localhost page. */
   callbackUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(16_384)),
 });
@@ -130,6 +135,12 @@ export type McpServerIcons = typeof McpServerIcons.Type;
 
 export const McpGatewayServerInput = Schema.Struct({ server: McpServerName });
 export type McpGatewayServerInput = typeof McpGatewayServerInput.Type;
+
+export const McpGatewaySignInStartInput = Schema.Struct({
+  ...McpGatewayServerInput.fields,
+  browserOrigin: BrowserOrigin,
+});
+export type McpGatewaySignInStartInput = typeof McpGatewaySignInStartInput.Type;
 
 export const McpGatewaySignInStartResult = Schema.Struct({ authorizationUrl: SignInUrl });
 export type McpGatewaySignInStartResult = typeof McpGatewaySignInStartResult.Type;

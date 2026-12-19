@@ -485,6 +485,8 @@ export function reviewCommentContextRecord(
       ? { fenceLanguage: clampReviewCommentFenceLanguage(comment.fenceLanguage) }
       : {}),
     ...(comment.pullRequest !== undefined ? { pullRequest: comment.pullRequest } : {}),
+    ...(comment.sourceAnchor !== undefined ? { sourceAnchor: comment.sourceAnchor } : {}),
+    ...(comment.sourceStatus !== undefined ? { sourceStatus: comment.sourceStatus } : {}),
   };
 }
 
@@ -765,6 +767,8 @@ export function reviewCommentFromRecord(record: ReviewCommentContextRecord): Rev
     diff: record.diff,
     ...(record.fenceLanguage !== undefined ? { fenceLanguage: record.fenceLanguage } : {}),
     ...(record.pullRequest !== undefined ? { pullRequest: record.pullRequest } : {}),
+    ...(record.sourceAnchor !== undefined ? { sourceAnchor: record.sourceAnchor } : {}),
+    ...(record.sourceStatus !== undefined ? { sourceStatus: record.sourceStatus } : {}),
   };
 }
 

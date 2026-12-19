@@ -32,6 +32,8 @@ export type ThreadHistoryMeta = {
   readonly latestLocalTurnOrdinal: number | null;
   /** In timeline order. Only a thread of its own rows has any: their ordinals place a page. */
   readonly gaps?: ReadonlyArray<ThreadHistoryGap>;
+  /** Oldest contiguous loaded row, excluding history retained across a snapshot gap. */
+  readonly oldestLoadedTurnOrdinal: number | null;
 };
 
 export function oldestHistorySeam(
@@ -55,6 +57,7 @@ export const EMPTY_THREAD_HISTORY_META: ThreadHistoryMeta = {
   error: null,
   expanded: false,
   latestLocalTurnOrdinal: null,
+  oldestLoadedTurnOrdinal: null,
 };
 
 export function clearActiveHistoryLoading(
@@ -146,6 +149,53 @@ export function deferredWorkRequiresDeferredTurnPage(
   } catch {
     return false;
   }
+}
+
+export function oldestLocalHistoryOrdinal(projection: {
+  readonly thread: Pick<OrchestrationV2ThreadProjection["thread"], "id">;
+  readonly visibleTurnItems: OrchestrationV2ThreadProjection["visibleTurnItems"];
+}): number | null {
+  let oldest: number | null = null;
+  for (const row of projection.visibleTurnItems) {
+    if (row.sourceThreadId !== projection.thread.id) continue;
+    oldest = Math.min(oldest ?? row.item.ordinal, row.item.ordinal);
+  }
+  return oldest;
+}
+
+export function oldestPendingQuestion(projection: OrchestrationV2ThreadProjection) {
+  const pending = new Set(
+    projection.runtimeRequests
+      .filter((request) => request.kind === "user_input" && request.status === "pending")
+      .map((request) => request.id),
+  );
+  let oldest:
+    | Extract<
+        OrchestrationV2ThreadProjection["turnItems"][number],
+        {
+          type: "user_input_request";
+        }
+      >
+    | undefined;
+  for (const item of projection.turnItems) {
+    if (item.type !== "user_input_request" || !pending.has(item.requestId)) continue;
+    if (oldest === undefined || item.ordinal < oldest.ordinal) oldest = item;
+  }
+  return oldest;
+}
+
+export function retainPendingQuestionHistory(
+  previous: OrchestrationV2ThreadProjection,
+  incoming: OrchestrationV2ThreadProjection,
+): OrchestrationV2ThreadProjection {
+  const question = oldestPendingQuestion(incoming);
+  if (question === undefined) return incoming;
+  return mergeOlderHistoryIntoProjection(
+    incoming,
+    previous.visibleTurnItems.filter(
+      (row) => row.sourceThreadId === incoming.thread.id && row.item.ordinal >= question.ordinal,
+    ),
+  );
 }
 
 export function mergeOlderHistoryIntoProjection(
@@ -593,9 +643,14 @@ export function applyHistoryPageMeta(
     readonly nextCursor: string | null;
     readonly hasMoreHistory: boolean;
   },
+  threadId: OrchestrationV2ThreadProjection["thread"]["id"],
 ): ThreadHistoryMeta {
   const topSeam =
     page.nextCursor === null ? undefined : (oldestHistorySeam(page.items) ?? current.topSeam);
+  const oldest = oldestLocalHistoryOrdinal({
+    thread: { id: threadId },
+    visibleTurnItems: page.items,
+  });
   return {
     historyCursor: page.nextCursor,
     ...(topSeam === undefined ? {} : { topSeam }),
@@ -605,6 +660,10 @@ export function applyHistoryPageMeta(
     expanded: true,
     latestLocalTurnOrdinal: current.latestLocalTurnOrdinal,
     ...(current.gaps === undefined ? {} : { gaps: current.gaps }),
+    oldestLoadedTurnOrdinal:
+      oldest === null
+        ? current.oldestLoadedTurnOrdinal
+        : Math.min(current.oldestLoadedTurnOrdinal ?? oldest, oldest),
   };
 }
 
@@ -700,6 +759,7 @@ export function applyHistoryRangeMeta(
     expanded: true,
     latestLocalTurnOrdinal: current.latestLocalTurnOrdinal,
     ...(gaps.length === 0 ? {} : { gaps }),
+    oldestLoadedTurnOrdinal: current.oldestLoadedTurnOrdinal,
   };
 }
 

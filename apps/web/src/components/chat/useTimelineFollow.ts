@@ -1,3 +1,4 @@
+import { readTimelinePosition } from "./timelineScrollAnchoring";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type MessageId, type RunId } from "@t3tools/contracts";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@t3tools/shared/chatList";
@@ -13,7 +14,6 @@ import { type LegendListRef } from "@legendapp/list/react";
 import {
   CHAT_TIMELINE_ANCHOR_OFFSET,
   timelineContentOverflowsViewport,
-  readTimelinePosition,
   observeTimelineRun,
   type TimelineRunObservation,
 } from "./timelineScrollAnchoring";
@@ -45,7 +45,7 @@ interface TimelineAnchor {
   readonly messageId: MessageId | null;
 }
 
-/** One visit to a thread; a switch starts a new one from the remembered position. */
+/** One visit to a thread; a switch starts a new one following the latest content. */
 interface TimelineFollowVisit {
   readonly threadKey: string | null;
   readonly followEnd: boolean;
@@ -145,6 +145,7 @@ interface TimelineFollowInput {
   readonly legendListRef: RefObject<LegendListRef | null>;
   readonly composerTimelineInset: number;
   readonly routeThreadKey: string;
+  readonly findOpen?: boolean;
   readonly activeThreadKey: string | null;
   readonly isServerThread: boolean;
   readonly serverProjection: ThreadStructure | null;
@@ -167,6 +168,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     legendListRef,
     composerTimelineInset,
     routeThreadKey,
+    findOpen = false,
     activeThreadKey,
     isServerThread,
     serverProjection,
@@ -179,13 +181,13 @@ export function useTimelineFollow(input: TimelineFollowInput) {
   } = input;
   const [visitState, setVisit] = useState<TimelineFollowVisit>(() => ({
     threadKey: activeThreadKey,
-    followEnd: readTimelinePosition(routeThreadKey)?.atEnd !== false,
+    followEnd: !findOpen || readTimelinePosition(routeThreadKey)?.atEnd !== false,
   }));
   let visit = visitState;
   if (visit.threadKey !== activeThreadKey) {
     visit = {
       threadKey: activeThreadKey,
-      followEnd: readTimelinePosition(routeThreadKey)?.atEnd !== false,
+      followEnd: !findOpen || readTimelinePosition(routeThreadKey)?.atEnd !== false,
     };
     setVisit(visit);
   }

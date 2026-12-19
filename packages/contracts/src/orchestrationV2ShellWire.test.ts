@@ -107,6 +107,7 @@ function makeFullThreadShell(
     latestVisibleMessage: null,
     latestUserMessageAt: null,
     latestUserAuthoredMessageAt: null,
+    latestSubagentActivityAt: null,
     hasActionableProposedPlan: false,
     pendingBackgroundTasks: [],
     providerInstanceHistory: [],
@@ -121,6 +122,7 @@ function makeFullThreadShell(
     unsettledAt: null,
     snoozedUntil: null,
     snoozedAt: null,
+    lastSnoozeWakeAt: null,
     limitRecovery: null,
     pinnedAt: null,
     autoSettleDisabledAt: null,
@@ -138,6 +140,9 @@ describe("compact shell wire codec", () => {
   it("compacts and interns a 27-thread HTTP shell snapshot with >=65% byte savings and exact parity", () => {
     const parentId = ThreadId.make("thread:root-active");
     const richSubagent = makeFullThreadShell("thread:subagent-rich", {
+      latestSubagentActivityAt: t1,
+      lastSnoozeWakeAt: t1,
+      unsettledReason: "fogbugz-reactivated",
       projectId: projectB,
       createdBy: "agent",
       creationSource: "mcp",

@@ -38,6 +38,7 @@ const peer = (answers: Record<string, ReadonlyArray<unknown>>, disabled?: string
             const answer = left.get(input.tool)?.shift();
             return isFailure(answer) ? Effect.fail(answer) : Effect.succeed(answer as never);
           }),
+        keepAlive: () => Effect.void,
       }),
     ),
     Layer.mock(PeerLinks.PeerLinks)({ disabled }),

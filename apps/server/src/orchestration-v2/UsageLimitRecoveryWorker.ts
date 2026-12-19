@@ -44,6 +44,7 @@ const makeSweep = Effect.gen(function* () {
       now,
       autoResume: preferences.autoResumeLimitedThreads,
       snooze: preferences.snoozeLimitedThreads,
+      modelCapacityRetryDelayMinutes: preferences.modelCapacityRetryDelayMinutes,
     });
     let acted = false;
     for (const thread of candidates) {
@@ -52,6 +53,7 @@ const makeSweep = Effect.gen(function* () {
         preferences.autoResumeLimitedThreads,
         nowMs,
         preferences.snoozeLimitedThreads,
+        preferences.modelCapacityRetryDelayMinutes,
       );
       if (command === null) continue;
       acted = true;

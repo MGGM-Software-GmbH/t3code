@@ -4,11 +4,16 @@ import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } 
 
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
 import { useClientSettings } from "~/hooks/useSettings";
+import { useFileHighlighter } from "~/hooks/useFileHighlighter";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
-import { FILE_LINK_REVEAL_UNSAFE_CSS, isScopedSelectAllEvent } from "./fileSurfaceChrome";
+import {
+  FILE_LINK_REVEAL_UNSAFE_CSS,
+  FileSurfaceLoading,
+  isScopedSelectAllEvent,
+} from "./fileSurfaceChrome";
 import {
   type FileSelectionPlacement,
   FileSelectionToolbar,
@@ -64,6 +69,7 @@ export default function ReadOnlySourcePreview(props: {
 }) {
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
+  const syntax = useFileHighlighter(props.name);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const wordWrap = props.wordWrap ?? defaultWordWrap;
   const { text, onPostRender, onQuoteSelection } = props;
@@ -136,6 +142,7 @@ export default function ReadOnlySourcePreview(props: {
     if (phase !== "unmount" && node.shadowRoot) selection.render(node.shadowRoot, text);
     if (onPostRender && "file" in instance) return onPostRender(node, instance, phase);
   };
+  if (!syntax.ready) return <FileSurfaceLoading />;
   const items: CodeViewItem<unknown>[] = [
     {
       id: "source",
@@ -144,6 +151,7 @@ export default function ReadOnlySourcePreview(props: {
       file: {
         name: props.name,
         contents: props.text,
+        ...(syntax.language ? { lang: syntax.language } : {}),
         ...(props.cacheKey ? { cacheKey: props.cacheKey } : {}),
       },
     },
@@ -210,6 +218,7 @@ export default function ReadOnlySourcePreview(props: {
           items={items}
           unsafeCSSExtra={READ_ONLY_SOURCE_UNSAFE_CSS}
           options={{
+            ...(syntax.highlighter ? { highlighter: syntax.highlighter } : {}),
             disableFileHeader: true,
             overflow: wordWrap ? "wrap" : "scroll",
             theme: diffThemeName,

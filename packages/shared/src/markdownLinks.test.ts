@@ -64,6 +64,18 @@ describe("parseMarkdownFileLink", () => {
     ["a,b.md", "a,b.md"],
     ["hi!.md", "hi!.md"],
     ["odd/C%23.md", "odd/C#.md"],
+    ["+page.svelte", "+page.svelte"],
+    ["[id].tsx", "[id].tsx"],
+    ["/\\server\\share\\x.ts", "/\\server\\share\\x.ts"],
+    [
+      "/tmp/case-files/mcp%3Alaunch%3A123/repo/PRP.md",
+      "/tmp/case-files/mcp%3Alaunch%3A123/repo/PRP.md",
+    ],
+    [
+      "file:///tmp/case-files/mcp%253Alaunch%253A123/repo/PRP.md",
+      "/tmp/case-files/mcp%3Alaunch%3A123/repo/PRP.md",
+    ],
+    ["file:///tmp/name%3Apart/PRP.md", "/tmp/name:part/PRP.md"],
   ])("recognizes %s as a file", (href, path) => {
     expect(parseMarkdownFileLink(href)?.path).toBe(path);
   });

@@ -674,6 +674,16 @@ describe("IssueService with a standalone tracker", () => {
         host: "linear.app",
         scope: "ENG",
       });
+      const selectedHosts = yield* bound.list({
+        state: "open",
+        hosts: ["linear.app", "fogbugz:https://example/"],
+      });
+      expect(selectedHosts.entries.map((entry) => entry.host)).toEqual([
+        "linear.app",
+        "linear.app",
+      ]);
+      expect(selectedHosts.trackers).toHaveLength(2);
+      expect((yield* bound.list({ state: "open", hosts: [] })).entries).toEqual([]);
       // Narrowed to one project, both of its trackers are still read.
       listed.length = 0;
       const selected = yield* bound.list({ state: "open", projectId: "web" as ProjectId });
