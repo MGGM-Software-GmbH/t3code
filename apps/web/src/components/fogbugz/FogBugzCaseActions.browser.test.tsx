@@ -474,6 +474,11 @@ it("refreshes thread and threadCases from the pushed thread-case stream without 
 });
 
 it("links, opens and unlinks a case without a project mapping on wide and narrow screens", async () => {
+  using themeStack = new DisposableStack();
+  setTheme("mggm-dark");
+  themeStack.defer(() => {
+    setTheme("system");
+  });
   const thread = threadWithHistory("case-details-actions", 1);
   let linked: typeof FogBugzThreadLink.Type | null = null;
   const opened: Array<PreviewOpenInput["url"]> = [];
@@ -544,11 +549,18 @@ it("links, opens and unlinks a case without a project mapping on wide and narrow
   const fogbugzHeading = page.getByRole("heading", { name: "FogBugz", exact: true }).element();
   const headingRect = fogbugzHeading.getBoundingClientRect();
   const linkRect = linkButton.element().getBoundingClientRect();
+  const linkRightInset =
+    linkButton.element().closest("section")!.getBoundingClientRect().right - linkRect.right;
   expect(
     Math.abs(headingRect.top + headingRect.height / 2 - (linkRect.top + linkRect.height / 2)),
   ).toBeLessThanOrEqual(2);
   await userEvent.hover(linkButton);
   await expect.element(page.getByText("Link FogBugz case", { exact: true })).toBeVisible();
+  const userBubbleText = screen.container.querySelector<HTMLElement>(
+    "[data-user-message-bubble] .user-message-markdown",
+  )!;
+  const composerEditor = page.getByTestId("composer-editor").element();
+  expect(getComputedStyle(userBubbleText).color).toBe(getComputedStyle(composerEditor).color);
   await page.screenshot({ path: ".t3/fogbugz-details-unlinked-wide.png" });
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   useRightPanelStore.getState().toggleVisibility(threadRef);
@@ -581,19 +593,42 @@ it("links, opens and unlinks a case without a project mapping on wide and narrow
   await expect.element(page.getByRole("menuitem", { name: /FogBugz-Case-Git/ })).toBeEnabled();
   await userEvent.keyboard("{Escape}");
   await userEvent.click(page.getByRole("button", { name: "Toggle thread details panel" }));
-  await expect
-    .element(page.getByRole("button", { name: "Open FogBugz case", exact: true }))
-    .toBeVisible();
+  const openButton = page.getByRole("button", { name: "Open FogBugz case", exact: true });
+  const unlinkButton = page.getByRole("button", { name: "Unlink FogBugz case", exact: true });
+  await expect.element(openButton).toBeVisible();
+  await expect.element(unlinkButton).toBeVisible();
   await expect
     .element(page.getByRole("dialog", { name: "Thread details", exact: true }))
     .toHaveStyle({ opacity: "1" });
+  expect(unlinkButton.element().textContent?.trim()).toBe("");
+  const openRect = openButton.element().getBoundingClientRect();
+  const unlinkRect = unlinkButton.element().getBoundingClientRect();
+  const unlinkRightInset =
+    unlinkButton.element().closest("section")!.getBoundingClientRect().right - unlinkRect.right;
+  expect(
+    Math.abs(openRect.top + openRect.height / 2 - (unlinkRect.top + unlinkRect.height / 2)),
+  ).toBeLessThanOrEqual(2);
+  expect(unlinkRect.left).toBeGreaterThanOrEqual(openRect.right - 1);
+  expect(Math.abs(unlinkRightInset - linkRightInset)).toBeLessThanOrEqual(2);
   await page.screenshot({ path: ".t3/fogbugz-details-wide.png" });
-  await userEvent.click(page.getByRole("button", { name: "Open FogBugz case", exact: true }));
+  await userEvent.hover(unlinkButton);
+  await expect.element(page.getByText("Unlink FogBugz case", { exact: true })).toBeVisible();
+  await userEvent.click(unlinkButton);
+  const confirmDialog = page.getByRole("alertdialog");
+  await expect.element(confirmDialog).toBeVisible();
+  await expect.element(page.getByText("Unlink FogBugz case #42?", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByText("You can link a FogBugz case again at any time.", { exact: true }))
+    .toBeVisible();
+  await page.screenshot({ path: ".t3/fogbugz-details-unlink-confirm.png" });
+  await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+  await expect.element(confirmDialog).not.toBeInTheDocument();
+  expect(linked).toMatchObject({ caseId: 42 });
+  await expect.element(openButton).toBeVisible();
+  await userEvent.click(openButton);
   await vi.waitFor(() => expect(opened).toEqual(["http://fogbugz.test/default.asp?42"]));
   // Opening the case preview in the right panel closes the thread details popover automatically.
-  await expect
-    .element(page.getByRole("button", { name: "Open FogBugz case", exact: true }))
-    .not.toBeInTheDocument();
+  await expect.element(openButton).not.toBeInTheDocument();
 
   useRightPanelStore.getState().close(threadRef);
   await router.navigate({
@@ -605,9 +640,7 @@ it("links, opens and unlinks a case without a project mapping on wide and narrow
     to: "/$environmentId/$threadId",
     params: { environmentId: ENVIRONMENT_ID, threadId: thread.id },
   });
-  await expect
-    .element(page.getByRole("button", { name: "Open FogBugz case", exact: true }))
-    .toBeVisible();
+  await expect.element(openButton).toBeVisible();
   expect(opened).toHaveLength(1);
   expect(
     selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef).isOpen,
@@ -616,16 +649,29 @@ it("links, opens and unlinks a case without a project mapping on wide and narrow
   await page.viewport(390, 900);
   screen.container.className = "h-[900px] w-[390px]";
   await userEvent.click(page.getByRole("button", { name: "Toggle thread details panel" }));
-  await expect
-    .element(page.getByRole("button", { name: "Unlink FogBugz case", exact: true }))
-    .toBeVisible();
+  await expect.element(openButton).toBeVisible();
+  await expect.element(unlinkButton).toBeVisible();
   await expect
     .element(page.getByRole("dialog", { name: "Thread details", exact: true }))
     .toHaveStyle({ opacity: "1" });
+  expect(unlinkButton.element().textContent?.trim()).toBe("");
+  const narrowOpenRect = openButton.element().getBoundingClientRect();
+  const narrowUnlinkRect = unlinkButton.element().getBoundingClientRect();
+  expect(
+    Math.abs(
+      narrowOpenRect.top +
+        narrowOpenRect.height / 2 -
+        (narrowUnlinkRect.top + narrowUnlinkRect.height / 2),
+    ),
+  ).toBeLessThanOrEqual(2);
+  expect(narrowUnlinkRect.left).toBeGreaterThanOrEqual(narrowOpenRect.right - 1);
   await page.screenshot({ path: ".t3/fogbugz-details-narrow.png" });
-  await userEvent.click(page.getByRole("button", { name: "Unlink FogBugz case", exact: true }));
+  await userEvent.click(unlinkButton);
+  await expect.element(confirmDialog).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Confirm", exact: true }));
+  await expect.element(confirmDialog).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(linked).toBeNull());
   await expect.element(linkButton).toBeVisible();
-  expect(linked).toBeNull();
   await userEvent.click(linkButton);
   await expect.element(page.getByRole("spinbutton", { name: "FogBugz case number" })).toBeVisible();
   await page.screenshot({ path: ".t3/fogbugz-details-link-narrow.png" });

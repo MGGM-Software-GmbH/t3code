@@ -5,6 +5,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { ExternalLinkIcon, FolderGit2Icon, LinkIcon, UnlinkIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { requestConfirmDialog } from "../../confirmDialog";
 import { cn } from "../../lib/utils";
 import { fogbugzEnvironment } from "../../state/fogbugz";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
@@ -306,6 +307,23 @@ export function FogBugzThreadContext({
   if (display === "context") return null;
   if (!status.data?.connection && !linked.data) return null;
   const linkCaseLabel = uebersetzen`Link FogBugz case`;
+  const unlinkCaseLabel = uebersetzen`Unlink FogBugz case`;
+  async function unlinkCase() {
+    if (!linked.data || !permission || busy) return;
+    const confirmed =
+      (await requestConfirmDialog(
+        uebersetzen`Unlink FogBugz case #${{ caseId: String(linked.data.caseId) }}? You can link a FogBugz case again at any time.`,
+        { variant: "destructive" },
+      )) ?? false;
+    if (!confirmed) return;
+    setBusy(true);
+    const result = await link({ environmentId, input: { threadId, caseId: null } });
+    setBusy(false);
+    setError(
+      result._tag === "Failure" ? formatEnvironmentQueryError(result.cause, messages) : null,
+    );
+    if (result._tag === "Success") linked.refresh();
+  }
   return (
     <ThreadDetailsSection
       headingId="thread-details-fogbugz-heading"
@@ -362,15 +380,36 @@ export function FogBugzThreadContext({
           {linked.data.aufwand ? (
             <ThreadDetailsFogBugzEffortBars aufwand={linked.data.aufwand} />
           ) : null}
-          <ThreadDetailsControl
-            disabled={openCaseInNativeTab ? !canOpenNativeCase : !browserPermission}
-            onClick={() => void openCase()}
-          >
-            <ExternalLinkIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-            <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
-              <T>Open FogBugz case</T>
-            </span>
-          </ThreadDetailsControl>
+          <div className="flex min-w-0 items-center gap-1 pe-2.5">
+            <ThreadDetailsControl
+              className="w-auto flex-1"
+              disabled={openCaseInNativeTab ? !canOpenNativeCase : !browserPermission}
+              onClick={() => void openCase()}
+            >
+              <ExternalLinkIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+              <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
+                <T>Open FogBugz case</T>
+              </span>
+            </ThreadDetailsControl>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <ThreadDetailsControl
+                    size="icon-xs"
+                    variant="ghost"
+                    part="icon"
+                    tone="muted"
+                    disabled={!permission || busy}
+                    aria-label={unlinkCaseLabel}
+                    onClick={() => void unlinkCase()}
+                  >
+                    <UnlinkIcon className="size-3.5" aria-hidden />
+                  </ThreadDetailsControl>
+                }
+              />
+              <TooltipPopup>{unlinkCaseLabel}</TooltipPopup>
+            </Tooltip>
+          </div>
           {showCaseGit ? (
             <ThreadDetailsControl
               disabled={!caseGitPermission}
@@ -386,25 +425,6 @@ export function FogBugzThreadContext({
               </span>
             </ThreadDetailsControl>
           ) : null}
-          <ThreadDetailsControl
-            disabled={!permission || busy}
-            onClick={async () => {
-              setBusy(true);
-              const result = await link({ environmentId, input: { threadId, caseId: null } });
-              setBusy(false);
-              setError(
-                result._tag === "Failure"
-                  ? formatEnvironmentQueryError(result.cause, messages)
-                  : null,
-              );
-              if (result._tag === "Success") linked.refresh();
-            }}
-          >
-            <UnlinkIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-            <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
-              <T>Unlink FogBugz case</T>
-            </span>
-          </ThreadDetailsControl>
         </>
       ) : null}
       {editing && !linked.data ? (
