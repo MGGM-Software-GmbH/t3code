@@ -37,6 +37,11 @@ async function openBootstrapThread(codex: Record<string, unknown>) {
   const thread = { ...threadWithHistory("thread-bootstrap", 0), title: "New thread" };
   const environment = installFakeEnvironment([thread], {
     providers: [codex, CLAUDE_PROVIDER],
+    settings: {
+      providerInstances: {
+        [CLAUDE_PROVIDER.instanceId]: { driver: "claudeAgent", enabled: true, config: {} },
+      },
+    },
     acceptCommands: true,
   });
   __setClientSettingsForTests({
