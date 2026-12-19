@@ -216,26 +216,27 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
   );
 };
 
+const layerFogBugz = Layer.mock(FogBugzService)({
+  thread: (threadId) =>
+    Effect.succeed({
+      threadId,
+      projectId: ProjectId.make("fogbugz-project"),
+      caseId: 42,
+      title: "Linked case",
+      url: "https://fogbugz.example/default.asp?ixBug=42",
+    }),
+});
+
 const layerThreadServer = (options: CoreSupportOptions = {}) =>
   McpHttpServer.layerThreadToolkit.pipe(
-    Layer.provide(
-      Layer.mock(FogBugzService)({
-        thread: (threadId) =>
-          Effect.succeed({
-            threadId,
-            projectId: ProjectId.make("fogbugz-project"),
-            caseId: 42,
-            title: "Linked case",
-            url: "https://fogbugz.example/default.asp?ixBug=42",
-          }),
-      }),
-    ),
+    Layer.provide(layerFogBugz),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerCoreSupport(options)),
   );
 
 const layerOrchestratorServer = (options: CoreSupportOptions = {}) =>
   McpHttpServer.layerOrchestratorToolkit.pipe(
+    Layer.provide(layerFogBugz),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerCoreSupport(options)),
   );

@@ -231,13 +231,15 @@ describe("legacy model preferences migration", () => {
     "waits for connection and retries only after reconnect when the first save %s",
     async (outcome) => {
       await using _fixture = await setup();
+      const legacySettings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        favorites: null,
+        providerModelPreferences: null,
+      };
       const environmentId = EnvironmentId.make(`migration-${outcome}`);
       const otherId = EnvironmentId.make(`other-${outcome}`);
       for (const id of [environmentId, otherId]) {
-        state.settings.set(
-          id,
-          Atom.keepAlive(Atom.make<ServerSettings | null>(DEFAULT_SERVER_SETTINGS)),
-        );
+        state.settings.set(id, Atom.keepAlive(Atom.make<ServerSettings | null>(legacySettings)));
         state.connections.set(
           id,
           Atom.keepAlive(
@@ -252,13 +254,13 @@ describe("legacy model preferences migration", () => {
         finishFirstSave = () =>
           resolve(
             outcome === "succeeds"
-              ? AsyncResult.success(DEFAULT_SERVER_SETTINGS)
+              ? AsyncResult.success(legacySettings)
               : AsyncResult.failure(Cause.fail(new Error("save failed"))),
           );
       });
       state.persist
         .mockReturnValueOnce(firstSave)
-        .mockResolvedValue(AsyncResult.success(DEFAULT_SERVER_SETTINGS));
+        .mockResolvedValue(AsyncResult.success(legacySettings));
       const connect = (id: EnvironmentId, generation: number) =>
         appAtomRegistry.set(
           state.connections.get(id)!,
@@ -270,7 +272,7 @@ describe("legacy model preferences migration", () => {
           }),
         );
       const pushSettings = (id = environmentId) =>
-        appAtomRegistry.set(settingsAtom(id), { ...DEFAULT_SERVER_SETTINGS });
+        appAtomRegistry.set(settingsAtom(id), { ...legacySettings });
       const migration = (id: EnvironmentId) => ({
         environmentId: id,
         input: { patch: { migrateModelPreferences: { favorites: [{ provider, model }] } } },
