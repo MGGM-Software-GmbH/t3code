@@ -1328,7 +1328,7 @@ describe("Working section beta", () => {
     expect(off.workingCount).toBe(0);
     const parent = { ...finishedAt("parent", NOW), hasWorkingChild: true };
     expect(build({ threads: [parent] }).workingCount).toBe(1);
-    expect(resolveThreadListV2RowStatus(parent)).toBe("working");
+    expect(resolveThreadListRowStatus(parent)).toBe("working");
   });
 
   it("keeps an inactive row in Working during the shared grace and returns it on expiry", () => {
@@ -1368,7 +1368,7 @@ describe("Working section beta", () => {
   });
 
   it("places Working before the inbox, queued tasks, and lower shelves", () => {
-    const layout = buildThreadListV2Items({
+    const layout = buildThreadListItems({
       threads: [
         makeThread({ id: ThreadId.make("active"), title: "active" }),
         makeThread({ id: ThreadId.make("working"), title: "working", runtime: running }),
@@ -1393,7 +1393,7 @@ describe("Working section beta", () => {
       workingShelfExpanded: true,
       snoozedShelfExpanded: true,
     });
-    const items = buildThreadListV2ListItems({
+    const items = buildThreadListRowItems({
       items: layout.items,
       pendingTasks: [makePendingTask("queued")],
       workingCount: layout.workingCount,
@@ -1407,37 +1407,37 @@ describe("Working section beta", () => {
     });
     expect(
       items.map((item) =>
-        item.type === "v2-thread"
+        item.type === "list-thread"
           ? item.item.thread.id
-          : item.type === "v2-pending"
+          : item.type === "list-pending"
             ? item.pendingTask.title
             : item.type,
       ),
     ).toEqual([
-      "v2-working-shelf",
+      "list-working-shelf",
       "working",
       "queued",
       "active",
-      "v2-snoozed-shelf",
+      "list-snoozed-shelf",
       "snoozed",
-      "v2-settled-shelf",
+      "list-settled-shelf",
       "settled",
     ]);
   });
 
   it("keeps pins first and a collapsed Working header directly above returned threads", () => {
     const layout = build();
-    const items = buildThreadListV2ListItems({
+    const items = buildThreadListRowItems({
       items: layout.items,
       pendingTasks: [],
       workingCount: layout.workingCount,
       workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
     });
     expect(
-      items.map((item) => (item.type === "v2-thread" ? item.item.thread.id : item.type)),
+      items.map((item) => (item.type === "list-thread" ? item.item.thread.id : item.type)),
     ).toEqual([
       "pinned-working",
-      "v2-working-shelf",
+      "list-working-shelf",
       "finished-late",
       "asks-approval",
       "finished-early",

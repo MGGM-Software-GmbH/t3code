@@ -243,7 +243,7 @@ export function resolveThreadListWokeAt(
     : null;
 }
 
-export { resolveThreadListStatus, resolveThreadListRowStatus };
+export { resolveThreadListStatus };
 
 export function threadListShowMoreAccessibilityLabel(
   hiddenCount: number,
@@ -648,19 +648,9 @@ export function buildThreadListRowItems(input: {
   const section = (start: number, end: number, sections: ReadonlyArray<ThreadListSection>) =>
     withThreadGroupHeadings(threadItems, start, end, headings, sections, toGroupItem);
   const folders = input.projectFolders;
-  // Folders list only the active section, whose rows have no headings.
-  const pinnedEnd = folders?.[0]?.startIndex ?? activeEnd;
-  const result: ThreadListRowItem[] = [
-    ...pendingItems,
-    ...(folders != null
-      ? [
-          ...section(0, pinnedEnd, ["pinned"]),
-          ...spliceProjectFolderListItems(threadItems, activeEnd, folders, shelfDisabled).slice(
-            pinnedEnd,
-          ),
-        ]
-      : section(0, activeEnd, ["pinned", "active"])),
-  ];
+  let pinnedEnd = 0;
+  while (pinnedEnd < input.items.length && input.items[pinnedEnd]!.pinned) pinnedEnd += 1;
+  const result: ThreadListRowItem[] = section(0, pinnedEnd, ["pinned"]);
   if (workingShelfHeaderIndex !== null && workingCount > 0) {
     result.push({
       type: "list-working-shelf",
@@ -672,15 +662,13 @@ export function buildThreadListRowItems(input: {
     result.push(...section(workingShelfHeaderIndex, workingEnd, ["working"]));
   }
   result.push(...pendingItems);
+  // Folders list only the active section, whose rows have no headings.
   result.push(
-    ...(input.projectFolders != null
-      ? spliceProjectFolderListItems(
-          threadItems,
-          activeEnd,
-          input.projectFolders,
-          shelfDisabled,
-        ).slice(pinnedEnd)
-      : threadItems.slice(pinnedEnd, activeEnd)),
+    ...(folders != null
+      ? spliceProjectFolderListItems(threadItems, activeEnd, folders, shelfDisabled).slice(
+          pinnedEnd,
+        )
+      : section(pinnedEnd, activeEnd, ["active"])),
   );
   if (snoozedShelfHeaderIndex !== null && snoozedCount > 0) {
     result.push({
