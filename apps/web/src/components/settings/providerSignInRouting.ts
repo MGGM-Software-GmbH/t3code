@@ -2,19 +2,31 @@ import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 
+import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentPresentations } from "../../state/presentation";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { readPreparedConnection } from "../../state/session";
 
 /**
- * Whether the server runs on this client's machine. An SSH tunnel also gives a loopback URL, but
- * only for the forwarded API port, so the provider's callback port on the remote stays unreachable.
+ * Whether the server runs on this client's machine. Built-in and external SSH tunnels also give a
+ * loopback URL, but only for the forwarded API port, so provider callback ports on the remote stay
+ * unreachable. Only the primary loopback server and Desktop's own local backends share localhost.
  */
-export const isLocalConnection = (connection: PreparedConnection | null) =>
-  connection !== null &&
-  connection.target._tag !== "SshConnectionTarget" &&
-  isLoopbackHost(new URL(connection.httpBaseUrl).hostname);
+export const isLocalConnection = (connection: PreparedConnection | null) => {
+  if (
+    connection === null ||
+    (connection.target._tag !== "PrimaryConnectionTarget" &&
+      !isDesktopLocalConnectionTarget(connection.target))
+  ) {
+    return false;
+  }
+  try {
+    return isLoopbackHost(new URL(connection.httpBaseUrl).hostname);
+  } catch {
+    return false;
+  }
+};
 
 const isLocalEnvironment = (environmentId: EnvironmentId) =>
   isLocalConnection(readPreparedConnection(environmentId));
