@@ -1218,7 +1218,7 @@ export default function DiffPanel({
             toastManager.add({
               type: "error",
               title: gt`Unable to open file`,
-              description: editorFailure(squashAtomCommandFailure(result)),
+              description: editorFailure(squashAtomCommandFailure(result), messages),
             });
             console.warn("Failed to open diff file in editor.", {
               operation: "open-diff-file",

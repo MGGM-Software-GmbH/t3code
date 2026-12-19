@@ -198,7 +198,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
           : reveal
             ? resolve(msg("Unable to reveal file"))
             : editorFailureTitle(editor),
-      description: editorFailure(squashAtomCommandFailure(result)),
+      description: editorFailure(squashAtomCommandFailure(result), resolve),
     });
   };
 

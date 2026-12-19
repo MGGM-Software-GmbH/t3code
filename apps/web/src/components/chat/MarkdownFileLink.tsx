@@ -1,4 +1,5 @@
 import { editorFailure } from "~/editorFailure";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
 import { useFileMetadata } from "../../hooks/useFileMetadata";
 import { useAssetUrlState } from "../../assets/assetUrls";
@@ -117,7 +118,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
           stackedThreadToast({
             type: "error",
             title: gt`Unable to open file`,
-            description: editorFailure(error),
+            description: editorFailure(error, m),
           }),
         );
       } catch (cause) {
@@ -205,7 +206,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
           stackedThreadToast({
             type: "error",
             title: gt`Unable to reveal file`,
-            description: editorFailure(error),
+            description: editorFailure(error, m),
           }),
         );
       } catch (cause) {

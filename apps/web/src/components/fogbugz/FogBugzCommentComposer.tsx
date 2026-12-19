@@ -9,7 +9,7 @@ import type {
   FogBugzEditTarget,
   ProjectId,
 } from "@t3tools/contracts";
-import { msg, T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import {
   ArrowUpIcon,
   BellIcon,
@@ -29,7 +29,6 @@ import {
   type ClipboardEvent,
   type Ref,
 } from "react";
-import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 import { ComposerSurface } from "../chat/ComposerSurface";
@@ -206,6 +205,7 @@ export function FogBugzCommentComposer({
   }) => Promise<AtomCommandResult<unknown, unknown>>;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [body, setBody] = useState("");
   const [attachments, setAttachments] = useState<ReadonlyArray<PendingFogBugzAttachment>>([]);
   const [readingFilesCount, setReadingFilesCount] = useState(0);

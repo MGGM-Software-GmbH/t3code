@@ -9,7 +9,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { useEnvironmentScope } from "../state/session";
@@ -28,6 +28,7 @@ export function KeybindingsConfigWarning({
   availableEditors: readonly EditorId[];
 }) {
   const gt = useGT();
+  const m = useMessages();
   const canOpenEditor = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useOpenInPreferredEditor(environmentId, availableEditors);
 
@@ -48,7 +49,7 @@ export function KeybindingsConfigWarning({
               stackedThreadToast({
                 type: "error",
                 title: gt`Unable to open keybindings file`,
-                description: editorFailure(error),
+                description: editorFailure(error, m),
               }),
             );
           }}

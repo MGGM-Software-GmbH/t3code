@@ -3,13 +3,13 @@ import { EnvironmentAuthorizationError, ExternalLauncherError } from "@t3tools/c
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { editorLabelForPlatform } from "./editorLabels";
-import { m } from "./i18n/messages";
+import type { MessageResolver } from "./i18n/messages";
 
 const isLauncherError = Schema.is(ExternalLauncherError);
 const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
 /** Describe the observable failure and keep recovery instructions in the viewing user's language. */
-export function editorFailure(error: unknown): string {
+export function editorFailure(error: unknown, m: MessageResolver): string {
   if (isLauncherError(error)) {
     if (error._tag === "ExternalLauncherEditorConfigError") {
       return m(msg("Set T3CODE_VSCODE_REMOTE_CLI to true or false in the server environment."));

@@ -829,7 +829,7 @@ function DiagnosticsSettingsBody() {
       setIsOpeningLogsDirectory(false);
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
-        setOpenLogsDirectoryError(editorFailure(error));
+        setOpenLogsDirectoryError(editorFailure(error, m));
       }
     })();
   };

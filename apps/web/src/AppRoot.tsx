@@ -31,7 +31,7 @@ function AppNotifications({ router }: { readonly router: AppRouter }) {
       installCommandPaletteCommands(router, { messages: m }),
       startBackgroundThreadAnnouncements(appAtomRegistry, router, m),
       startHostFreezeToasts(m),
-      startSlowRpcRequestToasts(),
+      startSlowRpcRequestToasts(m),
       startLegacyThreadMigrationToast(m),
       startPermissionUpdateNotices(router, m),
       startGuideRunNotifications(appAtomRegistry, router, m),

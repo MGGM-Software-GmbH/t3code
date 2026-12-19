@@ -5,6 +5,7 @@ import {
   ExternalLauncherEditorTimeoutError,
   EnvironmentId,
 } from "@t3tools/contracts";
+import { mSource } from "gt-react";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { assert, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -86,13 +87,13 @@ it("shares progress across editor gestures and clears it on completion or interr
 
 it("distinguishes an unavailable editor, other CLI exits and missing acknowledgements", () => {
   const editor = "vscode-insiders";
-  expect(editorFailure(new ExternalLauncherEditorExitError({ editor, exitCode: 69 }))).toContain(
-    "VS Code Insiders is unavailable",
-  );
-  expect(editorFailure(new ExternalLauncherEditorExitError({ editor, exitCode: 2 }))).toContain(
-    "VS Code Insiders returned exit code 2",
-  );
-  expect(editorFailure(new ExternalLauncherEditorTimeoutError({ editor }))).toContain(
+  expect(
+    editorFailure(new ExternalLauncherEditorExitError({ editor, exitCode: 69 }), mSource),
+  ).toContain("VS Code Insiders is unavailable");
+  expect(
+    editorFailure(new ExternalLauncherEditorExitError({ editor, exitCode: 2 }), mSource),
+  ).toContain("VS Code Insiders returned exit code 2");
+  expect(editorFailure(new ExternalLauncherEditorTimeoutError({ editor }), mSource)).toContain(
     "VS Code Insiders did not respond",
   );
 });

@@ -5,9 +5,8 @@ import {
 import { editorFailure } from "./editorFailure";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { editorLabelForPlatform } from "./editorLabels";
-import { m } from "./i18n/messages";
 import { shellEnvironment } from "./state/shell";
 import { useAtomCommand } from "./state/use-atom-command";
 import { stackedThreadToast, toastManager } from "./components/ui/toast";
@@ -16,6 +15,7 @@ const pendingEditorRequests = new Set<string>();
 
 /** Opening an editor is normally instant. Only show progress while a slow request is outstanding. */
 export function useOpenEditorWithFeedback(errorFeedback: "toast" | "caller" = "toast") {
+  const m = useMessages();
   const open = useAtomCommand(shellEnvironment.openInEditor, {
     label: "open in editor",
     reportFailure: false,
@@ -60,7 +60,7 @@ export function useOpenEditorWithFeedback(errorFeedback: "toast" | "caller" = "t
         stackedThreadToast({
           type: "error",
           title: m(msg("Failed to open editor")),
-          description: editorFailure(squashAtomCommandFailure(result)),
+          description: editorFailure(squashAtomCommandFailure(result), m),
         }),
       );
     }
