@@ -176,6 +176,10 @@
       "types": "./src/linkedThread.ts",
       "default": "./src/linkedThread.ts"
     },
+    "./peer-link-auto-connect": {
+      "types": "./src/peerLinkAutoConnect.ts",
+      "default": "./src/peerLinkAutoConnect.ts"
+    },
     "./side-thread": {
       "types": "./src/sideThread.ts",
       "default": "./src/sideThread.ts"

@@ -118,6 +118,7 @@ export function MggmSettingsPanel() {
   const uebersetzen = useGT();
   const browserSignInHelpId = useId();
   const searchableSetting = useSearchableSetting();
+  const autoConnectLinkedEnvironments = searchableSetting("mggm-auto-connect-linked-environments");
   const falllistenSymbol = searchableSetting("mggm-fogbugz-global-case-list");
   const nativerFallTab = searchableSetting("mggm-fogbugz-open-case-native-tab");
   const falltitelAlsThreadname = searchableSetting("mggm-fogbugz-enforce-case-title");
@@ -280,6 +281,35 @@ export function MggmSettingsPanel() {
                 updateSettings({ mggmCodexAutoRedeemExpiringResets: checked })
               }
               aria-label={uebersetzen`Redeem expiring banked resets`}
+            />
+          }
+        />
+      </SettingsSection>
+      <SettingsSection title={uebersetzen`Connections`}>
+        <SettingsRow
+          {...autoConnectLinkedEnvironments}
+          description={uebersetzen`Automatically pair this browser with reachable full-access linked environments and repair refused or expired sessions.`}
+          resetAction={
+            settings.mggmAutoConnectLinkedEnvironments !==
+            DEFAULT_CLIENT_SETTINGS.mggmAutoConnectLinkedEnvironments ? (
+              <SettingResetButton
+                ariaLabel={uebersetzen`Reset to default`}
+                onClick={() =>
+                  updateSettings({
+                    mggmAutoConnectLinkedEnvironments:
+                      DEFAULT_CLIENT_SETTINGS.mggmAutoConnectLinkedEnvironments,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              aria-label={autoConnectLinkedEnvironments.title}
+              checked={settings.mggmAutoConnectLinkedEnvironments}
+              onCheckedChange={(checked) =>
+                updateSettings({ mggmAutoConnectLinkedEnvironments: checked })
+              }
             />
           }
         />

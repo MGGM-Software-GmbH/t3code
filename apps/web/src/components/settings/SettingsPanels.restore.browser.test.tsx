@@ -290,6 +290,34 @@ describe("restoring V2 settings", () => {
       .element(germanScreen.getByRole("switch", { name: "Threads nach FogBugz-Fall gruppieren" }))
       .toBeVisible();
   });
+  it("toggles auto-connecting linked environments and restores its enabled default", async () => {
+    setup();
+    await using screen = await render(<MggmSettingsPanel />);
+    const toggle = screen.getByRole("switch", { name: "Auto-connect linked environments" });
+    await expect.element(toggle).toBeChecked();
+    await toggle.click();
+    expect(state.update).toHaveBeenLastCalledWith({
+      mggmAutoConnectLinkedEnvironments: false,
+    });
+
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      mggmAutoConnectLinkedEnvironments: false,
+    };
+    await screen.rerender(<MggmSettingsPanel />);
+    await expect.element(toggle).not.toBeChecked();
+    await screen.getByRole("button", { name: "Reset to default" }).click();
+    expect(state.update).toHaveBeenLastCalledWith({
+      mggmAutoConnectLinkedEnvironments: true,
+    });
+
+    await using germanScreen = await render(<MggmSettingsPanel />, { locale: "de" });
+    await expect
+      .element(
+        germanScreen.getByRole("switch", { name: "Verknüpfte Umgebungen automatisch verbinden" }),
+      )
+      .toBeVisible();
+  });
   it("can restore the global FogBugz shortcut as the only changed setting", async () => {
     setup();
     state.settings = { ...DEFAULT_UNIFIED_SETTINGS, mggmFogBugzFalllistenSymbolAnzeigen: true };
@@ -322,6 +350,7 @@ describe("restoring V2 settings", () => {
     ["mggmFogBugzFallInNativemTabOeffnen", "Open FogBugz case in native tab"],
     ["mggmFogBugzFalltitelAlsThreadnameErzwingen", "Enforce case title as thread name"],
     ["mggmFogBugzThreadsNachFallGruppieren", "Group threads by FogBugz case"],
+    ["mggmAutoConnectLinkedEnvironments", "Auto-connect linked environments"],
     ["mggmCodexAutoRedeemExpiringResets", "Redeem expiring banked resets"],
     ["pdSecretsBrowserSignInEnabled", "Allow browser sign-in via pd-secrets"],
     ["mggmCodexAutoRedeemAtWeeklyLimit", "Auto-redeem banked reset at 0% weekly limit"],

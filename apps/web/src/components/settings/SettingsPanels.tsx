@@ -498,6 +498,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Enforce case title as thread name`]
       : []),
     ...(settings.mggmFogBugzThreadsNachFallGruppieren ? [gt`Group threads by FogBugz case`] : []),
+    ...(settings.mggmAutoConnectLinkedEnvironments !==
+    DEFAULT_UNIFIED_SETTINGS.mggmAutoConnectLinkedEnvironments
+      ? [gt`Auto-connect linked environments`]
+      : []),
     ...(settings.pdSecretsBrowserSignInEnabled !==
     DEFAULT_UNIFIED_SETTINGS.pdSecretsBrowserSignInEnabled
       ? ["Allow browser sign-in via pd-secrets"]
@@ -797,6 +801,7 @@ export function useSettingsRestore(onRestored?: () => void) {
         DEFAULT_UNIFIED_SETTINGS.mggmFogBugzFalltitelAlsThreadnameErzwingen,
       mggmFogBugzThreadsNachFallGruppieren:
         DEFAULT_UNIFIED_SETTINGS.mggmFogBugzThreadsNachFallGruppieren,
+      mggmAutoConnectLinkedEnvironments: DEFAULT_UNIFIED_SETTINGS.mggmAutoConnectLinkedEnvironments,
       mggmCodexAutoRedeemAtWeeklyLimit: DEFAULT_UNIFIED_SETTINGS.mggmCodexAutoRedeemAtWeeklyLimit,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
       keepAwakeWhileAgentsWork: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork,

@@ -4,8 +4,8 @@ import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
-import { useAtom, useAtomValue } from "@effect/atom-react";
-import { Fragment, type ReactNode, useState } from "react";
+import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
+import { Fragment, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import {
   AuthAccessReadScope,
@@ -31,6 +31,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
+import { AsyncResult } from "effect/reactivity";
+import {
+  connectReachablePeerLink,
+  findDirectPeerLinkRoute,
+} from "@t3tools/client-runtime/peer-link-auto-connect";
 
 import { isPinnedSectionBoundary } from "../../hooks/useEnvironmentPin";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
@@ -59,7 +65,8 @@ import { textDirection } from "~/textDirection";
 import { type AddEnvironmentPrefill, addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
-import { usePeerLinkHosts } from "~/state/peerLinks";
+import { peerLinkEnvironment, usePeerLinkHosts } from "~/state/peerLinks";
+import { connectPairing, reachesEnvironment } from "~/connection/onboarding";
 import { LoadBalancingSettings } from "./LoadBalancingSettings";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 import { Input } from "../ui/input";
@@ -288,6 +295,28 @@ function ConnectionsSettingsContent({
   const { environments } = useEnvironments();
   const primaryEnvironment = usePrimaryEnvironment();
   const peerLinkHosts = usePeerLinkHosts();
+  const atomRegistry = useContext(RegistryContext);
+  const pairingMapTargetsRef = useRef(new Set<EnvironmentId>());
+  const mountedRef = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- avoids opening the manual pairing dialog after the settings view unmounts
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const requestPeerClientPairing = useAtomCommand(peerLinkEnvironment.pairClient, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const reachesPeerEnvironment = useAtomCommand(reachesEnvironment, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const connectPeerPairing = useAtomCommand(connectPairing, {
+    reportFailure: false,
+    reportDefect: false,
+  });
   const removeEnvironment = useAtomCommand(environmentCatalog.remove, { reportFailure: false });
   const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
     reportFailure: false,
@@ -397,11 +426,80 @@ function ConnectionsSettingsContent({
     setSavedBackendError(null);
     setAddBackendDialogOpen(true);
   };
-  // A machine the map knows only through a link is paired as that machine, at its address.
+  // A machine the map knows only through a link tries one-click client pairing through a
+  // full-access link first, and falls back to the manual pairing dialog when unavailable.
   const openAddEnvironment = (target: AddEnvironmentPrefill) => {
-    setRouteTarget(null);
-    setSavedBackendError(null);
-    setAddPrefill(target);
+    const orderedHosts = peerLinkHosts
+      .filter((host) => readEnvironmentScope(host.environmentId, AuthAccessWriteScope))
+      .toSorted((left, right) => {
+        if (left.environmentId === primaryEnvironmentId) return -1;
+        if (right.environmentId === primaryEnvironmentId) return 1;
+        return 0;
+      });
+    const loadedHosts = orderedHosts.flatMap((host) => {
+      const result = atomRegistry.get(
+        peerLinkEnvironment.list({ environmentId: host.environmentId, input: {} }),
+      );
+      return AsyncResult.isSuccess(result)
+        ? [{ viaEnvironmentId: host.environmentId, links: result.value.links }]
+        : [];
+    });
+    const directRoute = findDirectPeerLinkRoute({
+      environmentId: target.environmentId,
+      hosts: loadedHosts,
+      now: DateTime.makeUnsafe(Date.now()),
+    });
+    if (directRoute === null) {
+      setRouteTarget(null);
+      setSavedBackendError(null);
+      setAddPrefill(target);
+      return;
+    }
+    if (pairingMapTargetsRef.current.has(target.environmentId)) return;
+    pairingMapTargetsRef.current.add(target.environmentId);
+    void connectReachablePeerLink({
+      label: target.label,
+      candidateUrls: directRoute.candidateUrls,
+      reaches: async (host) => {
+        const result = await reachesPeerEnvironment({ host, environmentId: target.environmentId });
+        return result._tag === "Success" && result.value;
+      },
+      requestPairing: async () => {
+        const result = await requestPeerClientPairing({
+          environmentId: directRoute.viaEnvironmentId,
+          input: { environmentId: target.environmentId },
+        });
+        return result._tag === "Success" ? result.value : null;
+      },
+      pair: async ({ host, pairingCode }) => {
+        const result = await connectPeerPairing({
+          host,
+          pairingCode,
+          expectedEnvironmentId: target.environmentId,
+        });
+        return result._tag === "Success";
+      },
+    })
+      .then((outcome) => {
+        if (outcome.type === "connected") {
+          toastManager.add({
+            type: "success",
+            title: gt`Connected to ${{ label: outcome.label }}`,
+            description: gt`This device is paired with it and can use its threads.`,
+          });
+          return;
+        }
+        if (!mountedRef.current) return;
+        setRouteTarget(null);
+        setSavedBackendError(null);
+        setAddPrefill({
+          ...target,
+          host: outcome.type === "unreachable" ? target.host : (outcome.host ?? target.host),
+        });
+      })
+      .finally(() => {
+        pairingMapTargetsRef.current.delete(target.environmentId);
+      });
   };
   // The map is the page's main view where there is room; the list is its equivalent everywhere.
   const roomForMap = useMediaQuery("md");

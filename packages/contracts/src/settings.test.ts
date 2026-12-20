@@ -106,6 +106,17 @@ describe("MGGM thread sidebar settings", () => {
     ).toBe(false);
     expect(() => decodeClientSettings({ mggmThreadSidebarEnabled: "true" })).toThrow();
   });
+
+  it("enables auto-connecting linked environments for new and stored settings and preserves explicit opt-out", () => {
+    expect(decodeClientSettings({}).mggmAutoConnectLinkedEnvironments).toBe(true);
+    expect(decodeStoredClientSettings({}).mggmAutoConnectLinkedEnvironments).toBe(true);
+    const disabled = decodeClientSettings({ mggmAutoConnectLinkedEnvironments: false });
+    expect(disabled.mggmAutoConnectLinkedEnvironments).toBe(false);
+    expect(
+      decodeStoredClientSettings(encodeClientSettings(disabled)).mggmAutoConnectLinkedEnvironments,
+    ).toBe(false);
+    expect(() => decodeClientSettings({ mggmAutoConnectLinkedEnvironments: "true" })).toThrow();
+  });
 });
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);

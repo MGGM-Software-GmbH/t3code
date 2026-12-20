@@ -81,6 +81,16 @@ describe("searchSettings", () => {
         (item) => item.id === "mggm-fogbugz-group-threads-by-case",
       )?.to,
     ).toBe("/settings/mggm");
+    expect(
+      searchSettings("Auto-connect linked environments", undefined).find(
+        (item) => item.id === "mggm-auto-connect-linked-environments",
+      )?.to,
+    ).toBe("/settings/mggm");
+    expect(
+      searchSettings("verknüpfte Umgebungen automatisch verbinden", undefined).find(
+        (item) => item.id === "mggm-auto-connect-linked-environments",
+      )?.to,
+    ).toBe("/settings/mggm");
     expect(settingsNavGroups(false, false)[0]?.paths.slice(0, 2)).toEqual([
       "/settings/general",
       "/settings/mggm",

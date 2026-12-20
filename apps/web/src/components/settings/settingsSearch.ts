@@ -544,6 +544,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["sidebar idle 24h projects groups pinned compact activity separators"],
   },
   {
+    id: "mggm-auto-connect-linked-environments",
+    title: msg("Auto-connect linked environments"),
+    to: "/settings/mggm",
+    searchTerms: [
+      "peer link auto connect pair browser environments repair reconnect verknüpfte umgebungen automatisch verbinden koppeln",
+    ],
+  },
+  {
     id: "mggm-fogbugz-global-case-list",
     title: msg("Fogbugz global case list"),
     to: "/settings/mggm",
