@@ -171,6 +171,17 @@ it("renders the running XpertTimer indicator in the sidebar header, opens its ca
   const threadKey = scopedThreadKey({ environmentId: ENVIRONMENT_ID, threadId: thread.id });
   expect(useRightPanelStore.getState().byThreadKey[threadKey]?.isOpen).toBe(true);
 
+  // The timer opens an account-wide case without a T3 project.
+  using clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const caseUrl = `${baseUrl}default.asp?54795`;
+  await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
+  await page.getByTestId("command-palette").getByRole("combobox").fill("Copy issue link");
+  await page.getByRole("option", { name: /Copy issue link/ }).click();
+  expect(clipboard).toHaveBeenCalledWith(caseUrl);
+  clipboard.mockClear();
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}c{/Shift}{/ControlOrMeta}");
+  expect(clipboard).toHaveBeenCalledWith(caseUrl);
+
   // Stop directly from the header stop button and verify account-bound payload.
   await userEvent.click(timerPill.getByRole("button", { name: "Stop XpertTimer" }));
   await vi.waitFor(() =>
