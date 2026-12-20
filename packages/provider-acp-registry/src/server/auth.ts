@@ -72,6 +72,39 @@ const describeFailure = (error: ProviderSetupError): string => {
 };
 
 const MAX_LOGIN_OUTPUT_LINES = 5;
+const REMOTE_TERMINAL_STRIPPED_ENV_KEYS = new Set(["DISPLAY", "WAYLAND_DISPLAY", "BROWSER"]);
+const REMOTE_TERMINAL_SSH_DEFAULTS = {
+  SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0",
+  SSH_CLIENT: "127.0.0.1 0 22",
+} as const;
+
+// Remote clients cannot reach a server-side loopback callback or local browser, so advertise an
+// SSH session and hide local display/browser variables to steer terminal CLIs (such as
+// `copilot login`) into remote-safe flows like OAuth device code.
+const terminalAuthEnvironment = (
+  env: NodeJS.ProcessEnv,
+  callbackMode: ProviderAuthFlow.ProviderAuthFlowContext["callbackMode"],
+): NodeJS.ProcessEnv => {
+  if (callbackMode === "server") return env;
+  const remoteEnv: NodeJS.ProcessEnv = {};
+  const presentSshKeys = new Set<string>();
+  for (const [key, value] of Object.entries(env)) {
+    const upper = key.toUpperCase();
+    if (REMOTE_TERMINAL_STRIPPED_ENV_KEYS.has(upper)) continue;
+    if (upper in REMOTE_TERMINAL_SSH_DEFAULTS) {
+      if (typeof value === "string" && value.trim().length > 0) {
+        presentSshKeys.add(upper);
+        remoteEnv[key] = value;
+      }
+      continue;
+    }
+    remoteEnv[key] = value;
+  }
+  for (const [key, fallback] of Object.entries(REMOTE_TERMINAL_SSH_DEFAULTS)) {
+    if (!presentSshKeys.has(key)) remoteEnv[key] = fallback;
+  }
+  return remoteEnv;
+};
 
 const lastPrintedLines = (output: string): string => {
   const lines = NodeUtil.stripVTControlCharacters(output)
@@ -258,7 +291,10 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         cwd: options.cwd,
         cols: 80,
         rows: 24,
-        env: { ...options.environment, ...resolved.spawn.env, ...terminal.env },
+        env: terminalAuthEnvironment(
+          { ...options.environment, ...resolved.spawn.env, ...terminal.env },
+          context.callbackMode,
+        ),
       })
       .pipe(
         Effect.mapError((cause) =>

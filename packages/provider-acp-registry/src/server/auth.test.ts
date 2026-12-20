@@ -79,6 +79,7 @@ const makeHarness = (
   providerInstanceId = instanceId,
   authenticateError?: AcpRequestError,
   withPty = true,
+  environment: NodeJS.ProcessEnv = { PATH: "/tools", OVERRIDE: "base" },
 ) =>
   Effect.gen(function* () {
     const verify = yield* Deferred.make<void>();
@@ -99,7 +100,7 @@ const makeHarness = (
       instanceId: providerInstanceId,
       settings,
       cwd: "/workspace",
-      environment: { PATH: "/tools", OVERRIDE: "base" },
+      environment,
       onChanged: (value) =>
         Effect.sync(() => {
           changed.push(value);
@@ -299,7 +300,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const h = yield* makeHarness(terminalMethod);
-      const flow = yield* h.controller.start("owner", Effect.void, "terminal");
+      const flow = yield* h.controller.start("owner", Effect.void, "terminal", undefined, "server");
       yield* h.phase("waiting");
       assert.isTrue(h.closedBeforeTerminal());
       assert.deepEqual(h.terminalSpawn(), {
@@ -358,7 +359,7 @@ it.effect("runs Copilot's advertised legacy terminal command instead of ACP auth
     const h = yield* makeHarness(legacyTerminalMethod);
     const state = yield* h.state((value) => value.methods !== undefined);
     assert.strictEqual(state.methods?.[0]?.type, "terminal");
-    yield* h.controller.start("owner", Effect.void, "copilot-login");
+    yield* h.controller.start("owner", Effect.void, "copilot-login", undefined, "server");
     yield* h.phase("waiting");
     assert.isTrue(h.closedBeforeTerminal());
     assert.deepEqual(h.terminalSpawn(), {
@@ -377,6 +378,100 @@ it.effect("runs Copilot's advertised legacy terminal command instead of ACP auth
     assert.deepEqual(h.started, [3]);
     assert.deepEqual(h.changed, [true]);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "signals a remote SSH session and hides local display variables for non-server terminal sign-in",
+  () =>
+    Effect.gen(function* () {
+      const baseEnv: NodeJS.ProcessEnv = {
+        PATH: "/tools",
+        OVERRIDE: "base",
+        DISPLAY: ":0",
+        WAYLAND_DISPLAY: "wayland-0",
+        Browser: "/usr/bin/firefox",
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+        SSH_CONNECTION: "   ",
+      };
+      for (const callbackMode of ["client", undefined] as const) {
+        const remote = yield* makeHarness(
+          legacyTerminalMethod,
+          false,
+          decodeSettings({ agentId: "test-agent" }),
+          instanceId,
+          undefined,
+          true,
+          baseEnv,
+        );
+        yield* remote.controller.start(
+          "owner",
+          Effect.void,
+          "copilot-login",
+          undefined,
+          callbackMode,
+        );
+        yield* remote.phase("waiting");
+        assert.deepEqual(remote.terminalSpawn()?.env, {
+          PATH: "/tools",
+          OVERRIDE: "legacy",
+          AGENT_HOME: "/custom/home",
+          DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+          SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0",
+          SSH_CLIENT: "127.0.0.1 0 22",
+        });
+      }
+
+      const existingSsh = yield* makeHarness(
+        legacyTerminalMethod,
+        false,
+        decodeSettings({ agentId: "test-agent" }),
+        instanceId,
+        undefined,
+        true,
+        {
+          PATH: "/tools",
+          SSH_CONNECTION: "10.0.0.2 54321 10.0.0.1 22",
+          SSH_CLIENT: "10.0.0.2 54321 22",
+        },
+      );
+      yield* existingSsh.controller.start(
+        "owner",
+        Effect.void,
+        "copilot-login",
+        undefined,
+        "client",
+      );
+      yield* existingSsh.phase("waiting");
+      assert.deepEqual(existingSsh.terminalSpawn()?.env, {
+        PATH: "/tools",
+        OVERRIDE: "legacy",
+        AGENT_HOME: "/custom/home",
+        SSH_CONNECTION: "10.0.0.2 54321 10.0.0.1 22",
+        SSH_CLIENT: "10.0.0.2 54321 22",
+      });
+
+      const local = yield* makeHarness(
+        legacyTerminalMethod,
+        false,
+        decodeSettings({ agentId: "test-agent" }),
+        instanceId,
+        undefined,
+        true,
+        baseEnv,
+      );
+      yield* local.controller.start("owner", Effect.void, "copilot-login", undefined, "server");
+      yield* local.phase("waiting");
+      assert.deepEqual(local.terminalSpawn()?.env, {
+        PATH: "/tools",
+        OVERRIDE: "legacy",
+        AGENT_HOME: "/custom/home",
+        DISPLAY: ":0",
+        WAYLAND_DISPLAY: "wayland-0",
+        Browser: "/usr/bin/firefox",
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+        SSH_CONNECTION: "   ",
+      });
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect("rejects malformed legacy terminal metadata without invoking ACP authenticate", () =>
