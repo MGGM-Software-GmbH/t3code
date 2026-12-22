@@ -44,6 +44,7 @@ import {
   isAttachmentReferencedInline,
   isInlineDisplayableImageFileName,
 } from "./fogbugzAttachments";
+import { useFogBugzCaseDraftStore } from "./fogbugzCaseDraftStore";
 import { FogBugzMarkdownBody } from "./FogBugzMarkdownBody";
 import { FogBugzMarkdownToolbar } from "./FogBugzMarkdownToolbar";
 
@@ -255,6 +256,7 @@ function FogBugzStandaloneImageAttachment({
 }
 
 export function FogBugzCaseEventCard({
+  draftKey,
   event,
   caseAttachments,
   caseUrl,
@@ -278,6 +280,7 @@ export function FogBugzCaseEventCard({
   onConfirmNotification,
   onRestoreNotification,
 }: {
+  draftKey: string;
   event: FogBugzCaseEvent;
   caseAttachments?: ReadonlyArray<FogBugzCaseEventAttachment> | undefined;
   caseUrl: string;
@@ -303,10 +306,18 @@ export function FogBugzCaseEventCard({
 }) {
   const gt = useGT();
   const resolveMessage = useMessages();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(event.text);
+  const eventKey = String(event.id);
+  const editDraft = useFogBugzCaseDraftStore(
+    (store) => store.drafts[draftKey]?.eventEdits[eventKey] ?? null,
+  );
+  const savingEdit = useFogBugzCaseDraftStore(
+    (store) => store.savingEventEditsByKey[draftKey]?.[eventKey] ?? false,
+  );
+  const editing = editDraft !== null && Boolean(event.editable && canWrite);
+  const draft = editDraft?.body ?? event.text;
+  const ohneMail = editDraft?.ohneMail ?? false;
+  const editLocked = disabled || savingEdit;
   const [editPreview, setEditPreview] = useState(false);
-  const [ohneMail, setOhneMail] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
   const [internalConfirmOpen, setInternalConfirmOpen] = useState(false);
@@ -335,17 +346,42 @@ export function FogBugzCaseEventCard({
   };
 
   const startEdit = () => {
-    setDraft(event.text);
     setEditPreview(false);
-    setOhneMail(false);
-    setEditing(true);
+    useFogBugzCaseDraftStore
+      .getState()
+      .setEventEdit(draftKey, event.id, { body: event.text, ohneMail: false });
+  };
+
+  const cancelEdit = () => {
+    setEditPreview(false);
+    useFogBugzCaseDraftStore.getState().clearEventEdit(draftKey, event.id);
+  };
+
+  const updateEditBody = (nextBody: string) => {
+    const current = useFogBugzCaseDraftStore.getState().drafts[draftKey]?.eventEdits[eventKey];
+    useFogBugzCaseDraftStore.getState().setEventEdit(draftKey, event.id, {
+      body: nextBody,
+      ohneMail: current?.ohneMail ?? false,
+    });
+  };
+
+  const updateEditOhneMail = (nextOhneMail: boolean) => {
+    const current = useFogBugzCaseDraftStore.getState().drafts[draftKey]?.eventEdits[eventKey];
+    useFogBugzCaseDraftStore.getState().setEventEdit(draftKey, event.id, {
+      body: current?.body ?? event.text,
+      ohneMail: nextOhneMail,
+    });
   };
 
   const saveEdit = async () => {
-    const ok = await onEditEvent(draft, ohneMail);
+    const current = useFogBugzCaseDraftStore.getState().drafts[draftKey]?.eventEdits[eventKey];
+    if (!current || editLocked) return;
+    useFogBugzCaseDraftStore.getState().setEventEditSaving(draftKey, event.id, true);
+    const ok = await onEditEvent(current.body, current.ohneMail);
+    useFogBugzCaseDraftStore.getState().setEventEditSaving(draftKey, event.id, false);
     if (ok) {
       setEditPreview(false);
-      setEditing(false);
+      useFogBugzCaseDraftStore.getState().clearEventEdit(draftKey, event.id);
     }
   };
 
@@ -664,22 +700,21 @@ export function FogBugzCaseEventCard({
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
               e.preventDefault();
-              if (!e.repeat && !disabled) void saveEdit();
+              if (!e.repeat && !editLocked) void saveEdit();
             } else if (e.key === "Escape") {
               e.preventDefault();
-              setEditPreview(false);
-              setEditing(false);
+              cancelEdit();
             }
           }}
         >
           <div className="overflow-hidden rounded-md border border-input bg-background">
             <FogBugzMarkdownToolbar
               value={draft}
-              onChange={setDraft}
+              onChange={updateEditBody}
               textareaRef={editTextareaRef}
               preview={editPreview}
               onTogglePreview={() => setEditPreview((current) => !current)}
-              disabled={disabled}
+              disabled={editLocked}
             />
             {editPreview ? (
               <div className="min-h-28 max-h-72 overflow-y-auto px-3 py-2 text-sm">
@@ -702,10 +737,10 @@ export function FogBugzCaseEventCard({
               <textarea
                 ref={editTextareaRef}
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => updateEditBody(e.target.value)}
                 rows={5}
                 maxLength={65_536}
-                disabled={disabled}
+                disabled={editLocked}
                 aria-label={gt`Edit entry text`}
                 className="min-h-28 w-full resize-y bg-transparent px-3 py-2 text-sm text-foreground outline-none wrap-anywhere disabled:opacity-64"
               />
@@ -718,8 +753,8 @@ export function FogBugzCaseEventCard({
                   <Switch
                     size="sm"
                     checked={ohneMail}
-                    onCheckedChange={setOhneMail}
-                    disabled={disabled}
+                    onCheckedChange={updateEditOhneMail}
+                    disabled={editLocked}
                     aria-label={gt`No email`}
                   />
                   <span>
@@ -729,18 +764,10 @@ export function FogBugzCaseEventCard({
               )}
             </div>
             <div className="flex items-center gap-2">
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={disabled}
-                onClick={() => {
-                  setEditPreview(false);
-                  setEditing(false);
-                }}
-              >
+              <Button size="xs" variant="ghost" disabled={editLocked} onClick={cancelEdit}>
                 <T>Cancel</T>
               </Button>
-              <Button size="xs" disabled={disabled} onClick={() => void saveEdit()}>
+              <Button size="xs" disabled={editLocked} onClick={() => void saveEdit()}>
                 <T>Save</T>
               </Button>
             </div>

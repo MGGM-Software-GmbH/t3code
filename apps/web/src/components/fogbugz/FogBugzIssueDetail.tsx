@@ -45,6 +45,12 @@ import { FogBugzCaseLabelsBar } from "./FogBugzCaseLabelsBar";
 import { FogBugzCaseHierarchy } from "./FogBugzCaseHierarchy";
 import { FogBugzXtTimerButton, isXtTimerRunningForCase } from "./FogBugzXtTimerButton";
 import { FogBugzCaseAlerts } from "./FogBugzCaseAlerts";
+import {
+  EMPTY_STAGED_CASE_CHANGES,
+  fogbugzCaseDraftKey,
+  useFogBugzCaseDraftStore,
+  type StagedCaseChanges,
+} from "./fogbugzCaseDraftStore";
 import { FogBugzCaseEventCard } from "./FogBugzCaseEventCard";
 import {
   FogBugzCommentComposer,
@@ -97,29 +103,6 @@ function isTidyHiddenEvent(event: FogBugzCaseEvent): boolean {
     !(event.attachments && event.attachments.length > 0) &&
     !event.angepinnt
   );
-}
-
-interface StagedCaseChanges {
-  readonly title?: string | undefined;
-  readonly category?: { readonly id: number; readonly name: string } | undefined;
-  readonly priority?: { readonly id: number; readonly name: string } | undefined;
-  readonly status?:
-    | { readonly id: number; readonly name: string; readonly resolved?: boolean | undefined }
-    | undefined;
-  readonly assignee?: { readonly id: number; readonly name: string } | undefined;
-  readonly area?: { readonly id: number; readonly name: string } | undefined;
-  readonly milestone?: { readonly id: number; readonly name: string } | undefined;
-  readonly xtProject?: { readonly uuid: string | null; readonly name: string } | undefined;
-  readonly xtCase?:
-    | {
-        readonly id: number | null;
-        readonly name?: string | undefined;
-        readonly xtProjectUuid?: string | undefined;
-        readonly xtProjectName?: string | undefined;
-      }
-    | undefined;
-  readonly operation?: "close" | "reopen" | undefined;
-  readonly notify?: ReadonlyArray<SelectedNotifyPerson> | undefined;
 }
 
 function reconcileStagedChanges(
@@ -438,6 +421,7 @@ function ConnectedCase({
   const instanceId = useId();
   const canWrite = useAtomValue(fogbugzEnvironment.updateCase.permissionAtom(environmentId));
   const update = useAtomCommand(fogbugzEnvironment.updateCase, { reportFailure: false });
+  const draftKey = fogbugzCaseDraftKey(environmentId, target);
   const [busy, setBusy] = useState(false);
   const [tidyStored, setTidyStored] = useLocalStorage(TIDY_STORAGE_KEY, true, TidyPreferenceSchema);
   const tidyEnabled = tidyStored === true || tidyStored === 1;
@@ -445,12 +429,38 @@ function ConnectedCase({
     initialEventId !== undefined ? new Set([initialEventId]) : new Set(),
   );
   const [error, setError] = useState<string | null>(null);
-  const [editingTitle, setEditingTitle] = useState(false);
   const [editingHeaderFields, setEditingHeaderFields] = useState(false);
-  const [titleDraft, setTitleDraft] = useState("");
-  const [staged, setStaged] = useState<StagedCaseChanges>({});
-  const [commentInternal, setCommentInternal] = useState(false);
-  const [commentNoEmail, setCommentNoEmail] = useState(false);
+  const staged = useFogBugzCaseDraftStore(
+    (store) => store.drafts[draftKey]?.staged ?? EMPTY_STAGED_CASE_CHANGES,
+  );
+  const commentInternal = useFogBugzCaseDraftStore(
+    (store) => store.drafts[draftKey]?.commentInternal ?? false,
+  );
+  const commentNoEmail = useFogBugzCaseDraftStore(
+    (store) => store.drafts[draftKey]?.commentNoEmail ?? false,
+  );
+  const titleEditDraft = useFogBugzCaseDraftStore(
+    (store) => store.drafts[draftKey]?.titleEditDraft ?? null,
+  );
+  const submittingComposer = useFogBugzCaseDraftStore(
+    (store) => store.submittingByKey[draftKey] ?? false,
+  );
+  const setStaged = (
+    updater: StagedCaseChanges | ((current: StagedCaseChanges) => StagedCaseChanges),
+  ) => {
+    useFogBugzCaseDraftStore
+      .getState()
+      .updateStaged(draftKey, typeof updater === "function" ? updater : () => updater);
+  };
+  const setCommentInternal = (checked: boolean) => {
+    useFogBugzCaseDraftStore.getState().setCommentInternal(draftKey, checked);
+  };
+  const setCommentNoEmail = (checked: boolean) => {
+    useFogBugzCaseDraftStore.getState().setCommentNoEmail(draftKey, checked);
+  };
+  const setTitleEditDraft = (draft: string | null) => {
+    useFogBugzCaseDraftStore.getState().setTitleEditDraft(draftKey, draft);
+  };
   const [isFileDragActive, setIsFileDragActive] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [highlightedEventId, setHighlightedEventId] = useState<number | null>(
@@ -475,13 +485,15 @@ function ConnectedCase({
   const operations = canWrite ? (editing?.operations ?? []) : [];
   const canEdit =
     context?.case.open === true && operations.includes("edit") && editing !== undefined;
+  const editingTitle = titleEditDraft !== null && canEdit;
+  const titleDraft = titleEditDraft ?? "";
   const canSubmitComposer =
     editing !== undefined &&
     (operations.includes("edit") ||
       operations.includes("close") ||
       operations.includes("reopen") ||
       (context?.case.open === true && operations.includes("assign")));
-  const locked = busy || detail.isPending || !!detail.error;
+  const locked = busy || submittingComposer || detail.isPending || !!detail.error;
   const mggmView = context?.mggmView === true;
   const activeXtTimer = useEnvironmentQuery(
     mggmView ? fogbugzEnvironment.activeXtTimer({ environmentId, input: {} }) : null,
@@ -665,6 +677,9 @@ function ConnectedCase({
   ) => {
     const ok = await changeField(change);
     if (!ok) return;
+    if (change.title !== undefined) {
+      setTitleEditDraft(null);
+    }
     setStaged((current) => ({
       ...current,
       ...(change.title !== undefined ? { title: undefined } : {}),
@@ -678,11 +693,11 @@ function ConnectedCase({
   const stageTitle = () => {
     const trimmed = titleDraft.trim();
     if (!trimmed || !context) {
-      setEditingTitle(false);
+      setTitleEditDraft(null);
       return;
     }
     if (trimmed === context.case.title && staged.title === undefined) {
-      setEditingTitle(false);
+      setTitleEditDraft(null);
       return;
     }
     setStaged((current) => ({
@@ -690,13 +705,12 @@ function ConnectedCase({
       operation: undefined,
       title: trimmed === context.case.title ? undefined : trimmed,
     }));
-    setEditingTitle(false);
+    setTitleEditDraft(null);
   };
 
   const startTitleEdit = () => {
     if (!context) return;
-    setTitleDraft(staged.title ?? context.case.title);
-    setEditingTitle(true);
+    setTitleEditDraft(staged.title ?? context.case.title);
   };
 
   const stageCategory = (option: typeof FogBugzOption.Type) => {
@@ -1011,8 +1025,9 @@ function ConnectedCase({
   };
 
   const handleNoEmailChange = (checked: boolean) => {
+    const currentNotify = useFogBugzCaseDraftStore.getState().drafts[draftKey]?.staged.notify ?? [];
     setCommentNoEmail(checked);
-    if (checked && (staged.notify?.length ?? 0) > 0) {
+    if (checked && currentNotify.length > 0) {
       setStaged((current) => ({ ...current, notify: undefined }));
       toastManager.add({
         type: "info",
@@ -1023,9 +1038,9 @@ function ConnectedCase({
   };
 
   const handleInternalChange = (checked: boolean) => {
+    const currentNotify = useFogBugzCaseDraftStore.getState().drafts[draftKey]?.staged.notify ?? [];
     setCommentInternal(checked);
-    if (checked && (staged.notify?.length ?? 0) > 0) {
-      const currentNotify = staged.notify ?? [];
+    if (checked && currentNotify.length > 0) {
       const filtered = currentNotify.filter((person) => person.mggmUser !== false);
       if (filtered.length !== currentNotify.length) {
         setStaged((current) => ({
@@ -1298,10 +1313,10 @@ function ConnectedCase({
                     size="sm"
                     maxLength={512}
                     value={titleDraft}
-                    onChange={(event) => setTitleDraft(event.target.value)}
+                    onChange={(event) => setTitleEditDraft(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter") stageTitle();
-                      if (event.key === "Escape") setEditingTitle(false);
+                      if (event.key === "Escape") setTitleEditDraft(null);
                     }}
                     disabled={locked}
                     aria-label={gt`Case title`}
@@ -1320,7 +1335,7 @@ function ConnectedCase({
                   variant="ghost"
                   aria-label={gt`Cancel title edit`}
                   disabled={locked}
-                  onClick={() => setEditingTitle(false)}
+                  onClick={() => setTitleEditDraft(null)}
                 >
                   <XIcon aria-hidden className="size-3.5" />
                 </Button>
@@ -1962,6 +1977,7 @@ function ConnectedCase({
                   {pinnedEvents.map((event) => (
                     <FogBugzCaseEventCard
                       key={`pinned-${event.id}`}
+                      draftKey={draftKey}
                       domId={eventDomId(event.id, true)}
                       event={event}
                       caseAttachments={allCaseAttachments}
@@ -2076,6 +2092,7 @@ function ConnectedCase({
                   ) : (
                     <FogBugzCaseEventCard
                       key={event.id}
+                      draftKey={draftKey}
                       domId={eventDomId(event.id, false)}
                       event={event}
                       caseAttachments={allCaseAttachments}
@@ -2158,6 +2175,7 @@ function ConnectedCase({
           <FogBugzCommentComposer
             ref={composerRef}
             key={JSON.stringify(target)}
+            draftKey={draftKey}
             environmentId={environmentId}
             projectId={effectiveProjectId}
             target={target}
@@ -2215,9 +2233,7 @@ function ConnectedCase({
                   : {}),
               });
               if (result._tag === "Success") {
-                setStaged({});
-                setCommentInternal(false);
-                setCommentNoEmail(false);
+                useFogBugzCaseDraftStore.getState().clearComposerDraft(draftKey);
               }
               return result;
             }}

@@ -2,6 +2,7 @@ import { useMessages, useGT, T, Var } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useState } from "react";
+import { clearFogBugzCaseDraftsEnvironment } from "../fogbugz/fogbugzCaseDraftStore";
 import { fogbugzEnvironment } from "../../state/fogbugz";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -54,6 +55,9 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
     setBusy(false);
     if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, messages));
     if (result._tag === "Success") {
+      if (connection && result.value.id !== connection.id) {
+        clearFogBugzCaseDraftsEnvironment(environmentId);
+      }
       setBaseUrl(result.value.baseUrl);
       setUsername(result.value.username);
       setMessage(uebersetzen`Connected as ${{ wert1: result.value.personName }}.`);
@@ -163,6 +167,7 @@ export function FogBugzSettings({ environmentId }: { environmentId: EnvironmentI
                           : null,
                       );
                       if (result._tag === "Success") {
+                        clearFogBugzCaseDraftsEnvironment(environmentId);
                         status.refresh();
                         setMessage(
                           uebersetzen`Disconnected. T3 threads and FogBugz cases are preserved.`,

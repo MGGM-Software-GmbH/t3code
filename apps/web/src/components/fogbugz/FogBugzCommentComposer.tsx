@@ -21,14 +21,7 @@ import {
   PenLineIcon,
   XIcon,
 } from "lucide-react";
-import {
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type ClipboardEvent,
-  type Ref,
-} from "react";
+import { useImperativeHandle, useRef, useState, type ClipboardEvent, type Ref } from "react";
 import { cn } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 import { ComposerSurface } from "../chat/ComposerSurface";
@@ -42,9 +35,25 @@ import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { createPendingImagePreviewUrl } from "./fogbugzAttachments";
+import {
+  EMPTY_PENDING_ATTACHMENTS,
+  revokeAttachmentPreviewUrl,
+  selectActiveReadingFilesCount,
+  useFogBugzCaseDraftStore,
+  type PendingFogBugzAttachment,
+} from "./fogbugzCaseDraftStore";
 import { FogBugzMarkdownBody } from "./FogBugzMarkdownBody";
 import { FogBugzMarkdownToolbar } from "./FogBugzMarkdownToolbar";
 import { FogBugzNotifyPicker, type SelectedNotifyPerson } from "./FogBugzNotifyPicker";
+
+export type { PendingFogBugzAttachment };
+
+let nextAttachmentSeq = 0;
+
+function nextAttachmentSequence(): number {
+  nextAttachmentSeq += 1;
+  return nextAttachmentSeq;
+}
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = 50 * 1024 * 1024;
@@ -128,13 +137,6 @@ export interface StagedCaseChangeChip {
   readonly onRemove: () => void;
 }
 
-export interface PendingFogBugzAttachment extends FogBugzAttachmentUpload {
-  readonly id: string;
-  readonly size: number;
-  readonly inlineImage?: boolean | undefined;
-  readonly previewUrl?: string | undefined;
-}
-
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -156,6 +158,7 @@ function readFileAsBase64(file: File): Promise<string> {
 
 export function FogBugzCommentComposer({
   ref,
+  draftKey,
   environmentId,
   projectId,
   target,
@@ -179,6 +182,7 @@ export function FogBugzCommentComposer({
   post,
 }: {
   ref?: Ref<FogBugzCommentComposerHandle> | undefined;
+  draftKey: string;
   environmentId: EnvironmentId;
   projectId?: ProjectId | undefined;
   target: typeof FogBugzEditTarget.Type;
@@ -206,60 +210,25 @@ export function FogBugzCommentComposer({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [body, setBody] = useState("");
-  const [attachments, setAttachments] = useState<ReadonlyArray<PendingFogBugzAttachment>>([]);
-  const [readingFilesCount, setReadingFilesCount] = useState(0);
+  const body = useFogBugzCaseDraftStore((store) => store.drafts[draftKey]?.body ?? "");
+  const attachments = useFogBugzCaseDraftStore(
+    (store) => store.attachmentsByKey[draftKey] ?? EMPTY_PENDING_ATTACHMENTS,
+  );
+  const readingFilesCount = useFogBugzCaseDraftStore((store) =>
+    selectActiveReadingFilesCount(store, draftKey),
+  );
+  const submitting = useFogBugzCaseDraftStore((store) => store.submittingByKey[draftKey] ?? false);
   const [showToolbar, setShowToolbar] = useState(false);
   const [preview, setPreview] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const attachmentSeq = useRef(0);
-  const uploadGenerationRef = useRef(0);
-  const latestBodyRef = useRef("");
-  const latestAttachmentsRef = useRef<ReadonlyArray<PendingFogBugzAttachment>>([]);
-  const inFlightNamesRef = useRef<Set<string>>(new Set());
-  const inFlightSlotsRef = useRef(0);
-  const inFlightBytesRef = useRef(0);
-  const ownedPreviewUrlsRef = useRef<Set<string>>(new Set());
-
-  const revokePreviewUrl = (url: string | undefined) => {
-    if (!url || !ownedPreviewUrlsRef.current.has(url)) return;
-    ownedPreviewUrlsRef.current.delete(url);
-    if (typeof URL.revokeObjectURL === "function") {
-      URL.revokeObjectURL(url);
-    }
-  };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Revokes owned browser blob object URLs when the composer unmounts.
-  useEffect(() => {
-    const owned = ownedPreviewUrlsRef.current;
-    return () => {
-      for (const url of owned) {
-        if (typeof URL.revokeObjectURL === "function") {
-          URL.revokeObjectURL(url);
-        }
-      }
-      owned.clear();
-    };
-  }, [ownedPreviewUrlsRef]);
 
   const updateBody = (next: string) => {
-    latestBodyRef.current = next;
-    setBody(next);
+    useFogBugzCaseDraftStore.getState().setBody(draftKey, next);
   };
 
   const updateAttachments = (next: ReadonlyArray<PendingFogBugzAttachment>) => {
-    const keptUrls = new Set(
-      next.map((item) => item.previewUrl).filter((url): url is string => url !== undefined),
-    );
-    for (const previous of latestAttachmentsRef.current) {
-      if (previous.previewUrl && !keptUrls.has(previous.previewUrl)) {
-        revokePreviewUrl(previous.previewUrl);
-      }
-    }
-    latestAttachmentsRef.current = next;
-    setAttachments(next);
+    useFogBugzCaseDraftStore.getState().setAttachments(draftKey, next);
   };
 
   const locked = blocked !== null || submitting;
@@ -281,7 +250,7 @@ export function FogBugzCommentComposer({
     const canSend =
       (canComment && (text.trim().length > 0 || attachments.length > 0)) || stagedChips.length > 0;
     if (!canSend || locked || readingFilesCount > 0) return;
-    setSubmitting(true);
+    useFogBugzCaseDraftStore.getState().setSubmitting(draftKey, true);
     const result = await post({
       body: canComment ? text : "",
       attachments: canComment
@@ -292,7 +261,7 @@ export function FogBugzCommentComposer({
           }))
         : [],
     });
-    setSubmitting(false);
+    useFogBugzCaseDraftStore.getState().setSubmitting(draftKey, false);
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
@@ -307,12 +276,6 @@ export function FogBugzCommentComposer({
       });
       return;
     }
-    uploadGenerationRef.current += 1;
-    inFlightNamesRef.current.clear();
-    inFlightSlotsRef.current = 0;
-    inFlightBytesRef.current = 0;
-    updateBody("");
-    updateAttachments([]);
     setPreview(false);
   };
 
@@ -320,8 +283,10 @@ export function FogBugzCommentComposer({
     if (inputFiles.length === 0 || !canComment || locked) return;
     const files = Array.from(inputFiles);
     if (fileInputRef.current) fileInputRef.current.value = "";
-    const currentAttachments = latestAttachmentsRef.current;
-    const remainingSlots = MAX_ATTACHMENTS - (currentAttachments.length + inFlightSlotsRef.current);
+    const store = useFogBugzCaseDraftStore.getState();
+    const currentAttachments = store.getAttachments(draftKey);
+    const inFlight = store.getInFlightUploadSummary(draftKey);
+    const remainingSlots = MAX_ATTACHMENTS - (currentAttachments.length + inFlight.slots);
     if (remainingSlots <= 0) {
       toastManager.add({
         type: "error",
@@ -337,10 +302,9 @@ export function FogBugzCommentComposer({
         description: gt`Only ${{ count: remainingSlots }} more files could be added (maximum ${{ max: MAX_ATTACHMENTS }}).`,
       });
     }
-    const generation = uploadGenerationRef.current;
+    const generation = store.getGeneration(draftKey);
     const accepted: Array<{ readonly file: File; readonly trimmedName: string }> = [];
-    let totalBytes =
-      currentAttachments.reduce((sum, item) => sum + item.size, 0) + inFlightBytesRef.current;
+    let totalBytes = currentAttachments.reduce((sum, item) => sum + item.size, 0) + inFlight.bytes;
     for (const file of files.slice(0, remainingSlots)) {
       const trimmedName = file.name.trim();
       if (
@@ -384,21 +348,19 @@ export function FogBugzCommentComposer({
     }
     if (accepted.length === 0) return;
     const reservedBytes = accepted.reduce((sum, item) => sum + item.file.size, 0);
-    inFlightSlotsRef.current += accepted.length;
-    inFlightBytesRef.current += reservedBytes;
-    setReadingFilesCount((count) => count + 1);
+    const uploadId = useFogBugzCaseDraftStore.getState().beginInFlightUpload(draftKey, generation, {
+      slots: accepted.length,
+      bytes: reservedBytes,
+      names: [],
+    });
     const releaseReservation = () => {
-      if (uploadGenerationRef.current === generation) {
-        inFlightSlotsRef.current = Math.max(0, inFlightSlotsRef.current - accepted.length);
-        inFlightBytesRef.current = Math.max(0, inFlightBytesRef.current - reservedBytes);
-      }
-      setReadingFilesCount((count) => Math.max(0, count - 1));
+      useFogBugzCaseDraftStore.getState().endInFlightUpload(draftKey, uploadId);
     };
     const next: PendingFogBugzAttachment[] = [];
     for (const { file, trimmedName } of accepted) {
       const contentBase64 = await readFileAsBase64(file).catch(() => null);
-      if (uploadGenerationRef.current !== generation) {
-        for (const pending of next) revokePreviewUrl(pending.previewUrl);
+      if (useFogBugzCaseDraftStore.getState().getGeneration(draftKey) !== generation) {
+        for (const pending of next) revokeAttachmentPreviewUrl(pending.previewUrl);
         releaseReservation();
         return;
       }
@@ -414,9 +376,8 @@ export function FogBugzCommentComposer({
       const mimeType =
         rawMime.length > 0 && rawMime.length <= 255 ? rawMime : "application/octet-stream";
       const previewUrl = createPendingImagePreviewUrl(file, trimmedName);
-      if (previewUrl) ownedPreviewUrlsRef.current.add(previewUrl);
       next.push({
-        id: `att-${++attachmentSeq.current}`,
+        id: `att-${nextAttachmentSequence()}`,
         name: trimmedName,
         mimeType,
         contentBase64,
@@ -425,30 +386,34 @@ export function FogBugzCommentComposer({
       });
     }
     releaseReservation();
-    if (next.length > 0 && uploadGenerationRef.current === generation) {
-      const merged = [...latestAttachmentsRef.current];
-      let currentTotalBytes = merged.reduce((sum, item) => sum + item.size, 0);
-      let skippedByConcurrentLimit = false;
-      for (const candidate of next) {
-        if (
-          merged.length >= MAX_ATTACHMENTS ||
-          currentTotalBytes + candidate.size > MAX_TOTAL_ATTACHMENT_BYTES
-        ) {
-          revokePreviewUrl(candidate.previewUrl);
-          skippedByConcurrentLimit = true;
-          continue;
-        }
-        merged.push(candidate);
-        currentTotalBytes += candidate.size;
+    if (next.length === 0) return;
+    const latestStore = useFogBugzCaseDraftStore.getState();
+    if (latestStore.getGeneration(draftKey) !== generation) {
+      for (const pending of next) revokeAttachmentPreviewUrl(pending.previewUrl);
+      return;
+    }
+    const merged = [...latestStore.getAttachments(draftKey)];
+    let currentTotalBytes = merged.reduce((sum, item) => sum + item.size, 0);
+    let skippedByConcurrentLimit = false;
+    for (const candidate of next) {
+      if (
+        merged.length >= MAX_ATTACHMENTS ||
+        currentTotalBytes + candidate.size > MAX_TOTAL_ATTACHMENT_BYTES
+      ) {
+        revokeAttachmentPreviewUrl(candidate.previewUrl);
+        skippedByConcurrentLimit = true;
+        continue;
       }
-      updateAttachments(merged);
-      if (skippedByConcurrentLimit) {
-        toastManager.add({
-          type: "error",
-          title: gt`Attachment limit reached`,
-          description: gt`Some files were skipped to stay within upload limits.`,
-        });
-      }
+      merged.push(candidate);
+      currentTotalBytes += candidate.size;
+    }
+    updateAttachments(merged);
+    if (skippedByConcurrentLimit) {
+      toastManager.add({
+        type: "error",
+        title: gt`Attachment limit reached`,
+        description: gt`Some files were skipped to stay within upload limits.`,
+      });
     }
   };
 
@@ -459,8 +424,10 @@ export function FogBugzCommentComposer({
     timestamp: number,
   ) => {
     if (inputFiles.length === 0 || commentControlsLocked || speech.freezesEditor) return;
-    const currentAttachments = latestAttachmentsRef.current;
-    const remainingSlots = MAX_ATTACHMENTS - (currentAttachments.length + inFlightSlotsRef.current);
+    const store = useFogBugzCaseDraftStore.getState();
+    const currentAttachments = store.getAttachments(draftKey);
+    const inFlight = store.getInFlightUploadSummary(draftKey);
+    const remainingSlots = MAX_ATTACHMENTS - (currentAttachments.length + inFlight.slots);
     if (remainingSlots <= 0) {
       toastManager.add({
         type: "error",
@@ -478,10 +445,9 @@ export function FogBugzCommentComposer({
     }
     const takenLower = new Set<string>([
       ...currentAttachments.map((item) => item.name.toLowerCase()),
-      ...inFlightNamesRef.current,
+      ...inFlight.names,
     ]);
-    let totalBytes =
-      currentAttachments.reduce((sum, item) => sum + item.size, 0) + inFlightBytesRef.current;
+    let totalBytes = currentAttachments.reduce((sum, item) => sum + item.size, 0) + inFlight.bytes;
     const prepared: Array<{
       readonly file: File;
       readonly fileName: string;
@@ -524,13 +490,13 @@ export function FogBugzCommentComposer({
       }
       const altText = fileName.replace(/\.[^/.]+$/, "");
       const markdown = `![${altText}](${fileName})`;
-      const placeholderToken = `[Uploading ${fileName}… (${++attachmentSeq.current})]`;
+      const placeholderToken = `[Uploading ${fileName}… (${nextAttachmentSequence()})]`;
       totalBytes += file.size;
       prepared.push({ file, fileName, markdown, placeholderToken });
     }
     if (prepared.length === 0) return;
 
-    const currentText = latestBodyRef.current;
+    const currentText = store.getBody(draftKey);
     const start = Math.max(0, Math.min(selectionStart, currentText.length));
     const end = Math.max(start, Math.min(selectionEnd, currentText.length));
     const insertedPlaceholders = prepared.map((item) => item.placeholderToken).join("\n");
@@ -553,25 +519,24 @@ export function FogBugzCommentComposer({
     const initialCaret = start + insertedPlaceholders.length;
     window.requestAnimationFrame(() => {
       const el = textareaRef.current;
-      if (!el || document.activeElement !== el) return;
+      if (!el || !el.isConnected || document.activeElement !== el) return;
       el.setSelectionRange(initialCaret, initialCaret);
     });
 
-    const generation = uploadGenerationRef.current;
+    const generation = store.getGeneration(draftKey);
     const reservedBytes = prepared.reduce((sum, item) => sum + item.file.size, 0);
-    inFlightSlotsRef.current += prepared.length;
-    inFlightBytesRef.current += reservedBytes;
-    for (const item of prepared) {
-      inFlightNamesRef.current.add(item.fileName.toLowerCase());
-    }
-    setReadingFilesCount((count) => count + 1);
+    const uploadId = useFogBugzCaseDraftStore.getState().beginInFlightUpload(draftKey, generation, {
+      slots: prepared.length,
+      bytes: reservedBytes,
+      names: prepared.map((item) => item.fileName.toLowerCase()),
+    });
     const replaceToken = (token: string, replacement: string): boolean => {
-      const latest = latestBodyRef.current;
+      const latest = useFogBugzCaseDraftStore.getState().getBody(draftKey);
       const index = latest.indexOf(token);
       if (index === -1) return false;
       const el = textareaRef.current;
       const caretBefore =
-        el && document.activeElement === el
+        el && el.isConnected && document.activeElement === el
           ? { start: el.selectionStart, end: el.selectionEnd }
           : null;
       const nextText = latest.slice(0, index) + replacement + latest.slice(index + token.length);
@@ -592,25 +557,19 @@ export function FogBugzCommentComposer({
               : caretBefore.end;
         window.requestAnimationFrame(() => {
           const targetEl = textareaRef.current;
-          if (!targetEl || document.activeElement !== targetEl) return;
+          if (!targetEl || !targetEl.isConnected || document.activeElement !== targetEl) return;
           targetEl.setSelectionRange(nextStart, nextEnd);
         });
       }
       return true;
     };
     const releaseReservation = () => {
-      if (uploadGenerationRef.current === generation) {
-        inFlightSlotsRef.current = Math.max(0, inFlightSlotsRef.current - prepared.length);
-        inFlightBytesRef.current = Math.max(0, inFlightBytesRef.current - reservedBytes);
-        for (const item of prepared) {
-          inFlightNamesRef.current.delete(item.fileName.toLowerCase());
-        }
-      }
-      setReadingFilesCount((count) => Math.max(0, count - 1));
+      useFogBugzCaseDraftStore.getState().endInFlightUpload(draftKey, uploadId);
     };
     for (const item of prepared) {
       const contentBase64 = await readFileAsBase64(item.file).catch(() => null);
-      if (uploadGenerationRef.current !== generation) {
+      const latestStore = useFogBugzCaseDraftStore.getState();
+      if (latestStore.getGeneration(draftKey) !== generation) {
         releaseReservation();
         return;
       }
@@ -623,10 +582,10 @@ export function FogBugzCommentComposer({
         });
         continue;
       }
-      if (!latestBodyRef.current.includes(item.placeholderToken)) {
+      if (!latestStore.getBody(draftKey).includes(item.placeholderToken)) {
         continue;
       }
-      const merged = latestAttachmentsRef.current;
+      const merged = latestStore.getAttachments(draftKey);
       const usedBytes = merged.reduce((sum, existing) => sum + existing.size, 0);
       if (
         merged.length >= MAX_ATTACHMENTS ||
@@ -644,12 +603,11 @@ export function FogBugzCommentComposer({
       const mimeType =
         rawMime.length > 0 && rawMime.length <= 255 ? rawMime : "application/octet-stream";
       const previewUrl = createPendingImagePreviewUrl(item.file, item.fileName);
-      if (previewUrl) ownedPreviewUrlsRef.current.add(previewUrl);
       replaceToken(item.placeholderToken, item.markdown);
       updateAttachments([
         ...merged,
         {
-          id: `att-${++attachmentSeq.current}`,
+          id: `att-${nextAttachmentSequence()}`,
           name: item.fileName,
           mimeType,
           contentBase64,
@@ -710,10 +668,11 @@ export function FogBugzCommentComposer({
     }
     if (inlineImages.length > 0) {
       const textarea = event.currentTarget;
+      const bodyLength = useFogBugzCaseDraftStore.getState().getBody(draftKey).length;
       void stagePastedImages(
         inlineImages,
-        textarea.selectionStart ?? latestBodyRef.current.length,
-        textarea.selectionEnd ?? latestBodyRef.current.length,
+        textarea.selectionStart ?? bodyLength,
+        textarea.selectionEnd ?? bodyLength,
         currentTimestampMs(),
       );
     }
@@ -791,11 +750,16 @@ export function FogBugzCommentComposer({
                 {visibleAttachments.map((attachment) => {
                   const attachmentLabel = `${attachment.name} (${formatFileSize(attachment.size)})`;
                   const removeAttachment = () => {
+                    const currentStore = useFogBugzCaseDraftStore.getState();
                     updateAttachments(
-                      latestAttachmentsRef.current.filter((item) => item.id !== attachment.id),
+                      currentStore
+                        .getAttachments(draftKey)
+                        .filter((item) => item.id !== attachment.id),
                     );
                     if (attachment.inlineImage) {
-                      updateBody(stripInlineImageMarkdown(latestBodyRef.current, attachment.name));
+                      updateBody(
+                        stripInlineImageMarkdown(currentStore.getBody(draftKey), attachment.name),
+                      );
                     }
                   };
                   if (attachment.previewUrl) {

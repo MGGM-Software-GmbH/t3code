@@ -23,12 +23,15 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { AppRoot } from "~/AppRoot";
-// Compile the lazy issues view before the integrated journeys enter their test timeout.
+// Compile the lazy issues and chat views before the integrated journeys enter their test timeout.
+import "~/components/ChatView";
+import "~/components/fogbugz/FogBugzIssueDetail";
 import "~/components/issue/IssuesPage";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { fogbugzEnvironment } from "~/state/fogbugz";
+import { useFogBugzCaseDraftStore } from "./fogbugzCaseDraftStore";
 import {
   ENVIRONMENT_ID,
   installFakeEnvironment,
@@ -560,11 +563,15 @@ function parityFixture(
   return { environment, baseUrl, writes };
 }
 
-async function mountRoute(initialPath: string) {
+async function mountRoute(
+  initialPath: string,
+  settingsOverrides?: Partial<typeof DEFAULT_CLIENT_SETTINGS>,
+) {
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     panelAnimationDurationMs: 0,
+    ...settingsOverrides,
   });
   await page.viewport(1440, 900);
   const router = getRouter(createMemoryHistory({ initialEntries: [initialPath] }));
@@ -1164,7 +1171,9 @@ it("stages multi-field edits with attachments, toggles Teams-style Markdown tool
   expect(chips.element().textContent).not.toContain("Assigned: Robin Tester");
 
   // Attach an empty file (rejected with toast) and a valid file via the hidden file input.
-  const fileInput = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const fileInput = screen.container.querySelector<HTMLInputElement>(
+    '[data-fogbugz-case-drop-target="true"] input[type="file"]',
+  )!;
   const emptyFile = new File([], "empty.txt", { type: "text/plain" });
   await userEvent.upload(fileInput, emptyFile);
   await expect.element(page.getByText("Empty file skipped")).toBeVisible();
@@ -2225,4 +2234,209 @@ it("renders inline markdown images, standalone image thumbnails, signed non-imag
     URL.revokeObjectURL(refUrl);
     URL.revokeObjectURL(standaloneUrl);
   }
+});
+
+it("preserves all unsubmitted FogBugz case panel drafts across thread and right-panel tab switches", async () => {
+  using draftCleanup = new DisposableStack();
+  draftCleanup.defer(() => {
+    useFogBugzCaseDraftStore.getState().reset();
+    window.localStorage.removeItem("t3code:fogbugz-case-drafts:v1");
+  });
+  useFogBugzCaseDraftStore.getState().reset();
+  window.localStorage.removeItem("t3code:fogbugz-case-drafts:v1");
+
+  const baseUrl = "https://fogbugz.example/FogBugz/";
+  const activeLifecycle = { settledOverride: "active" as const };
+  const baseThreadA = threadWithHistory("case-draft-a", 1);
+  const threadA: FakeThread = {
+    ...baseThreadA,
+    lifecycle: activeLifecycle,
+    items: baseThreadA.items.map((item, idx) =>
+      idx === 1
+        ? ({
+            ...item,
+            text: `Inspect [Case #100](${baseUrl}default.asp?100) before switching threads.`,
+          } as typeof item)
+        : item,
+    ),
+  };
+  const threadB: FakeThread = {
+    ...threadWithHistory("case-draft-b", 1),
+    lifecycle: activeLifecycle,
+  };
+  const { environment, writes } = parityFixture({
+    threads: [threadA, threadB],
+    omitHinweise: true,
+  });
+  using _env = environment;
+  await using screen = await mountRoute(`/${ENVIRONMENT_ID}/${threadA.id}`, {
+    mggmThreadSidebarEnabled: false,
+  });
+
+  // Open the native FogBugz case panel beside Thread A.
+  await userEvent.click(screen.getByRole("link", { name: "Case #100" }));
+  await expect.element(screen.getByText("Important pinned summary")).toBeVisible();
+
+  // 1. Draft comment text, attach a file, and paste an inline screenshot image.
+  const composerBox = screen
+    .getByRole("textbox", { name: "Add a comment" })
+    .element() as HTMLTextAreaElement;
+  await userEvent.fill(composerBox, "Unsent comment before switching threads ");
+  composerBox.focus();
+  composerBox.setSelectionRange(composerBox.value.length, composerBox.value.length);
+
+  const pastedBlob = await makeCanvasPngBlob(180, 90, "#1d3557", "#2a9d8f", "Draft shot");
+  const pasteTransfer = new DataTransfer();
+  pasteTransfer.items.add(new File([pastedBlob], "draft-shot.png", { type: "image/png" }));
+  composerBox.dispatchEvent(
+    new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: pasteTransfer,
+    }),
+  );
+  await vi.waitFor(() => {
+    expect(composerBox.value).toContain("![draft-shot](draft-shot.png)");
+  });
+
+  const fileInput = screen.container.querySelector<HTMLInputElement>(
+    '[data-fogbugz-case-drop-target="true"] input[type="file"]',
+  )!;
+  await userEvent.upload(
+    fileInput,
+    new File(["draft payload"], "notes.txt", { type: "text/plain" }),
+  );
+  await vi.waitFor(() => {
+    expect(screen.getByTestId("fogbugz-composer-chips").element().textContent).toContain(
+      "notes.txt",
+    );
+  });
+
+  // 2. Stage metadata changes, notify recipient, and composer Internal switch.
+  await userEvent.click(screen.getByRole("button", { name: "Edit case fields" }));
+  await userEvent.click(screen.getByRole("button", { name: "Prio 3 · Normal" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "1 - Must Fix" }));
+  await userEvent.click(screen.getByRole("button", { name: "Area: General" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Billing" }));
+  await userEvent.click(screen.getByRole("button", { name: "Milestone: Undecided" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Sprint 12" }));
+  await userEvent.click(screen.getByRole("button", { name: "XT case: None" }));
+  await userEvent.click(page.getByRole("button", { name: /#250.*Billing target umbrella/ }));
+
+  await userEvent.click(screen.getByRole("button", { name: "Notify additional users" }));
+  await userEvent.click(page.getByRole("button", { name: "Sonja Kaiser" }));
+  await userEvent.keyboard("{Escape}");
+
+  await userEvent.click(screen.getByRole("switch", { name: "Internal" }));
+
+  // 3. Open inline title edit and inline event edit without submitting either.
+  await userEvent.click(screen.getByRole("button", { name: "Edit title" }));
+  const titleInput = screen.getByRole("textbox", { name: "Case title" });
+  await userEvent.clear(titleInput);
+  await userEvent.fill(titleInput, "Unconfirmed draft title");
+
+  await userEvent.click(screen.getByRole("button", { name: "Edit entry" }).first());
+  const eventEditBox = screen.getByRole("textbox", { name: "Edit entry text" });
+  await userEvent.clear(eventEditBox);
+  await userEvent.fill(eventEditBox, "Unsaved inline event edit");
+  const eventEditCard = eventEditBox.element().closest("li")!;
+  const eventNoEmailSwitch = eventEditCard.querySelector<HTMLElement>(
+    '[role="switch"][aria-label="No email"]',
+  )!;
+  await userEvent.click(eventNoEmailSwitch);
+
+  // 4. Switch to Thread B via the sidebar (unmounting the case panel), then switch back to Thread A.
+  await userEvent.click(screen.getByText("Thread case-draft-b"));
+  await expect.element(screen.getByText("Answer 0 for case-draft-b.")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Add a comment" }).elements()).toHaveLength(0);
+
+  await userEvent.click(screen.getByText("Thread case-draft-a"));
+  await expect.element(screen.getByText("Latest follow-up comment")).toBeVisible();
+
+  // 5. Verify every unsubmitted draft survived the thread switch, including live blob thumbnail.
+  const restoredComposer = screen.getByRole("textbox", { name: "Add a comment" });
+  await expect
+    .element(restoredComposer)
+    .toHaveValue("Unsent comment before switching threads ![draft-shot](draft-shot.png)");
+  const restoredChips = screen.getByTestId("fogbugz-composer-chips");
+  expect(restoredChips.element().textContent).toContain("Priority: 1 - Must Fix");
+  expect(restoredChips.element().textContent).toContain("Area: Billing");
+  expect(restoredChips.element().textContent).toContain("Milestone: Sprint 12");
+  expect(restoredChips.element().textContent).toContain("XT case: #250");
+  expect(restoredChips.element().textContent).toContain("Notify: Sonja Kaiser");
+  expect(restoredChips.element().textContent).toContain("notes.txt");
+  await vi.waitFor(() => {
+    const chipImg = document.querySelector<HTMLImageElement>(
+      '[data-testid="fogbugz-composer-chips"] img[alt="draft-shot.png"]',
+    );
+    expect(chipImg?.complete && chipImg.naturalWidth > 0).toBe(true);
+  });
+  await expect.element(screen.getByRole("switch", { name: "Internal" })).toBeChecked();
+  await expect
+    .element(screen.getByRole("textbox", { name: "Case title" }))
+    .toHaveValue("Unconfirmed draft title");
+  const restoredEventEditBox = screen.getByRole("textbox", { name: "Edit entry text" });
+  await expect.element(restoredEventEditBox).toHaveValue("Unsaved inline event edit");
+  const restoredEventNoEmail = restoredEventEditBox
+    .element()
+    .closest("li")!
+    .querySelector<HTMLElement>('[role="switch"][aria-label="No email"]')!;
+  expect(restoredEventNoEmail.getAttribute("aria-checked")).toBe("true");
+
+  // 6. Switch to the parent case tab in the same thread's right panel and back to the original case.
+  await userEvent.click(screen.getByRole("button", { name: /#90.*Parent epic case/ }));
+  await expect.element(screen.getByText("Parent epic overview")).toBeVisible();
+  await expect.element(screen.getByRole("textbox", { name: "Add a comment" })).toHaveValue("");
+  const tabBar = screen.container.querySelector<HTMLElement>("[data-right-panel-tabbar]")!;
+  const case100Tab = Array.from(tabBar.querySelectorAll<HTMLElement>("button")).find((btn) =>
+    btn.textContent?.includes("#100"),
+  )!;
+  await userEvent.click(case100Tab);
+  await expect
+    .element(screen.getByRole("textbox", { name: "Add a comment" }))
+    .toHaveValue("Unsent comment before switching threads ![draft-shot](draft-shot.png)");
+
+  // 7. Save the inline event edit, stage the title edit, and submit all staged composer changes.
+  await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await vi.waitFor(() =>
+    expect(
+      writes.some(
+        (entry) =>
+          entry.change.kind === "editEvent" &&
+          entry.change.body === "Unsaved inline event edit" &&
+          entry.change.ohneMail === true,
+      ),
+    ).toBe(true),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save title" }));
+  await userEvent.click(screen.getByRole("button", { name: "Submit changes" }));
+  await vi.waitFor(() =>
+    expect(writes.some((entry) => entry.change.kind === "submitChanges")).toBe(true),
+  );
+  const submitWrite = writes.find((entry) => entry.change.kind === "submitChanges")!;
+  expect(submitWrite.change).toMatchObject({
+    kind: "submitChanges",
+    body: "Unsent comment before switching threads ![draft-shot](draft-shot.png)",
+    intern: true,
+    title: "Unconfirmed draft title",
+    priorityId: 1,
+    areaId: 2,
+    milestoneId: 4,
+    xtFallId: 250,
+    notifyPersonIds: [9],
+    attachments: [
+      { name: "draft-shot.png", mimeType: "image/png" },
+      { name: "notes.txt", mimeType: "text/plain" },
+    ],
+  });
+
+  // 8. After submitting, switching threads and returning keeps the composer clean.
+  await userEvent.click(screen.getByText("Thread case-draft-b"));
+  await expect.element(screen.getByText("Answer 0 for case-draft-b.")).toBeVisible();
+  await userEvent.click(screen.getByText("Thread case-draft-a"));
+  await expect.element(screen.getByRole("textbox", { name: "Add a comment" })).toHaveValue("");
+  await expect.element(screen.getByTestId("fogbugz-composer-chips")).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("switch", { name: "Internal" })).not.toBeChecked();
+  expect(screen.getByRole("textbox", { name: "Case title" }).elements()).toHaveLength(0);
+  expect(screen.getByRole("textbox", { name: "Edit entry text" }).elements()).toHaveLength(0);
 });
