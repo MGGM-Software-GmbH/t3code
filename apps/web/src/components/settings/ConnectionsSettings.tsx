@@ -447,6 +447,9 @@ function ConnectionsSettingsContent({
     const directRoute = findDirectPeerLinkRoute({
       environmentId: target.environmentId,
       hosts: loadedHosts,
+      entries: new Map(
+        environments.map((environment) => [environment.environmentId, environment.entry]),
+      ),
       now: DateTime.makeUnsafe(Date.now()),
     });
     if (directRoute === null) {

@@ -4,12 +4,18 @@ import type {
   PeerLinkName,
   PeerLinkSummary,
 } from "@t3tools/contracts";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as DateTime from "effect/DateTime";
 
 import type { ConnectionCatalogEntry } from "./connection/catalog.ts";
 import { isHostCredentialRefusal } from "./connection/errors.ts";
 import type { ConnectionAttemptError, SupervisorConnectionState } from "./connection/model.ts";
-import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
+import {
+  connectionRouteId,
+  connectionRoutes,
+  isLearned,
+  routeHttpBaseUrl,
+} from "./connection/routes.ts";
 
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 
@@ -21,16 +27,46 @@ function normalizedOrigin(url: string): string | null {
   }
 }
 
+function isLoopbackUrl(url: string): boolean {
+  try {
+    return isLocalLoopbackHost(new URL(url.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
 function deduplicateUrls(urls: ReadonlyArray<string>): ReadonlyArray<string> {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const raw of urls) {
     const trimmed = raw.trim();
-    if (trimmed.length === 0 || seen.has(trimmed)) continue;
-    seen.add(trimmed);
+    if (trimmed.length === 0) continue;
+    const key = normalizedOrigin(trimmed) ?? trimmed;
+    if (seen.has(key)) continue;
+    seen.add(key);
     result.push(trimmed);
   }
   return result;
+}
+
+function isViaEntryRemote(entry: ConnectionCatalogEntry | undefined): boolean {
+  if (entry === undefined) return false;
+  return !connectionRoutes(entry).some((route) => {
+    const url = routeHttpBaseUrl(route);
+    return url !== null && isLoopbackUrl(url);
+  });
+}
+
+function peerLinkClientCandidateUrls(
+  link: Pick<PeerLinkSummary, "urls" | "clientUrls">,
+  viaIsRemote: boolean,
+): ReadonlyArray<string> {
+  if (viaIsRemote) {
+    return deduplicateUrls([...(link.clientUrls ?? []), ...link.urls]).filter(
+      (url) => !isLoopbackUrl(url),
+    );
+  }
+  return deduplicateUrls([...link.urls, ...(link.clientUrls ?? [])]);
 }
 
 function isRepairableCredentialFailure(error: ConnectionAttemptError | null): boolean {
@@ -49,6 +85,16 @@ function isEntryEligibleForPeerLinkRepair(entry: ConnectionCatalogEntry): boolea
   const routes = connectionRoutes(entry);
   // Desktop SSH tunnels provision their own credentials rather than bearer pairing.
   return !routes.every((route) => route.target._tag === "SshConnectionTarget");
+}
+
+function savedBearerRouteUrls(entry: ConnectionCatalogEntry): ReadonlyArray<string> {
+  const urls: string[] = [];
+  for (const route of connectionRoutes(entry)) {
+    if (route.target._tag !== "BearerConnectionTarget" || isLearned(route)) continue;
+    const url = routeHttpBaseUrl(route);
+    if (url !== null) urls.push(url);
+  }
+  return deduplicateUrls(urls);
 }
 
 function savedBearerRouteOrigins(entry: ConnectionCatalogEntry): ReadonlySet<string> {
@@ -92,9 +138,9 @@ export function isPeerLinkCredentialRepairNeeded(
 ): PeerLinkRepairPlan | null {
   if (state === undefined || !isEntryEligibleForPeerLinkRepair(entry)) return null;
   const urls = deduplicateUrls(linkUrls);
-  if (urls.length === 0) return null;
 
   if (state.phase === "blocked" && isRepairableCredentialFailure(state.lastFailure)) {
+    const savedUrls = savedBearerRouteUrls(entry);
     const savedOrigins = savedBearerRouteOrigins(entry);
     const matching: string[] = [];
     const fallback: string[] = [];
@@ -103,13 +149,17 @@ export function isPeerLinkCredentialRepairNeeded(
       if (origin !== null && savedOrigins.has(origin)) matching.push(url);
       else fallback.push(url);
     }
+    const candidateUrls = deduplicateUrls([...matching, ...savedUrls, ...fallback]);
+    if (candidateUrls.length === 0) return null;
     const reasonKey = state.lastFailure?.failureCause ?? state.lastFailure?.reason ?? "auth";
     return {
       mode: "repair",
-      candidateUrls: [...matching, ...fallback],
+      candidateUrls,
       attemptKey: `repair:blocked:${state.generation}:${reasonKey}`,
     };
   }
+
+  if (urls.length === 0) return null;
 
   if (state.phase === "connected" && state.refusedRouteIds.length > 0) {
     const refusedOrigins = refusedBearerRouteOrigins(entry, state.refusedRouteIds);
@@ -181,12 +231,11 @@ export interface PeerLinkAutoConnectTarget {
   readonly attemptKey: string;
 }
 
-function isLinkPairable(link: PeerLinkSummary, now: DateTime.Utc): boolean {
+function isLinkActiveFullAccess(link: PeerLinkSummary, now: DateTime.Utc): boolean {
   return (
     link.access === "full-access" &&
     link.status === "reachable" &&
-    DateTime.isGreaterThan(link.expiresAt, now) &&
-    deduplicateUrls(link.urls).length > 0
+    DateTime.isGreaterThan(link.expiresAt, now)
   );
 }
 
@@ -201,15 +250,17 @@ export function planPeerLinkAutoConnect(input: {
   const targets: PeerLinkAutoConnectTarget[] = [];
 
   for (const host of input.hosts) {
+    const viaIsRemote = isViaEntryRemote(input.entries.get(host.viaEnvironmentId));
     for (const link of host.links) {
       if (link.environmentId === host.viaEnvironmentId) continue;
       if (planned.has(link.environmentId)) continue;
-      if (!isLinkPairable(link, input.now)) continue;
+      if (!isLinkActiveFullAccess(link, input.now)) continue;
 
+      const candidateUrls = peerLinkClientCandidateUrls(link, viaIsRemote);
       const saved = input.entries.get(link.environmentId);
       if (saved === undefined) {
         if (input.removedEnvironmentIds.has(link.environmentId)) continue;
-        const candidateUrls = deduplicateUrls(link.urls);
+        if (candidateUrls.length === 0) continue;
         planned.add(link.environmentId);
         targets.push({
           viaEnvironmentId: host.viaEnvironmentId,
@@ -225,7 +276,7 @@ export function planPeerLinkAutoConnect(input: {
       const repair = isPeerLinkCredentialRepairNeeded(
         saved,
         input.states.get(link.environmentId),
-        link.urls,
+        candidateUrls,
       );
       if (repair === null) continue;
       planned.add(link.environmentId);
@@ -254,19 +305,24 @@ export interface DirectPeerLinkRoute {
 export function findDirectPeerLinkRoute(input: {
   readonly environmentId: EnvironmentId;
   readonly hosts: ReadonlyArray<PeerLinkSummaryHost>;
+  readonly entries?: ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>;
   readonly now: DateTime.Utc;
 }): DirectPeerLinkRoute | null {
   for (const host of input.hosts) {
     if (host.viaEnvironmentId === input.environmentId) continue;
+    const viaIsRemote = isViaEntryRemote(input.entries?.get(host.viaEnvironmentId));
     const match = host.links.find(
-      (link) => link.environmentId === input.environmentId && isLinkPairable(link, input.now),
+      (link) =>
+        link.environmentId === input.environmentId &&
+        isLinkActiveFullAccess(link, input.now) &&
+        peerLinkClientCandidateUrls(link, viaIsRemote).length > 0,
     );
     if (match === undefined) continue;
     return {
       viaEnvironmentId: host.viaEnvironmentId,
       environmentId: match.environmentId,
       label: match.label,
-      candidateUrls: deduplicateUrls(match.urls),
+      candidateUrls: peerLinkClientCandidateUrls(match, viaIsRemote),
     };
   }
   return null;
@@ -302,6 +358,7 @@ async function findFirstReachableUrl(
 export async function connectReachablePeerLink(options: {
   readonly label: string;
   readonly candidateUrls: ReadonlyArray<string>;
+  readonly allowCandidateFallback?: boolean;
   readonly reaches: (host: string) => Promise<boolean>;
   readonly requestPairing: () => Promise<PeerLinkClientPairingResult | null>;
   readonly pair: (input: {
@@ -323,14 +380,21 @@ export async function connectReachablePeerLink(options: {
     return { type: "unsupported", label: pairing.label, host: reachableHost };
   }
 
+  const pairingUrls = deduplicateUrls([...(pairing.clientUrls ?? []), ...pairing.urls]);
   const pairingOrigins = new Set(
-    pairing.urls.map(normalizedOrigin).filter((origin): origin is string => origin !== null),
+    pairingUrls.map(normalizedOrigin).filter((origin): origin is string => origin !== null),
   );
   const reachableOrigin = normalizedOrigin(reachableHost);
   let targetHost =
     reachableOrigin !== null && pairingOrigins.has(reachableOrigin) ? reachableHost : null;
   if (targetHost === null) {
-    targetHost = await findFirstReachableUrl(deduplicateUrls(pairing.urls), options.reaches);
+    const fallbackPairingUrls = isLoopbackUrl(reachableHost)
+      ? pairingUrls
+      : pairingUrls.filter((url) => !isLoopbackUrl(url));
+    targetHost = await findFirstReachableUrl(fallbackPairingUrls, options.reaches);
+  }
+  if (targetHost === null && options.allowCandidateFallback === true) {
+    targetHost = reachableHost;
   }
   if (targetHost === null) {
     return { type: "unreachable", label: pairing.label };
@@ -400,6 +464,7 @@ export function createPeerLinkAutoConnectController(): PeerLinkAutoConnectContro
         const run = connectReachablePeerLink({
           label: target.label,
           candidateUrls: target.candidateUrls,
+          allowCandidateFallback: target.mode === "repair",
           reaches: (host) =>
             active
               ? input.reaches({ host, environmentId: target.environmentId })

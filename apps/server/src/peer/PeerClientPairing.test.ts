@@ -11,6 +11,7 @@ import {
   AuthTerminalOperateScope,
   type ExecutionEnvironmentDescriptor,
   ProviderInstanceId,
+  type ServerDirectEndpoint,
   ThreadId,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
@@ -49,10 +50,15 @@ const box = descriptorOf("environment-box", "Box", {
 });
 const NoTools = Toolkit.make();
 
-const serveBox = (descriptor: ExecutionEnvironmentDescriptor = box) =>
+const serveBox = (
+  descriptor: ExecutionEnvironmentDescriptor = box,
+  directEndpoints?: ReadonlyArray<ServerDirectEndpoint>,
+) =>
   servePeer(
     descriptor,
     McpHttpServer.toolkitRegistration(NoTools, McpToolAccess.toLayer(NoTools, {})),
+    Layer.empty,
+    directEndpoints,
   );
 
 /** The laptop: its links, its own clients, and what answers a client asking to pair with a link. */
@@ -250,4 +256,87 @@ it.effect("a linked environment from before link pairing is never asked for one"
       expect(yield* Ref.get(b.bearers)).toEqual([]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const askBoxEndpoints = (
+  b: ServedPeer,
+  bearer: string | undefined,
+  headers: Record<string, string> = {},
+) =>
+  HttpClient.execute(
+    HttpClientRequest.get(`${b.url}/api/peer-link/client-endpoints`).pipe(
+      HttpClientRequest.setHeaders({
+        ...(bearer === undefined ? {} : { authorization: `Bearer ${bearer}` }),
+        ...headers,
+      }),
+    ),
+  ).pipe(
+    Effect.map((response) => response.status),
+    Effect.provide(FetchHttpClient.layer),
+  );
+
+it.effect(
+  "returns non-loopback client endpoints over full-access peer links and rejects lower or browser callers",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const boxWithEndpoints = descriptorOf("environment-box", "Box", {
+          linkClientPairing: true,
+          linkClientEndpoints: true,
+          linkPairingForLink: true,
+        });
+        const b = yield* serveBox(boxWithEndpoints, [
+          { kind: "lan", httpBaseUrl: "http://192.168.2.199:3773/" },
+          { kind: "tailnet", httpBaseUrl: "https://box.tail.ts.net/" },
+        ]);
+        const a = yield* makeLaptop;
+        yield* linkTo(a.links, b, "full-access");
+        const linkToken = yield* linkTokenOf(a);
+        const phone = yield* a.client(AuthStandardClientScopes);
+
+        // `peerLinks.list` attaches client-reachable direct URLs for full-access links.
+        const listed = yield* a.links.list;
+        expect(listed).toMatchObject([
+          {
+            environmentId: boxWithEndpoints.environmentId,
+            status: "reachable",
+            urls: [b.url],
+            clientUrls: ["http://192.168.2.199:3773", "https://box.tail.ts.net"],
+          },
+        ]);
+
+        // `peerLinks.pairClient` returns the same clientUrls beside the pairing credential.
+        const pairing = yield* a.pairing.request(
+          { environmentId: boxWithEndpoints.environmentId },
+          phone,
+        );
+        expect(pairing).toMatchObject({
+          type: "credential",
+          environmentId: boxWithEndpoints.environmentId,
+          urls: [b.url],
+          clientUrls: ["http://192.168.2.199:3773", "https://box.tail.ts.net"],
+        });
+
+        // Only a full-access peer link without a browser Origin header can read client endpoints.
+        const agent = yield* b.auth.issueMcpClientSession({
+          label: "Outside agent",
+          access: "full-access",
+          peerLink: false,
+          client: { deviceType: "bot" },
+        });
+        const supervisedLink = yield* b.auth.issueMcpClientSession({
+          label: "T3 Code · Supervised",
+          access: "auto",
+          peerLink: true,
+          client: { deviceType: "bot" },
+        });
+        expect(yield* askBoxEndpoints(b, undefined)).toBe(401);
+        expect(yield* askBoxEndpoints(b, agent.token)).toBe(403);
+        expect(yield* askBoxEndpoints(b, supervisedLink.token)).toBe(403);
+        expect(yield* askBoxEndpoints(b, linkToken, { origin: "http://192.168.2.159:3773" })).toBe(
+          403,
+        );
+        expect(yield* askBoxEndpoints(b, linkToken)).toBe(200);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

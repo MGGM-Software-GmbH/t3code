@@ -42,9 +42,12 @@ const offsiteId = EnvironmentId.make("env-offsite");
 const kiworkerId = EnvironmentId.make("env-kiworker");
 
 const dgxUrl = "http://127.0.0.1:13773";
+const dgxLanUrl = "http://192.168.2.199:3773";
 const dgxAltUrl = "https://dgx.tail.ts.net";
 const offsiteUrl = "http://127.0.0.1:13775";
+const offsiteLanUrl = "http://192.168.2.166:3773";
 const kiworkerUrl = "http://127.0.0.1:13776";
+const kiworkerLanUrl = "http://192.168.2.248:3773";
 
 function makeBearerEntry(
   environmentId: EnvironmentId,
@@ -328,6 +331,20 @@ describe("isPeerLinkCredentialRepairNeeded", () => {
         [dgxUrl],
       ),
     ).toBeNull();
+
+    // A blocked LAN connection still repairs via its saved LAN origin even when the peer link only has a loopback URL.
+    const lanEntry = makeBearerEntry(dgxId, dgxLanUrl);
+    expect(
+      isPeerLinkCredentialRepairNeeded(
+        lanEntry,
+        makeState({ phase: "blocked", generation: 6, lastFailure: revokedError }),
+        [],
+      ),
+    ).toEqual({
+      mode: "repair",
+      candidateUrls: [dgxLanUrl],
+      attemptKey: "repair:blocked:6:session_revoked",
+    });
   });
 
   it("repairs refused bearer routes on a connected environment only when a peer link URL matches the refused origin", () => {
@@ -434,6 +451,75 @@ describe("planPeerLinkAutoConnect", () => {
       },
     ]);
   });
+
+  it("uses advertised clientUrls and skips server-local loopback link URLs when connected remotely over LAN", () => {
+    const entries = new Map<EnvironmentId, ConnectionCatalogEntry>([
+      [
+        primaryId,
+        {
+          target: new PrimaryConnectionTarget({
+            environmentId: primaryId,
+            label: "MGGMSTOLTE22 WSL",
+            httpBaseUrl: "http://192.168.2.159:3773",
+            wsBaseUrl: "ws://192.168.2.159:3773/ws",
+          }),
+          profile: Option.none(),
+          enabled: true,
+        },
+      ],
+      [offsiteId, makeBearerEntry(offsiteId, offsiteLanUrl)],
+    ]);
+    const states = new Map<EnvironmentId, SupervisorConnectionState>([
+      [offsiteId, makeState({ phase: "blocked", generation: 9, lastFailure: revokedError })],
+    ]);
+
+    const targets = planPeerLinkAutoConnect({
+      hosts: [
+        {
+          viaEnvironmentId: primaryId,
+          links: [
+            makeLink(dgxId, [dgxUrl], { clientUrls: [dgxLanUrl] }),
+            // Repair works via the browser's saved LAN route even without clientUrls.
+            makeLink(offsiteId, [offsiteUrl]),
+            makeLink(kiworkerId, [kiworkerUrl], { clientUrls: [kiworkerLanUrl] }),
+            // A remote-only loopback link without clientUrls cannot be adopted from another device.
+            makeLink(EnvironmentId.make("env-loopback-only"), ["http://127.0.0.1:13779"]),
+          ],
+        },
+      ],
+      entries,
+      states,
+      removedEnvironmentIds: new Set(),
+      now,
+    });
+
+    expect(targets).toEqual([
+      {
+        viaEnvironmentId: primaryId,
+        environmentId: dgxId,
+        label: dgxId,
+        mode: "adopt",
+        candidateUrls: [dgxLanUrl],
+        attemptKey: `adopt:${dgxLanUrl}`,
+      },
+      {
+        viaEnvironmentId: primaryId,
+        environmentId: offsiteId,
+        label: offsiteId,
+        mode: "repair",
+        candidateUrls: [offsiteLanUrl],
+        attemptKey: "repair:blocked:9:session_revoked",
+      },
+      {
+        viaEnvironmentId: primaryId,
+        environmentId: kiworkerId,
+        label: kiworkerId,
+        mode: "adopt",
+        candidateUrls: [kiworkerLanUrl],
+        attemptKey: `adopt:${kiworkerLanUrl}`,
+      },
+    ]);
+  });
 });
 
 describe("connectReachablePeerLink", () => {
@@ -528,6 +614,48 @@ describe("connectReachablePeerLink", () => {
     });
     expect(failed).toEqual({ type: "failed", label: "spark-d933", host: dgxUrl });
   });
+
+  it("pairs over clientUrls on adopt and falls back to a verified saved LAN route on repair", async () => {
+    const adopted = await connectReachablePeerLink({
+      label: "spark-d933",
+      candidateUrls: [dgxLanUrl],
+      reaches: async (host) => host === dgxLanUrl,
+      requestPairing: async () => ({
+        type: "credential",
+        environmentId: dgxId,
+        label: "spark-d933",
+        urls: [dgxUrl],
+        clientUrls: [dgxLanUrl],
+        credential: "ONE-TIME-LAN",
+        expiresAt: future,
+      }),
+      pair: async ({ host, pairingCode }) => host === dgxLanUrl && pairingCode === "ONE-TIME-LAN",
+    });
+    expect(adopted).toEqual({ type: "connected", host: dgxLanUrl, label: "spark-d933" });
+
+    // Repair succeeds on the already-verified saved LAN route even when an older peer omits clientUrls.
+    const repaired = await connectReachablePeerLink({
+      label: "MGGMOFFSITE WSL",
+      candidateUrls: [offsiteLanUrl],
+      allowCandidateFallback: true,
+      reaches: async (host) => host === offsiteLanUrl,
+      requestPairing: async () => ({
+        type: "credential",
+        environmentId: offsiteId,
+        label: "MGGMOFFSITE WSL",
+        urls: [offsiteUrl],
+        credential: "ONE-TIME-REPAIR",
+        expiresAt: future,
+      }),
+      pair: async ({ host, pairingCode }) =>
+        host === offsiteLanUrl && pairingCode === "ONE-TIME-REPAIR",
+    });
+    expect(repaired).toEqual({
+      type: "connected",
+      host: offsiteLanUrl,
+      label: "MGGMOFFSITE WSL",
+    });
+  });
 });
 
 describe("findDirectPeerLinkRoute", () => {
@@ -552,6 +680,42 @@ describe("findDirectPeerLinkRoute", () => {
       environmentId: dgxId,
       label: dgxId,
       candidateUrls: [dgxAltUrl],
+    });
+  });
+
+  it("prefers clientUrls and skips loopback link URLs when the linking host is reached remotely", () => {
+    const entries = new Map<EnvironmentId, ConnectionCatalogEntry>([
+      [
+        primaryId,
+        {
+          target: new PrimaryConnectionTarget({
+            environmentId: primaryId,
+            label: "MGGMSTOLTE22 WSL",
+            httpBaseUrl: "http://192.168.2.159:3773",
+            wsBaseUrl: "ws://192.168.2.159:3773/ws",
+          }),
+          profile: Option.none(),
+          enabled: true,
+        },
+      ],
+    ]);
+    expect(
+      findDirectPeerLinkRoute({
+        environmentId: kiworkerId,
+        hosts: [
+          {
+            viaEnvironmentId: primaryId,
+            links: [makeLink(kiworkerId, [kiworkerUrl], { clientUrls: [kiworkerLanUrl] })],
+          },
+        ],
+        entries,
+        now,
+      }),
+    ).toEqual({
+      viaEnvironmentId: primaryId,
+      environmentId: kiworkerId,
+      label: kiworkerId,
+      candidateUrls: [kiworkerLanUrl],
     });
   });
 });

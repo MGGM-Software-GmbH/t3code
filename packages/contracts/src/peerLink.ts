@@ -29,6 +29,8 @@ export type PeerLinkStatus = typeof PeerLinkStatus.Type;
 export const PeerLinkSummary = Schema.Struct({
   ...PeerLink.fields,
   status: PeerLinkStatus,
+  /** Direct client-reachable addresses the linked environment advertises beyond `urls`. */
+  clientUrls: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 });
 export type PeerLinkSummary = typeof PeerLinkSummary.Type;
 
@@ -197,6 +199,8 @@ const peerLinkClientPairingTarget = {
   label: Schema.String,
   /** The addresses this environment reaches the linked one at; the client tries them itself. */
   urls: Schema.Array(TrimmedNonEmptyString),
+  /** Direct client-reachable addresses the linked environment advertises beyond `urls`. */
+  clientUrls: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 };
 
 /**
@@ -244,8 +248,14 @@ export type PeerLinkClientPairingRequest = typeof PeerLinkClientPairingRequest.T
 export const PeerLinkClientPairingCredential = Schema.Struct({
   credential: TrimmedNonEmptyString,
   expiresAt: Schema.DateTimeUtc,
+  clientUrls: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 });
 export type PeerLinkClientPairingCredential = typeof PeerLinkClientPairingCredential.Type;
+
+export const PeerLinkClientEndpointsResponse = Schema.Struct({
+  urls: Schema.Array(TrimmedNonEmptyString),
+});
+export type PeerLinkClientEndpointsResponse = typeof PeerLinkClientEndpointsResponse.Type;
 
 /**
  * The user's answer to an agent asking to link an environment. The pairing
