@@ -43,6 +43,11 @@ import {
 } from "@t3tools/provider-acp/server/sessionConfig";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import {
+  isMistralVibeSettings,
+  readMistralVibeAccountLimits,
+  type MistralVibeUsageLimitsRead,
+} from "./mistralVibeAcp.ts";
 
 const MAX_AUTH_METHODS = 32;
 const MAX_MODELS = 256;
@@ -445,6 +450,7 @@ export interface AcpRegistryConfigurationProbeInput {
   readonly cwd: string;
   readonly environment: NodeJS.ProcessEnv;
   readonly modelDiscovery?: AcpRegistryModelDiscovery;
+  readonly includeUsageLimits?: boolean;
 }
 
 type AcpRegistryManagementInput = AcpRegistryConfigurationProbeInput;
@@ -455,6 +461,7 @@ export interface AcpRegistryConfigurationProbeResult {
   readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
   readonly skills: ReadonlyArray<ServerProviderSkill>;
   readonly modelsFromModelSelect?: boolean;
+  readonly usageLimits?: MistralVibeUsageLimitsRead;
 }
 
 export type AcpRegistryConfigurationProbe<Requirements = never> = (
@@ -740,6 +747,11 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
     );
     return yield* Effect.gen(function* () {
       const session = yield* openSession;
+      // Read Mistral Vibe account budget before model discovery switches session models.
+      const usageLimits =
+        input.includeUsageLimits === true && isMistralVibeSettings(input.settings)
+          ? yield* readMistralVibeAccountLimits(session.runtime, session.started.sessionId)
+          : undefined;
       const result: AcpRegistryConfigurationProbeResult = {
         probe: acpRegistryProbeResult(
           input.instanceId,
@@ -756,6 +768,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         supportsAudioInput:
           session.started.initializeResult.agentCapabilities?.promptCapabilities?.audio === true,
         modelsFromModelSelect: session.liveConfiguration.modelsFromModelSelect === true,
+        ...(usageLimits !== undefined ? { usageLimits } : {}),
       };
       // Runs in the probe session before it is deleted, outside the setup deadline.
       if (input.modelDiscovery !== undefined) {
@@ -1115,3 +1128,62 @@ export const logoutAcpRegistry = Effect.fn("AcpRegistryProbe.logout")(
       Effect.mapError((error) => managementFailure("logout", error)),
     ),
 );
+
+const MISTRAL_USAGE_PROBE_TIMEOUT = Duration.seconds(30);
+
+/** Opens a minimal short-lived Mistral Vibe ACP session to read `_account/read`, then deletes it. */
+export const probeMistralVibeUsageLimits = Effect.fn(
+  "AcpRegistryProbe.probeMistralVibeUsageLimits",
+)(function* (
+  input: AcpRegistryManagementInput,
+): Effect.fn.Return<
+  MistralVibeUsageLimitsRead | undefined,
+  never,
+  | AcpRegistrySupport.AcpRegistryCatalog
+  | ChildProcessSpawner.ChildProcessSpawner
+  | SecureRandom.SecureRandom
+> {
+  if (!isMistralVibeSettings(input.settings)) return undefined;
+  const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
+  const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const random = yield* SecureRandom.SecureRandom;
+  return yield* Effect.gen(function* () {
+    const resolved = yield* catalog.resolve(input.settings, input.cwd, input.environment);
+    const runtimeContext = yield* Layer.build(
+      AcpSessionRuntime.layer({
+        spawn: resolved.spawn,
+        cwd: input.cwd,
+        clientCapabilities: {
+          auth: { terminal: false },
+          fs: { readTextFile: false, writeTextFile: false },
+          terminal: false,
+        },
+        clientInfo: { name: "t3-code-usage-probe", version: "0.0.0" },
+        authenticateOnAuthRequired: false,
+        ...(input.settings.authMethodId ? { authMethodId: input.settings.authMethodId } : {}),
+      }).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
+            Layer.succeed(SecureRandom.SecureRandom, random),
+          ),
+        ),
+      ),
+    );
+    const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
+      Effect.provide(runtimeContext),
+    );
+    const started = yield* runtime.start();
+    yield* Effect.addFinalizer(() =>
+      runtime
+        .deleteSession(started.sessionId)
+        .pipe(Effect.timeoutOption(PROBE_SESSION_DELETE_TIMEOUT), Effect.ignore),
+    );
+    return yield* readMistralVibeAccountLimits(runtime, started.sessionId);
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOption(MISTRAL_USAGE_PROBE_TIMEOUT),
+    Effect.map(Option.getOrUndefined),
+    Effect.orElseSucceed(() => undefined),
+  );
+});

@@ -704,6 +704,88 @@ it("shows the average Gemini balance across distinct accounts and lists each bal
   expect(document.body.textContent).not.toContain("Plan capacity unknown");
 });
 
+it("shows Mistral Vibe's monthly billing-period ring only in the composer and hides it from the sidebar", async () => {
+  await using test = await setup();
+  const { container, setProviders, render, labels } = test;
+  vi.setSystemTime(new Date("2026-12-28T12:00:00.000Z"));
+  const mistralId = ProviderInstanceId.make("acpRegistry_mistral_vibe");
+  const mistral: ServerProvider = {
+    instanceId: mistralId,
+    driver: ProviderDriverKind.make("acpRegistry"),
+    displayName: "Mistral Vibe",
+    enabled: true,
+    installed: true,
+    status: "ready",
+    version: "3.2.9",
+    auth: { status: "unknown", label: "Team" },
+    models: [],
+    skills: [],
+    slashCommands: [],
+    checkedAt: "2026-12-28T12:00:00.000Z",
+    usageLimits: {
+      checkedAt: "2026-12-28T12:00:00.000Z",
+      composerOnly: true,
+      windows: [
+        {
+          id: "mistral-vibe-monthly",
+          kind: "monthly",
+          label: "Monthly",
+          usedPercent: 12,
+          resetsAt: "2027-01-23T00:00:00.000Z",
+          windowDurationMins: 31 * 24 * 60,
+        },
+      ],
+    },
+  };
+  setProviders([provider(codex, 25, "team@example.test"), mistral]);
+  await render(wsl, mistralId, "mistral-large-4-0");
+
+  // Sidebar keeps only Codex; composer shows Mistral Vibe's monthly ring.
+  expect(labels()).toEqual([
+    "Weekly limit, all accounts: 75% remaining",
+    "Monthly limit, Mistral Vibe: 88% remaining",
+  ]);
+  const composerButton = container.querySelector<HTMLButtonElement>(
+    "[data-composer-weekly-limit]",
+  )!;
+  expect(composerButton.textContent).toBe("88%");
+  const elapsedArc = composerButton.querySelector("[data-monthly-elapsed-arc]");
+  expect(elapsedArc).not.toBeNull();
+  const dashArray = elapsedArc?.getAttribute("stroke-dasharray") ?? "";
+  expect(Number(dashArray.split(" ")[0])).toBeCloseTo((5.5 / 31) * 100, 1);
+
+  await act(async () => {
+    composerButton.focus();
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(document.body.textContent).toContain("Monthly limit, Mistral Vibe");
+  expect(document.body.textContent).toContain("88% remaining");
+  expect(document.body.textContent).toContain("Monthly period elapsed: 5.5 of 31 days");
+  expect(document.body.textContent).toContain("Next regular reset:");
+  expect(document.body.textContent).toMatch(/Samstag, 23\.01\.2027 \d{2}:\d{2}/);
+  expect(document.body.textContent).toContain("Team");
+  expect(document.body.textContent).toContain(
+    "Outer ring: monthly allowance remaining. Inner ring: monthly period elapsed.",
+  );
+  expect(document.body.textContent).not.toContain("Banked resets");
+  expect(document.body.textContent).not.toContain("Click for usage details.");
+
+  // Composer-only rings do not navigate to the Usage page until Mistral is supported there.
+  await act(async () => composerButton.click());
+  expect(actions.navigate).not.toHaveBeenCalled();
+
+  // Disabled or unauthenticated Mistral instances hide the composer ring.
+  for (const hidden of [
+    { ...mistral, enabled: false },
+    { ...mistral, auth: { status: "unauthenticated" as const } },
+    { ...mistral, usageLimits: undefined },
+  ]) {
+    setProviders([provider(codex, 25, "team@example.test"), hidden]);
+    await render(wsl, mistralId, "mistral-large-4-0");
+    expect(container.querySelector("[data-composer-weekly-limit]")).toBeNull();
+  }
+});
+
 async function setup() {
   let root: Root;
   let container: HTMLDivElement;

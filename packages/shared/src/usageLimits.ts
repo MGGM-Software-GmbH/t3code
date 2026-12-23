@@ -56,6 +56,7 @@ export function exhaustedUsageWindow(
   now: number,
   model?: string | null,
 ) {
+  if (provider?.usageLimits?.composerOnly) return undefined;
   const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
   // Claude's monthly spend cap covers extra usage when the account has plan windows.
   const hasClaudePlanWindows =
@@ -230,7 +231,8 @@ export function providersWithLimits(
       provider.enabled &&
       provider.installed &&
       isProviderAvailable(provider) &&
-      provider.usageLimits !== undefined,
+      provider.usageLimits !== undefined &&
+      !provider.usageLimits.composerOnly,
   );
 }
 
@@ -993,11 +995,91 @@ export function weeklyLimitWindow(
   return main ?? (weekly.length === 1 ? weekly[0]! : null);
 }
 
+function daysInUtcMonth(year: number, month: number): number {
+  if (month === 2) {
+    return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
+  }
+  return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
+}
+
+/** Billing-month duration in minutes from one UTC calendar month before `resetsAt` to `resetsAt`. */
+export function billingMonthDurationMins(resetsAt: string): number | undefined {
+  const reset = DateTime.make(resetsAt);
+  if (reset._tag !== "Some") return undefined;
+  const parts = DateTime.toPartsUtc(reset.value);
+  const prevYear = parts.month === 1 ? parts.year - 1 : parts.year;
+  const prevMonth = parts.month === 1 ? 12 : parts.month - 1;
+  const start = DateTime.setPartsUtc(reset.value, {
+    year: prevYear,
+    month: prevMonth,
+    day: Math.min(parts.day, daysInUtcMonth(prevYear, prevMonth)),
+  });
+  const mins = Math.round(
+    (DateTime.toEpochMillis(reset.value) - DateTime.toEpochMillis(start)) / MINUTE,
+  );
+  return mins > 0 ? mins : undefined;
+}
+
+/** Account-wide monthly budget window (e.g. Mistral Vibe's billing-month allowance). */
+export function monthlyLimitWindow(
+  limits: ServerProviderUsageLimits,
+): ServerProviderUsageWindow | null {
+  if (limitsNotice(limits) !== null) return null;
+  const monthly = limits.windows.filter(
+    (window) => window.kind === "monthly" && Number.isFinite(window.usedPercent),
+  );
+  const main = monthly.find(
+    (window) => window.id === "mistral-vibe-monthly" || window.id === "monthly",
+  );
+  return main ?? (monthly.length === 1 ? monthly[0]! : null);
+}
+
+export interface MonthlyLimitSummary {
+  readonly window: ServerProviderUsageWindow;
+  readonly remainingPercent: number;
+  readonly totalDays: number | null;
+  readonly elapsedShare: number | null;
+  readonly elapsedDays: number | null;
+  readonly nextResetAt: string | null;
+  readonly checkedAt: string;
+  readonly extraWindows: readonly ServerProviderUsageWindow[];
+}
+
+export function summarizeMonthlyLimit(
+  limits: ServerProviderUsageLimits,
+  now: number,
+): MonthlyLimitSummary | null {
+  const window = monthlyLimitWindow(limits);
+  if (window === null) return null;
+  const durationMins =
+    window.windowDurationMins ??
+    (window.resetsAt !== undefined ? billingMonthDurationMins(window.resetsAt) : undefined);
+  const totalDays =
+    durationMins !== undefined && durationMins > 0 ? durationMins / (24 * 60) : null;
+  const share =
+    durationMins !== undefined
+      ? elapsedShare({ ...window, windowDurationMins: durationMins }, now)
+      : null;
+  return {
+    window,
+    remainingPercent: remainingPercent(window),
+    totalDays,
+    elapsedShare: share,
+    elapsedDays: share !== null && totalDays !== null ? share * totalDays : null,
+    nextResetAt: window.resetsAt ?? null,
+    checkedAt: limits.checkedAt,
+    extraWindows: limits.windows.filter(
+      (candidate) => candidate.id !== window.id && Number.isFinite(candidate.usedPercent),
+    ),
+  };
+}
+
 /** Registry agents and Antigravity need a matching quota report to show a weekly indicator. */
 export function shouldShowWeeklyLimit(
   provider: Pick<ServerProvider, "driver" | "usageLimits">,
   model?: string,
 ): boolean {
+  if (provider.usageLimits?.composerOnly) return false;
   return (
     (provider.driver !== "acpRegistry" && provider.driver !== "antigravity") ||
     (provider.usageLimits !== undefined &&

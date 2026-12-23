@@ -1,10 +1,17 @@
 import { useGT, useMessages, T, Var } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  isProviderAvailable,
+  type EnvironmentId,
+  type ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import {
   antigravityGeminiWeeklyWindows,
   collectLimitAccounts,
+  monthlyLimitWindow,
   remainingPercent,
+  summarizeMonthlyLimit,
   summarizeWeeklyLimits,
   shouldShowWeeklyLimit,
   type LimitAccount,
@@ -468,6 +475,154 @@ export function SidebarWeeklyLimit() {
   );
 }
 
+/** Composer-only monthly quota ring matching the Codex weekly ring geometry. */
+function MonthlyLimitIndicator({
+  provider,
+  environmentLabel,
+  title,
+  render,
+}: {
+  readonly provider: ServerProvider;
+  readonly environmentLabel: string;
+  readonly title: string;
+  readonly render: ReactElement;
+}) {
+  const uebersetzen = useGT();
+  const navigate = useNavigate();
+  const [openedAt, setOpenedAt] = useState(() => Date.now());
+  const minute = useNowMinute();
+  const now = Math.max(openedAt, Date.parse(`${minute}:00.000Z`));
+  const limits = provider.usageLimits;
+  const summary = limits ? summarizeMonthlyLimit(limits, now) : null;
+  if (summary === null) return null;
+  const percent = summary.remainingPercent;
+  const elapsedPercent = summary.elapsedShare === null ? null : summary.elapsedShare * 100;
+  const label = `${title}: ${percent}% remaining`;
+  const time = formatGermanTimestamp;
+  const isComposerOnly = limits?.composerOnly === true;
+  const openUsage = isComposerOnly
+    ? undefined
+    : () => {
+        saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
+        void navigate({ to: "/usage" });
+      };
+  return (
+    <UsageIndicatorDetails
+      wide
+      render={render}
+      label={label}
+      onOpen={() => setOpenedAt(Date.now())}
+      actionLabel={isComposerOnly ? undefined : uebersetzen`Usage details`}
+      desktopHint={isComposerOnly ? undefined : uebersetzen`Click for usage details.`}
+      onActivate={openUsage}
+      glyph={
+        <span
+          aria-hidden="true"
+          className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground"
+        >
+          {/* Keep the ring aligned with its label instead of inheriting negative icon margins. */}
+          <svg viewBox="0 0 32 32" className="size-8" fill="none" data-composer-control-icon>
+            <circle
+              cx="16"
+              cy="16"
+              r="14.5"
+              strokeWidth="2.2"
+              className="stroke-current opacity-25"
+            />
+            <circle
+              cx="16"
+              cy="16"
+              r="14.5"
+              pathLength="100"
+              strokeWidth="2.2"
+              strokeDasharray={`${percent} 100`}
+              transform="rotate(-90 16 16)"
+              className="stroke-current"
+            />
+            {elapsedPercent !== null ? (
+              <>
+                <circle
+                  cx="16"
+                  cy="16"
+                  r="10.8"
+                  strokeWidth="1.15"
+                  className="stroke-current opacity-25"
+                  data-monthly-elapsed-track
+                />
+                {elapsedPercent > 0 ? (
+                  <circle
+                    cx="16"
+                    cy="16"
+                    r="10.8"
+                    pathLength="100"
+                    strokeWidth="1.15"
+                    strokeDasharray={`${elapsedPercent} 100`}
+                    transform="rotate(-90 16 16)"
+                    className="stroke-current opacity-85"
+                    data-monthly-elapsed-arc
+                  />
+                ) : null}
+              </>
+            ) : null}
+            <text
+              x="16"
+              y="18.8"
+              textAnchor="middle"
+              className="fill-current text-4xs font-medium tabular-nums"
+            >
+              {`${percent}%`}
+            </text>
+          </svg>
+        </span>
+      }
+    >
+      <div className="flex max-h-[calc(100dvh-5rem)] flex-col gap-2 overflow-y-auto text-left">
+        <div className="font-medium">{title}</div>
+        <div>{uebersetzen`${{ wert1: percent }}% remaining`}</div>
+        <div>
+          {summary.elapsedDays === null || summary.totalDays === null
+            ? uebersetzen`Monthly period elapsed: not reported`
+            : uebersetzen`Monthly period elapsed: ${{ wert1: summary.elapsedDays.toFixed(1) }} of ${{ wert2: Math.round(summary.totalDays) }} days`}
+        </div>
+        <div>
+          {summary.nextResetAt && Date.parse(summary.nextResetAt) <= now
+            ? uebersetzen`Reported reset ${{ wert1: time(summary.nextResetAt) }}; awaiting updated limits.`
+            : uebersetzen`Next regular reset: ${{ wert1: summary.nextResetAt ? time(summary.nextResetAt) : "not reported" }} (local time)`}
+        </div>
+        {summary.extraWindows.length > 0 ? (
+          <div className="flex flex-col gap-1">
+            {summary.extraWindows.map((window) => (
+              <div key={window.id} className="flex flex-col gap-0.5">
+                <span>
+                  {window.label}:{" "}
+                  <span className="whitespace-nowrap tabular-nums">
+                    {uebersetzen`${{ wert1: remainingPercent(window) }}% remaining`}
+                  </span>
+                </span>
+                <span className="text-muted-foreground">
+                  {window.resetsAt
+                    ? uebersetzen`Reset ${{ wert1: time(window.resetsAt) }}`
+                    : uebersetzen`Reset not reported`}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        <div className="text-muted-foreground">
+          {provider.auth.label ? <div>{provider.auth.label}</div> : null}
+          {environmentLabel ? <div>{environmentLabel}</div> : null}
+        </div>
+        <div className="text-muted-foreground">
+          <T>Outer ring: monthly allowance remaining. Inner ring: monthly period elapsed.</T>
+        </div>
+        <div className="text-muted-foreground">
+          {uebersetzen`Updated ${{ wert1: time(summary.checkedAt) }}${{ wert2: "" }}. `}
+        </div>
+      </div>
+    </UsageIndicatorDetails>
+  );
+}
+
 /** Resolve the selected instance in its own environment, even when instance ids repeat elsewhere. */
 export function ComposerWeeklyLimit({
   environmentId,
@@ -491,6 +646,28 @@ export function ComposerWeeklyLimit({
   const provider = presentation?.serverConfig?.providers.find(
     (provider) => provider.instanceId === instanceId,
   );
+  const providerLabel =
+    provider?.displayName ??
+    (provider ? providerClients.get(provider.driver)?.label : undefined) ??
+    instanceId;
+  if (
+    provider &&
+    provider.enabled &&
+    provider.installed &&
+    isProviderAvailable(provider) &&
+    provider.auth.status !== "unauthenticated" &&
+    provider.usageLimits?.composerOnly === true &&
+    monthlyLimitWindow(provider.usageLimits) !== null
+  ) {
+    return (
+      <MonthlyLimitIndicator
+        provider={provider}
+        environmentLabel={presentation?.entry.target.label ?? ""}
+        title={uebersetzen`Monthly limit, ${{ wert1: providerLabel }}`}
+        render={<ComposerControl size={size} className="px-1" data-composer-weekly-limit />}
+      />
+    );
+  }
   const accounts =
     presentation && provider
       ? collectLimitAccounts(
@@ -512,7 +689,7 @@ export function ComposerWeeklyLimit({
       model={model}
       autoRedeemAtWeeklyLimit={provider.driver === "codex" && autoRedeemAtWeeklyLimit}
       notices={notice ? [notice] : []}
-      title={uebersetzen`Weekly limit, ${{ wert1: provider.displayName ?? providerClients.get(provider.driver)?.label ?? instanceId }}`}
+      title={uebersetzen`Weekly limit, ${{ wert1: providerLabel }}`}
       render={<ComposerControl size={size} className="px-1" data-composer-weekly-limit />}
     />
   );

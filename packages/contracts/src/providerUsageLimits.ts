@@ -59,6 +59,8 @@ export const ServerProviderUsageLimits = Schema.Struct({
   ),
   /** Limits need T3 to read the provider's sign-in, and the user has not allowed usage access yet. */
   needsUsageAccess: Schema.optional(Schema.Literal(true)),
+  /** Scope this report to the thread composer ring only (hidden from sidebar, Usage, picker, details, and telemetry). */
+  composerOnly: Schema.optional(Schema.Literal(true)),
   unavailable: Schema.optional(
     Schema.Struct({
       reason: Schema.Literals(["unsupported", "probeFailed"]),

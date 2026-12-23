@@ -22,9 +22,9 @@ export function UsageIndicatorDetails({
   readonly render: ReactElement;
   readonly glyph: ReactNode;
   readonly children: ReactNode;
-  readonly actionLabel: string;
-  readonly desktopHint: string;
-  readonly onActivate: () => void;
+  readonly actionLabel?: string | undefined;
+  readonly desktopHint?: string | undefined;
+  readonly onActivate?: (() => void) | undefined;
   readonly onOpen?: () => void;
   readonly wide?: boolean;
 }) {
@@ -54,18 +54,20 @@ export function UsageIndicatorDetails({
         >
           <div className="flex flex-col gap-3 text-left">
             {children}
-            <div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setOpen(false);
-                  onActivate();
-                }}
-              >
-                {actionLabel}
-              </Button>
-            </div>
+            {onActivate && actionLabel ? (
+              <div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setOpen(false);
+                    onActivate();
+                  }}
+                >
+                  {actionLabel}
+                </Button>
+              </div>
+            ) : null}
           </div>
         </PopoverPopup>
       </Popover>
@@ -78,7 +80,11 @@ export function UsageIndicatorDetails({
         if (next) onOpen?.();
       }}
     >
-      <TooltipTrigger render={render} aria-label={label} onClick={onActivate}>
+      <TooltipTrigger
+        render={render}
+        aria-label={label}
+        {...(onActivate ? { onClick: onActivate } : {})}
+      >
         {glyph}
       </TooltipTrigger>
       <TooltipPopup side="top" className={wide ? "max-w-[calc(100vw-2rem)]" : undefined}>
@@ -89,7 +95,7 @@ export function UsageIndicatorDetails({
           )}
         >
           {children}
-          <div className="text-muted-foreground">{desktopHint}</div>
+          {desktopHint ? <div className="text-muted-foreground">{desktopHint}</div> : null}
         </div>
       </TooltipPopup>
     </Tooltip>

@@ -15,6 +15,8 @@ export type ProviderUsageLimitsReport = ProviderUsageLimitsUpdate & {
   readonly complete?: boolean;
   /** The user withdrew usage access: drop every window and ask for access again. */
   readonly needsUsageAccess?: true;
+  /** Scope this report to the thread composer ring only. */
+  readonly composerOnly?: true;
 };
 
 export interface ManagedServerProvider {

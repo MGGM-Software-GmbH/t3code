@@ -8,6 +8,7 @@ import {
 } from "./devinAcp.ts";
 import { extractDroidElicitationForm } from "./droidAcp.ts";
 import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
+import { isMistralVibeSettings, readMistralVibeAccountLimits } from "./mistralVibeAcp.ts";
 import { extractOmpElicitationForm } from "./ompAcp.ts";
 import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
 import { extractAcpSubagentSessionEvent } from "./subagentSessions.ts";
@@ -238,12 +239,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
       /^glm(?:-acp-agent)?(\.exe|\.cmd)?$/i.test(
         options.settings.commandPath.split(/[\\/]/).pop() ?? "",
       ));
-  const isVibe =
-    registryAgentId === "mistral-vibe" ||
-    (options.settings.source === "local" &&
-      /^(?:mistral-)?vibe(?:-acp)?(\.exe|\.cmd)?$/i.test(
-        options.settings.commandPath.split(/[\\/]/).pop() ?? "",
-      ));
+  const isVibe = isMistralVibeSettings(options.settings);
   const runtimeOptions = isClaude
     ? {
         ...options,
@@ -302,7 +298,23 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
                 ),
             ),
         }),
-    ...(isVibe ? { registerExtensions: registerMistralVibeAcpExtensions } : {}),
+    ...(isVibe
+      ? {
+          registerExtensions: registerMistralVibeAcpExtensions,
+          ...(runtimeCoordinator === undefined
+            ? {}
+            : {
+                onTurnFinalized: ({ runtime, sessionId }) =>
+                  readMistralVibeAccountLimits(runtime, sessionId).pipe(
+                    Effect.flatMap((read) =>
+                      read === undefined
+                        ? Effect.void
+                        : runtimeCoordinator.publishUsageLimits(options.instanceId, read),
+                    ),
+                  ),
+              }),
+        }
+      : {}),
     // Both take effect only when the agent negotiates ACP v2.
     followAgentWorkState: true,
     extractSubagentSessionEvent: extractAcpSubagentSessionEvent,

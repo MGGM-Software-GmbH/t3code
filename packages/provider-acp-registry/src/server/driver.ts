@@ -12,6 +12,7 @@ import { AcpRegistrySettings } from "../settings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -35,6 +36,7 @@ import { acpSelectionTransition } from "@t3tools/provider-core/server/selectionT
 import type { AcpRegistryAdapterDriverEnv } from "./adapter.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import {
   defaultProviderContinuationIdentity,
@@ -62,6 +64,12 @@ import { makeAcpRegistrySessionPages } from "./sessionPages.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import * as AcpRegistryAuthenticationState from "./authenticationState.ts";
+import {
+  isMistralVibeSettings,
+  MISTRAL_VIBE_USAGE_REFRESH_INTERVAL_MS,
+  runMistralVibeUsageRefreshLoop,
+  type MistralVibeUsageLimitsRead,
+} from "./mistralVibeAcp.ts";
 import {
   acpRegistryCurrentModelOptions,
   acpRegistryModelsToDiscover,
@@ -528,6 +536,9 @@ export function buildCheckedAcpRegistrySnapshot(
           // Discovery sessions and an empty auth-method list do not prove sign-in.
           status: "unknown",
           canLogout: input.probe.probe.sessionManagement.canLogout,
+          ...(input.probe.usageLimits?.authLabel
+            ? { label: input.probe.usageLimits.authLabel }
+            : {}),
         }
       : input.probeError?.reason === "authentication_failed"
         ? {
@@ -554,6 +565,7 @@ const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProvide
       readonly settings: AcpRegistrySettings;
       readonly cwd: string;
       readonly environment: NodeJS.ProcessEnv;
+      readonly includeUsageLimits?: boolean;
       readonly modelDiscovery?: Omit<AcpRegistryModelDiscovery, "onProbed"> & {
         readonly onProbed: (provider: ServerProvider) => Effect.Effect<ReadonlyArray<string>>;
       };
@@ -593,6 +605,7 @@ const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProvide
         settings: input.settings,
         cwd: input.cwd,
         environment: providerProbeEnvironment(input.environment),
+        ...(input.includeUsageLimits === true ? { includeUsageLimits: true } : {}),
         ...(modelDiscovery === undefined
           ? {}
           : {
@@ -684,10 +697,14 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     if (Option.isSome(runtimeCoordinator)) {
       yield* runtimeCoordinator.value.clearAvailableCommands(instanceId);
       yield* runtimeCoordinator.value.clearLiveConfiguration(instanceId);
+      yield* runtimeCoordinator.value.clearUsageLimits(instanceId);
       yield* Effect.addFinalizer(() =>
         runtimeCoordinator.value
           .clearAvailableCommands(instanceId)
-          .pipe(Effect.andThen(runtimeCoordinator.value.clearLiveConfiguration(instanceId))),
+          .pipe(
+            Effect.andThen(runtimeCoordinator.value.clearLiveConfiguration(instanceId)),
+            Effect.andThen(runtimeCoordinator.value.clearUsageLimits(instanceId)),
+          ),
       );
     }
     const random = yield* SecureRandom.SecureRandom;
@@ -707,6 +724,54 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       continuationKey: continuationIdentity.continuationKey,
     };
     const effectiveConfig = { ...config, enabled } satisfies AcpRegistrySettings;
+    const isMistralVibe = isMistralVibeSettings(effectiveConfig);
+    const startupKey =
+      effectiveConfig.source === "local" ? `local:${instanceId}` : effectiveConfig.agentId;
+    const latestMistralUsage = yield* Ref.make<MistralVibeUsageLimitsRead | null>(null);
+    const lastMistralUsageAttemptAtMs = yield* Ref.make<number | null>(null);
+    const applyUsageLimitsDeferred =
+      yield* Deferred.make<ManagedServerProvider["applyUsageLimits"]>();
+    const publishMistralUsageLimits = Effect.fn("AcpRegistryDriver.publishMistralUsageLimits")(
+      function* (read: MistralVibeUsageLimitsRead) {
+        const now = yield* Clock.currentTimeMillis;
+        yield* Ref.set(latestMistralUsage, read);
+        yield* Ref.set(lastMistralUsageAttemptAtMs, now);
+        const applyUsageLimits = yield* Deferred.await(applyUsageLimitsDeferred);
+        yield* applyUsageLimits({
+          checkedAt: read.usageLimits.checkedAt,
+          windows: read.usageLimits.windows,
+          complete: true,
+          ...(read.usageLimits.composerOnly ? { composerOnly: true } : {}),
+          ...(read.authLabel !== undefined ? { authLabel: read.authLabel } : {}),
+        });
+      },
+    );
+    const clearMistralUsageLimits = Ref.set(latestMistralUsage, null).pipe(
+      Effect.andThen(Ref.set(lastMistralUsageAttemptAtMs, null)),
+      Effect.andThen(
+        Option.isSome(runtimeCoordinator)
+          ? runtimeCoordinator.value.clearUsageLimits(instanceId)
+          : Effect.void,
+      ),
+    );
+    const withRememberedMistralUsage = Effect.fnUntraced(function* (provider: ServerProvider) {
+      if (!isMistralVibe) return provider;
+      if (!provider.enabled || provider.auth.status === "unauthenticated") {
+        yield* clearMistralUsageLimits;
+        return provider;
+      }
+      if (!provider.installed) return provider;
+      const remembered = yield* Ref.get(latestMistralUsage);
+      if (remembered === null) return provider;
+      return {
+        ...provider,
+        auth:
+          remembered.authLabel && !provider.auth.label
+            ? { ...provider.auth, label: remembered.authLabel }
+            : provider.auth,
+        usageLimits: remembered.usageLimits,
+      };
+    });
     const processEnvironment = yield* mergeProviderInstanceEnvironment(
       environment,
       hostEnvironment,
@@ -810,7 +875,9 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         return withAcpRegistryLearnedModelOptions(candidate, learned);
       });
       if (Option.isNone(runtimeCoordinator)) {
-        return yield* withAcceptedFallback(provider);
+        return yield* withAcceptedFallback(provider).pipe(
+          Effect.flatMap(withRememberedMistralUsage),
+        );
       }
       const coordinator = runtimeCoordinator.value;
       const withCommands = applyAcpRegistryAvailableCommands(
@@ -834,9 +901,11 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             : configuration,
         );
       }
-      return applyAcpRegistryUrlAuthAction(
-        withConfiguration,
-        yield* coordinator.getUrlAuthAction(instanceId),
+      return yield* withRememberedMistralUsage(
+        applyAcpRegistryUrlAuthAction(
+          withConfiguration,
+          yield* coordinator.getUrlAuthAction(instanceId),
+        ),
       );
     });
     // A local executable's version comes only from probing it, so readiness checks reuse the last report.
@@ -870,10 +939,18 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       ) => Effect.Effect<void>,
     ) {
       const modelsFromSelectRef = yield* Ref.make(false);
+      const probedUsageRef = yield* Ref.make<MistralVibeUsageLimitsRead | undefined>(undefined);
+      const now = yield* Clock.currentTimeMillis;
+      const lastUsageAttempt = yield* Ref.get(lastMistralUsageAttemptAtMs);
+      const includeUsageLimits =
+        isMistralVibe &&
+        (lastUsageAttempt === null ||
+          now - lastUsageAttempt >= MISTRAL_VIBE_USAGE_REFRESH_INTERVAL_MS);
       const provider = yield* checkAcpRegistryProviderStatus(
         {
           ...readinessInput,
           cwd: host.paths.cwd,
+          includeUsageLimits,
           modelDiscovery: {
             // Publish what the probe found first; discovery only adds options to it.
             onProbed: (provider) =>
@@ -900,7 +977,9 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               probeAcpRegistryConfiguration(input),
             ),
             Effect.tap((result) =>
-              Ref.set(modelsFromSelectRef, result.modelsFromModelSelect === true),
+              Ref.set(modelsFromSelectRef, result.modelsFromModelSelect === true).pipe(
+                Effect.andThen(Ref.set(probedUsageRef, result.usageLimits)),
+              ),
             ),
           ),
       ).pipe(
@@ -910,6 +989,14 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         Effect.provideService(Path.Path, path),
         Effect.provideService(SecureRandom.SecureRandom, random),
       );
+      if (includeUsageLimits) {
+        const probedUsage = yield* Ref.get(probedUsageRef);
+        if (probedUsage !== undefined) {
+          yield* publishMistralUsageLimits(probedUsage);
+        } else if (provider.installed && provider.auth.status !== "unauthenticated") {
+          yield* Ref.set(lastMistralUsageAttemptAtMs, yield* Clock.currentTimeMillis);
+        }
+      }
       return { provider, modelsFromModelSelect: yield* Ref.get(modelsFromSelectRef) };
     });
     const hasRegistryAgent =
@@ -922,7 +1009,11 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             .clearLiveConfiguration(instanceId)
             .pipe(Effect.andThen(runtimeCoordinator.value.clearAvailableCommands(instanceId)))
         : Effect.void
-    ).pipe(Effect.andThen(clearLearnedModels), Effect.andThen(Ref.set(lastAcceptedCatalog, null)));
+    ).pipe(
+      Effect.andThen(clearLearnedModels),
+      Effect.andThen(clearMistralUsageLimits),
+      Effect.andThen(Ref.set(lastAcceptedCatalog, null)),
+    );
     const liveSnapshotSemaphore = yield* Semaphore.make(1);
     const invalidateEnrichmentCache = Ref.update(enrichmentCache, (current) => ({
       generation: current.generation + 1,
@@ -1235,6 +1326,56 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           }),
       ),
     );
+    yield* Deferred.succeed(applyUsageLimitsDeferred, snapshot.applyUsageLimits);
+
+    const runMistralUsageProbe = Effect.fn("AcpRegistryDriver.runMistralUsageProbe")(function* () {
+      const probeEffect = loadProbe("probe_failed").pipe(
+        Effect.flatMap(({ probeMistralVibeUsageLimits }) =>
+          probeMistralVibeUsageLimits({
+            instanceId,
+            settings: effectiveConfig,
+            cwd: host.paths.cwd,
+            environment: providerProbeEnvironment(processEnvironment),
+          }),
+        ),
+        Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(SecureRandom.SecureRandom, random),
+        Effect.orElseSucceed(() => undefined),
+      );
+      const outcome = yield* Option.isSome(runtimeCoordinator)
+        ? runtimeCoordinator.value.runBackgroundProbe(startupKey, probeEffect)
+        : probeEffect.pipe(Effect.asSome);
+      return Option.isSome(outcome) ? outcome.value : undefined;
+    });
+
+    if (isMistralVibe && effectiveConfig.enabled) {
+      if (Option.isSome(runtimeCoordinator)) {
+        yield* runtimeCoordinator.value
+          .watchUsageLimits(instanceId, (read) => publishMistralUsageLimits(read))
+          .pipe(Effect.ignoreCause({ log: true }), Effect.forkScoped);
+      }
+      // Refresh Mistral Vibe limits once per hour when no turn or probe refreshed them sooner.
+      yield* runMistralVibeUsageRefreshLoop({
+        getLastAttemptAtMs: Ref.get(lastMistralUsageAttemptAtMs),
+        setLastAttemptAtMs: (atMs) => Ref.set(lastMistralUsageAttemptAtMs, atMs),
+        isEligible: snapshot.getSnapshot.pipe(
+          Effect.map(
+            (current) =>
+              current.enabled && current.installed && current.auth.status !== "unauthenticated",
+          ),
+        ),
+        hasBackgroundDemand: Effect.all([
+          host.shouldRunBackgroundWork({ type: "provider-status" }),
+          host.shouldRunBackgroundWork({ type: "provider-status", instanceId }),
+        ]).pipe(Effect.map(([genericDemand, instanceDemand]) => genericDemand || instanceDemand)),
+        probeAndPublish: runMistralUsageProbe().pipe(
+          Effect.flatMap((read) =>
+            read === undefined ? Effect.void : publishMistralUsageLimits(read),
+          ),
+        ),
+      }).pipe(Effect.forkScoped);
+    }
 
     const sessionPages = yield* makeAcpRegistrySessionPages.pipe(
       Effect.provideService(SecureRandom.SecureRandom, random),
@@ -1314,6 +1455,18 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       snapshot: {
         ...snapshot,
         refresh: snapshot.refresh.pipe(Effect.tap(() => controller.refreshMethods ?? Effect.void)),
+        ...(isMistralVibe
+          ? {
+              refreshUsage: ({ fresh = false } = {}) =>
+                fresh
+                  ? runMistralUsageProbe().pipe(
+                      Effect.flatMap((read) =>
+                        read === undefined ? Effect.void : publishMistralUsageLimits(read),
+                      ),
+                    )
+                  : Effect.void,
+            }
+          : {}),
       },
       invalidateCaches: liveSnapshotSemaphore
         .withPermit(
@@ -1322,6 +1475,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             : Effect.void
           ).pipe(
             Effect.andThen(clearLearnedModels),
+            Effect.andThen(Ref.set(lastMistralUsageAttemptAtMs, null)),
             Effect.andThen(Ref.set(lastAcceptedCatalog, null)),
             Effect.andThen(invalidateEnrichmentCache),
           ),
@@ -1458,6 +1612,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 invalidateEnrichmentCache.pipe(
                   Effect.andThen(Ref.set(lastAcceptedCatalog, null)),
                   Effect.andThen(clearLearnedModels),
+                  Effect.andThen(clearMistralUsageLimits),
                   Effect.andThen(
                     Option.isSome(runtimeCoordinator)
                       ? Effect.all(

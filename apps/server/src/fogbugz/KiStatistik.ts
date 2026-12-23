@@ -40,7 +40,8 @@ function limitstaende(
     limits?: ServerProviderUsageLimits,
   ) {
     const konto = mggmKonto(email);
-    if (!konto || !limits || limits.needsUsageAccess || limits.unavailable) return;
+    if (!konto || !limits || limits.needsUsageAccess || limits.unavailable || limits.composerOnly)
+      return;
     if (!limits.windows.length && !limits.resetCredits) return;
     const zeit = Date.parse(limits.checkedAt);
     const schluessel = JSON.stringify([provider, konto]);

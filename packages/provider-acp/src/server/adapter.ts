@@ -782,6 +782,12 @@ export interface AcpAdapterFlavor {
   readonly registerExtensions?: (
     context: AcpAdapterExtensionContext,
   ) => Effect.Effect<void, EffectAcpErrors.AcpError>;
+  /** Best-effort post-turn hook on the active ACP runtime (e.g. reading account usage limits). */
+  readonly onTurnFinalized?: (input: {
+    readonly runtime: AcpSessionRuntime.AcpSessionRuntime["Service"];
+    readonly sessionId: string;
+    readonly status: "completed" | "interrupted" | "failed" | "cancelled";
+  }) => Effect.Effect<void>;
   readonly extractSubagentSessionEvent?: (
     notification: EffectAcpSchema.SessionNotification,
   ) => AcpSubagentSessionEvent | undefined;
@@ -11654,6 +11660,21 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           }
           if (settledStatus !== "completed") {
             yield* Ref.set(midTurnUnreportedCompletedTaskIds, new Set());
+          }
+          if (
+            flavor.onTurnFinalized !== undefined &&
+            runtime !== undefined &&
+            runtimeScope !== undefined
+          ) {
+            const targetRuntime = runtime;
+            const targetScope = runtimeScope;
+            yield* flavor
+              .onTurnFinalized({
+                runtime: targetRuntime,
+                sessionId: context.nativeThreadId,
+                status: settledStatus,
+              })
+              .pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(targetScope), Effect.asVoid);
           }
           yield* Deferred.succeed(context.completed, undefined).pipe(Effect.ignore);
         });

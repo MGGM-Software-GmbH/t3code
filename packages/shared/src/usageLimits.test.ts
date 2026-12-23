@@ -11,8 +11,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type LimitAccount,
   antigravityGeminiWeeklyWindows,
+  billingMonthDurationMins,
   collectProviderUsageLimits,
+  monthlyLimitWindow,
   sameUsageLimitCommandCoverage,
+  summarizeMonthlyLimit,
   withUsageLimitsCommands,
   collectHttpQuotaSources,
   collectLimitAccounts,
@@ -1669,5 +1672,71 @@ describe("sameUsageLimitCommandCoverage", () => {
     ];
     expect(sameUsageLimitCommandCoverage(withCodex, withCodexLater)).toBe(true);
     expect(sameUsageLimitCommandCoverage(withCodex, [{ ...base, accounts: [] }])).toBe(false);
+  });
+});
+
+describe("composer-only monthly limits", () => {
+  it("computes exact billing-month durations across 28, 29, 30, 31 day months and month-end clamping", () => {
+    expect(billingMonthDurationMins("2027-01-23T00:00:00Z")).toBe(31 * 24 * 60);
+    expect(billingMonthDurationMins("2027-01-23T09:30:00Z")).toBe(31 * 24 * 60);
+    expect(billingMonthDurationMins("2027-03-23T00:00:00Z")).toBe(28 * 24 * 60);
+    expect(billingMonthDurationMins("2028-03-23T00:00:00Z")).toBe(29 * 24 * 60);
+    expect(billingMonthDurationMins("2027-05-23T00:00:00Z")).toBe(30 * 24 * 60);
+    expect(billingMonthDurationMins("2027-03-31T00:00:00Z")).toBe(31 * 24 * 60);
+    expect(billingMonthDurationMins("not-a-date")).toBeUndefined();
+  });
+
+  it("summarizes elapsed days of the billing month and excludes composerOnly limits from non-composer surfaces", () => {
+    const mistral = provider({
+      instanceId: ProviderInstanceId.make("acpRegistry_mistral_vibe"),
+      driver: ProviderDriverKind.make("acpRegistry"),
+      displayName: "Mistral Vibe",
+      auth: { status: "unknown", label: "Team" },
+      usageLimits: {
+        checkedAt: "2026-12-28T12:00:00.000Z",
+        composerOnly: true,
+        windows: [
+          {
+            id: "mistral-vibe-monthly",
+            kind: "monthly",
+            label: "Monthly",
+            usedPercent: 100,
+            resetsAt: "2027-01-23T00:00:00.000Z",
+            windowDurationMins: 31 * 24 * 60,
+          },
+        ],
+      },
+    });
+    const summary = summarizeMonthlyLimit(
+      mistral.usageLimits!,
+      Date.parse("2026-12-28T12:00:00.000Z"),
+    );
+    expect(monthlyLimitWindow(mistral.usageLimits!)?.id).toBe("mistral-vibe-monthly");
+    expect(summary).toMatchObject({
+      remainingPercent: 0,
+      totalDays: 31,
+      elapsedDays: 5.5,
+      nextResetAt: "2027-01-23T00:00:00.000Z",
+    });
+    expect(summary?.elapsedShare).toBeCloseTo(5.5 / 31, 6);
+
+    const presentations = new Map([
+      [
+        EnvironmentId.make("local"),
+        { entry: { target: { label: "Local" } }, serverConfig: { providers: [mistral] } },
+      ],
+    ]);
+    expect(collectLimitAccounts(presentations)).toEqual([]);
+    expect(shouldShowWeeklyLimit(mistral)).toBe(false);
+    expect(exhaustedUsageWindow(mistral, Date.parse("2026-12-28T12:00:00.000Z"))).toBeUndefined();
+    expect(withUsageLimitsCommands([mistral], [])[0]?.slashCommands).toEqual([]);
+    expect(
+      collectProviderUsageLimits(
+        mistral.instanceId,
+        [mistral],
+        [],
+        Date.parse("2026-12-28T12:00:00.000Z"),
+      ),
+    ).toBeNull();
   });
 });

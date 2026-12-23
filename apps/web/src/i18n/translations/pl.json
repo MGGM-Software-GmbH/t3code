@@ -26329,6 +26329,9 @@
   "e3fd81b194924e38": ["Updated ", ["wert1"], ["wert2"], ". "],
   "58c3b51296e2be6e": "Weekly limit, all accounts",
   "4d6c3db485bbd9e9": ["Weekly limit, ", ["wert1"]],
+  "f52aacdb1e9257d7": "Monthly period elapsed: not reported",
+  "f17230b75b09df38": ["Monthly period elapsed: ", ["wert1"], " of ", ["wert2"], " days"],
+  "6607f38178090fa1": ["Monthly limit, ", ["wert1"]],
   "1adcb13cb72e241e": "Next banked reset expiry: ",
   "49d7ca509eb37b83": [
     {
@@ -26360,5 +26363,6 @@
     },
     ": weekly limit unavailable"
   ],
-  "0e4537e499b33191": "Outer ring: weekly allowance remaining. Inner segments: seven days elapsed. +N: banked resets."
+  "0e4537e499b33191": "Outer ring: weekly allowance remaining. Inner segments: seven days elapsed. +N: banked resets.",
+  "090c7da45a2ac70e": "Outer ring: monthly allowance remaining. Inner ring: monthly period elapsed."
 }
