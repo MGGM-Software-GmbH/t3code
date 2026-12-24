@@ -2140,4 +2140,240 @@ describe("sidebar MGGM theme title shades", () => {
 
     await page.screenshot({ path: ".t3/mggm-sidebar-working-idle-colors.png" });
   });
+
+  it("shows wide host labels in MGGM rows only when multiple environments are present", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    setTheme("mggm-dark");
+    stack.defer(() => setTheme("system"));
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: true,
+      sidebarWorkingShelfEnabled: true,
+      sidebarRowLayout: {},
+    });
+    for (const section of ["working", "idle-recent", "idle-projects"]) {
+      const key = `t3code:sidebar:${section}-expanded`;
+      const previous = localStorage.getItem(key);
+      stack.defer(() =>
+        previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous),
+      );
+      localStorage.setItem(key, "true");
+    }
+    const idleProjectExpandedKey = "t3code:sidebar:idle-project-expanded";
+    const previousIdleProjectExpanded = localStorage.getItem(idleProjectExpandedKey);
+    stack.defer(() =>
+      previousIdleProjectExpanded === null
+        ? localStorage.removeItem(idleProjectExpandedKey)
+        : localStorage.setItem(idleProjectExpandedKey, previousIdleProjectExpanded),
+    );
+    localStorage.removeItem(idleProjectExpandedKey);
+
+    const activeAt = "2026-01-03T12:00:00.000Z";
+    const oldActivity = "2026-01-01T12:00:00.000Z";
+    vi.setSystemTime(new Date(activeAt));
+    stack.defer(() => vi.useRealTimers());
+    vi.mocked(useNowMinute).mockReturnValue("2026-01-03T12:00");
+    stack.defer(() => vi.mocked(useNowMinute).mockRestore());
+
+    const localEnvId = EnvironmentId.make("local");
+    const remoteEnvId = EnvironmentId.make("remote-spark");
+    const localProject = { ...project("ops-local"), environmentId: localEnvId, title: "ops" };
+    const remoteProject = {
+      ...project("ops-remote"),
+      environmentId: remoteEnvId,
+      title: "ops",
+    };
+
+    const singleHostThreads = [
+      makeThreadFixture({
+        environmentId: localEnvId,
+        id: ThreadId.make("mggm-host-working"),
+        projectId: localProject.id,
+        title: "Working main thread",
+        branch: "main",
+        latestUserMessageAt: activeAt,
+        runtime: {
+          status: "running",
+          activeRunId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "Codex",
+          lastError: null,
+          updatedAt: activeAt,
+        },
+      }),
+      makeThreadFixture({
+        environmentId: localEnvId,
+        id: ThreadId.make("mggm-host-pinned"),
+        projectId: localProject.id,
+        title: "Pinned branchless thread",
+        branch: null,
+        pinnedAt: activeAt,
+        latestUserMessageAt: activeAt,
+      }),
+      makeThreadFixture({
+        environmentId: localEnvId,
+        id: ThreadId.make("mggm-host-idle-feature"),
+        projectId: localProject.id,
+        title: "Idle feature branch thread",
+        branch: "feat/host-badge",
+        latestUserMessageAt: activeAt,
+      }),
+      makeThreadFixture({
+        environmentId: localEnvId,
+        id: ThreadId.make("mggm-host-idle-branchless"),
+        projectId: localProject.id,
+        title: "Idle branchless thread",
+        branch: null,
+        latestUserMessageAt: activeAt,
+      }),
+      makeThreadFixture({
+        environmentId: localEnvId,
+        id: ThreadId.make("mggm-host-idle-project"),
+        projectId: localProject.id,
+        title: "Older idle project thread",
+        branch: "main",
+        latestUserMessageAt: oldActivity,
+      }),
+    ];
+
+    const multiHostThreads = [
+      singleHostThreads[0]!,
+      {
+        ...singleHostThreads[1]!,
+        environmentId: remoteEnvId,
+        projectId: remoteProject.id,
+        branch: "main",
+      },
+      {
+        ...singleHostThreads[2]!,
+        environmentId: remoteEnvId,
+        projectId: remoteProject.id,
+      },
+      singleHostThreads[3]!,
+      {
+        ...singleHostThreads[4]!,
+        environmentId: remoteEnvId,
+        projectId: remoteProject.id,
+      },
+    ];
+
+    const serverConfig = {
+      environment: { capabilities: {} },
+    } as unknown as EnvironmentServerConfig;
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [localEnvId, serverConfig],
+        [remoteEnvId, serverConfig],
+      ]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: localEnvId, projectId: localProject.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: localEnvId, label: "Workstation" },
+    ]);
+    vi.mocked(useProjects).mockReturnValue([localProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(singleHostThreads);
+    stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+    stack.defer(() => vi.mocked(useProjects).mockRestore());
+    stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+    stack.defer(() => vi.mocked(useServerConfigs).mockRestore());
+    stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
+    stack.defer(() => vi.mocked(useHandleNewThread).mockRestore());
+
+    const sidebar = (key: string) => (
+      <SidebarProvider key={key}>
+        <div
+          data-app-sidebar=""
+          className="flex h-[760px] w-64 min-w-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground"
+        >
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>
+    );
+
+    await using screen = await render(sidebar("single"));
+    const idleProjectToggle = screen.container.querySelector<HTMLButtonElement>(
+      '[data-testid="sidebar-idle-project-toggle"]',
+    )!;
+    if (idleProjectToggle.getAttribute("aria-expanded") === "false") {
+      await userEvent.click(idleProjectToggle);
+    }
+    const cardOf = (threadId: string) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row$=":${threadId}"] > div`)!;
+
+    // Single host: none of the MGGM cards show a host label, including branchless threads.
+    for (const thread of singleHostThreads) {
+      expect(cardOf(thread.id).textContent, `single host ${thread.id}`).not.toContain(
+        "Workstation",
+      );
+    }
+
+    // Multiple hosts: every MGGM card shows its host label in the bottom line without overflow.
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: localEnvId, label: "Workstation" },
+      { environmentId: remoteEnvId, label: "spark-d933" },
+    ]);
+    vi.mocked(useProjects).mockReturnValue([localProject, remoteProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(multiHostThreads);
+    await screen.rerender(sidebar("multi"));
+
+    const multiIdleProjectToggle = screen.container.querySelector<HTMLButtonElement>(
+      '[data-testid="sidebar-idle-project-toggle"]',
+    )!;
+    if (multiIdleProjectToggle.getAttribute("aria-expanded") === "false") {
+      await userEvent.click(multiIdleProjectToggle);
+    }
+
+    const expectedHosts: ReadonlyArray<readonly [string, string]> = [
+      ["mggm-host-working", "Workstation"],
+      ["mggm-host-pinned", "spark-d933"],
+      ["mggm-host-idle-feature", "spark-d933"],
+      ["mggm-host-idle-branchless", "Workstation"],
+      ["mggm-host-idle-project", "spark-d933"],
+    ];
+    for (const [threadId, expectedHost] of expectedHosts) {
+      const card = cardOf(threadId);
+      expect(card.textContent, `multi host ${threadId}`).toContain(expectedHost);
+      expect(overflowingParts(card), `multi host overflow ${threadId}`).toEqual([]);
+    }
+    expect(cardOf("mggm-host-idle-feature").textContent).toContain("feat/host-badge");
+    await page.screenshot({ path: ".t3/mggm-sidebar-multihost-desktop.png" });
+
+    // Stored custom layout overrides the MGGM default and hides hosts when configured to do so.
+    __setClientSettingsForTests({
+      ...getClientSettings(),
+      sidebarRowLayout: {
+        top: ["projectIcon", "projectName", "spacer", "time"],
+        middle: ["title"],
+        bottom: ["spacer", "agents"],
+        hidden: [
+          "environment:wide",
+          "branch:wide",
+          "terminals",
+          "subagents",
+          "pullRequest",
+          "issues",
+        ],
+      },
+    });
+    await screen.rerender(sidebar("custom-hidden"));
+    for (const [threadId, expectedHost] of expectedHosts) {
+      expect(cardOf(threadId).textContent, `custom hidden ${threadId}`).not.toContain(expectedHost);
+    }
+  });
 });

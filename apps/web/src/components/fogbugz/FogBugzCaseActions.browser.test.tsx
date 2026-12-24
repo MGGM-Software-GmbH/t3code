@@ -1,5 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
+  EnvironmentId,
   ProjectId,
   CommandId,
   OrchestrationV2DispatchCommandError,
@@ -23,7 +24,12 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import {
+  RelayConnectionRegistration,
+  RelayConnectionTarget,
+} from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -55,6 +61,7 @@ import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { buildSidebarProjectSnapshots } from "~/sidebarProjectGrouping";
 import { readProjects } from "~/state/entities";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentCatalog } from "~/connection/catalog";
 import { fogbugzEnvironment } from "~/state/fogbugz";
 
 function installFakeEnvironment(...args: Parameters<typeof installEnvironment>) {
@@ -70,12 +77,17 @@ function installFakeEnvironment(...args: Parameters<typeof installEnvironment>) 
 vi.mock(
   "../../../../../packages/client-runtime/src/connection/driver.ts",
   async (importOriginal) => {
-    const [actual, { fakeDriver }, Layer] = await Promise.all([
+    const [actual, { ENVIRONMENT_ID: primaryId, fakeDriver }, Layer] = await Promise.all([
       importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
       import("../../../test/fakeEnvironment"),
       import("effect/Layer"),
     ]);
-    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+    const scopedDriver: FakeDriver = {
+      ...fakeDriver,
+      connect: (entry) =>
+        entry.target.environmentId === primaryId ? fakeDriver.connect(entry) : Effect.never,
+    };
+    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, scopedDriver) };
   },
 );
 vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
@@ -1891,10 +1903,43 @@ it("groups threads sharing a FogBugz case into activity-sorted folders with case
     .toBeVisible();
   await expect.element(screen.getByText("Initial investigation")).not.toBeInTheDocument();
 
+  // Single-host mode keeps host labels hidden on FogBugz cards and case-folder child rows.
+  expect(singleCardEl.textContent).not.toContain("Render scenarios");
+  expect(shortRowEl.textContent).not.toContain("Render scenarios");
+
   // Re-expand case 1 and capture wide + narrow visual verification screenshots.
   await userEvent.click(case1Folder);
   await expect.element(screen.getByText("Initial investigation", { exact: true })).toBeVisible();
   await page.screenshot({ path: ".t3/fogbugz-case-folders-wide.png" });
+
+  // Multi-host mode shows the host label on FogBugz cards and case-folder child rows alike.
+  const remoteEnvironmentId = EnvironmentId.make("remote-fogbugz-host");
+  await using remoteCleanup = new AsyncDisposableStack();
+  await runAtomCommand(
+    appAtomRegistry,
+    environmentCatalog.register,
+    new RelayConnectionRegistration({
+      target: new RelayConnectionTarget({
+        environmentId: remoteEnvironmentId,
+        label: "spark-d933",
+      }),
+    }),
+    { reportFailure: false },
+  );
+  remoteCleanup.defer(async () => {
+    await runAtomCommand(appAtomRegistry, environmentCatalog.remove, remoteEnvironmentId, {
+      reportFailure: false,
+    });
+  });
+
+  await expect
+    .element(shortOutlineRow.getByText("Render scenarios", { exact: true }))
+    .toBeVisible();
+  await expect.element(singleCard.getByText("Render scenarios", { exact: true })).toBeVisible();
+  expect(
+    shortRowEl.querySelector('[data-testid="sidebar-fogbugz-folder-provider-icon"]'),
+  ).not.toBeNull();
+  await page.screenshot({ path: ".t3/fogbugz-case-folders-multihost-wide.png" });
 
   await page.viewport(390, 900);
   screen.container.className = "h-[900px] w-[390px]";
@@ -1904,6 +1949,14 @@ it("groups threads sharing a FogBugz case into activity-sorted folders with case
     .toBeVisible();
   await expect
     .element(page.getByTestId("sidebar-row-outline").filter({ hasText: "Fix VAT rounding" }))
+    .toBeVisible();
+  await expect
+    .element(
+      page
+        .getByTestId("sidebar-row-outline")
+        .filter({ hasText: "Fix VAT rounding" })
+        .getByText("Render scenarios", { exact: true }),
+    )
     .toBeVisible();
   await page.screenshot({ path: ".t3/fogbugz-case-folders-narrow.png" });
 });

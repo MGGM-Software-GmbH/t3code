@@ -4373,6 +4373,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : "slim";
                       const hasProjectHeading = rowVariant === "card" && section !== "pinned";
                       const isIdleProjectCard = rowVariant === "project-card";
+                      const showMggmEnvironment = environmentLabelById.size > 1;
                       return (
                         <MemoSortableThreadRow
                           key={threadKey}
@@ -4419,7 +4420,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                       ],
                                   middle: hasProjectHeading ? ["title"] : [],
                                   bottom: [
-                                    ...(!thread.branch ? ["environment:wide"] : []),
+                                    ...(showMggmEnvironment ? ["environment:wide"] : []),
                                     ...(thread.branch && thread.branch !== "main"
                                       ? ["branch:wide"]
                                       : []),
@@ -4433,7 +4434,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   ],
                                   hidden: [
                                     ...(hasProjectHeading ? [] : ["projectName"]),
-                                    ...(thread.branch ? ["environment"] : []),
+                                    ...(showMggmEnvironment ? [] : ["environment"]),
                                   ],
                                 })
                               : rowLayout
