@@ -406,7 +406,7 @@ it("a question that opens while a stashed file is checked keeps a machine stash"
   usePromptStashStore.getState().takeEntry("stash-late-question");
 });
 
-it("main keeps a compact row while scratch machines and other branches get metadata", async () => {
+it("keeps main and branchless rows equally compact on a single host and shows other branches", async () => {
   await page.viewport(1400, 900);
   const activityAt = DateTime.makeUnsafe("2099-03-18T09:00:00.000Z");
   const threads = ["main", null, "feat/sidebar-branch", "master"].map((branch) => ({
@@ -432,6 +432,7 @@ it("main keeps a compact row while scratch machines and other branches get metad
       .getByRole("navigation", { name: "Threads", exact: true })
       .getByRole("button", { name: new RegExp(thread.title) });
     await expect.element(row).toBeVisible();
+    expect(row.element().textContent).not.toContain("Render scenarios");
     if (thread.branch === "main") {
       await expect.element(row.getByText("main", { exact: true })).not.toBeInTheDocument();
     } else if (thread.branch !== null) {
@@ -439,7 +440,7 @@ it("main keeps a compact row while scratch machines and other branches get metad
     }
     heights.push(row.element().getBoundingClientRect().height);
   }
-  expect(heights[1]).toBeGreaterThan(heights[0]!);
+  expect(heights[1]).toBe(heights[0]);
   expect(heights[2]).toBeGreaterThan(heights[0]!);
   expect(heights[3]).toBeGreaterThan(heights[0]!);
 });
