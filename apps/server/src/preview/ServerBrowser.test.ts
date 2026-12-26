@@ -4640,7 +4640,11 @@ it.live.each([70, 100])("preserves quality %i and resolution during scrolling", 
       yield* viewer.input({ type: "takeControl" });
       yield* viewer.input({ type: "wheel", x: 50, y: 50, deltaX: 0, deltaY: 100 });
       for (const sessionId of [1, 2, 3, 4]) {
-        session.emit("Page.screencastFrame", { data: "ZnJhbWU=", sessionId });
+        session.emit("Page.screencastFrame", {
+          data: Buffer.from(`frame-${sessionId}`).toString("base64"),
+          sessionId,
+          metadata: { deviceWidth: 1280, deviceHeight: 800 },
+        });
       }
       yield* viewer.input({ type: "releaseControl" });
       // Capturing waits for queued screencast changes before resuming the stream.

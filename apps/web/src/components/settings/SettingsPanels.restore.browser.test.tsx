@@ -134,18 +134,17 @@ describe("restoring V2 settings", () => {
     await expect.element(toggle).toBeEnabled();
     await expect.element(toggle).not.toBeChecked();
     await toggle.hover();
-    await expect
-      .element(page.getByRole("tooltip"))
-      .toHaveTextContent(
-        "Only use with a trusted agent and login page. Filled credentials can be read by both. Applies to the selected environments.",
-      );
+    const warning = page.getByText(
+      "Only use with a trusted agent and login page. Filled credentials can be read by both. Applies to the selected environments.",
+    );
+    await expect.element(warning).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await userEvent.unhover(toggle);
     await userEvent.keyboard("{Tab}");
     await expect.element(toggle).toHaveFocus();
-    await expect.element(page.getByRole("tooltip")).toBeVisible();
+    await expect.element(warning).toBeVisible();
     expect(toggle.element().getAttribute("aria-describedby")).toBe(
-      page.getByRole("tooltip").element().id,
+      warning.element().closest('[role="tooltip"]')?.id,
     );
     await userEvent.keyboard("{Escape}");
     await toggle.click();
