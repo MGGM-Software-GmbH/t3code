@@ -100,6 +100,10 @@ it("hides only the forecast when the toolbar wraps and restores it when the side
   const update = screen.getByRole("button", { name: "Update" });
   await expect.element(forecast).toBeVisible();
   await screen.rerender(footer(250));
+  await expect.element(forecast).not.toBeInTheDocument();
+  await expect.element(update).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Wrapped 2026" })).toBeVisible();
+  await screen.rerender(footer(280));
   await expect.element(forecast).toBeVisible();
   await act(() =>
     persistClientSettingsPatch({ mggmFogBugzFalllistenSymbolAnzeigen: true }, async () => {}),
