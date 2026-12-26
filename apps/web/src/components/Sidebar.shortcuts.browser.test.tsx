@@ -1,9 +1,11 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 // The thread route loads ChatView lazily; its first transform would eat the test's timeout.
 import "~/components/ChatView";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
   ENVIRONMENT_ID,
   installFakeEnvironment,
@@ -44,7 +46,13 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   await page.viewport(1400, 900);
   const path = (id: string) => `/${ENVIRONMENT_ID}/${id}`;
-  await using app = await openApp(path(first.id));
+  await using app = await openApp(path(first.id), () =>
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: false,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    }),
+  );
   const composer = page.getByTestId("composer-editor");
   await userEvent.click(composer);
   await userEvent.keyboard("{Control>}e{/Control}");

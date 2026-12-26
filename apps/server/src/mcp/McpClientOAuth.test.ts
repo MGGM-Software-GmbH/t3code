@@ -203,6 +203,49 @@ const layer = McpClientOAuth.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
 );
 
+it.effect("schedules a short-lived grant rotated by a cancelled long-lived refresh", () =>
+  Effect.gen(function* () {
+    const mock = yield* oauthServer({ initialExpiresIn: 12 * 3600 });
+    const server: ResolvedMcpServer = {
+      name: "rotation",
+      transport: { type: "http", url: mock.url, headers: [] },
+    };
+    const oauth = yield* signedIn(server);
+    const arrived = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    mock.refresh = {
+      status: 200,
+      body: { access_token: "second", refresh_token: "rotated", expires_in: 3600 },
+    };
+    mock.held = { arrived: arrived.resolve, release: release.promise };
+    const caller = yield* oauth.accessToken(server, "first").pipe(Effect.forkChild);
+    yield* Effect.promise(() => arrived.promise);
+    const cancelled = yield* Fiber.interrupt(caller).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
+    mock.held = undefined;
+    mock.refresh = undefined;
+    release.resolve();
+    yield* Fiber.join(cancelled);
+
+    // No foreground call may repair a missing timer between rotation and the next refresh.
+    yield* TestClock.adjust("0 millis");
+    const clock = yield* TestClock.testClockWith((testClock) =>
+      Effect.sync(() => testClock.stateUnsafe()),
+    );
+    assert.include(
+      clock.sleeps.map(([at]) => at - clock.timestamp),
+      55 * 60_000,
+    );
+    yield* TestClock.adjust("55 minutes");
+    yield* Effect.promise(() => mock.waitForRefreshCount(2));
+    assert.deepStrictEqual(mock.refreshTokensSeen, ["r", "rotated"]);
+    yield* oauth.signOut(server);
+    yield* TestClock.adjust("12 hours");
+    assert.deepStrictEqual(mock.refreshTokensSeen, ["r", "rotated"]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect("signs a server in, hands sessions its token and refreshes it before it expires", () =>
   Effect.gen(function* () {
     const mock = yield* oauthServer();

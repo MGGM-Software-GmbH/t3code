@@ -27,6 +27,7 @@ class TestIntersectionObserver {
 function animationElement() {
   const properties = new Map<string, string>();
   const element = {
+    ownerDocument: page,
     style: { setProperty: (name: string, value: string) => properties.set(name, value) },
   } as unknown as HTMLElement;
   return {

@@ -1575,7 +1575,8 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
           arguments: { kind: "bug", subject: "", expected: "a", actual: "b", workaround: "" },
         });
 
-      expect((yield* settings.getSettings).agentFeedback.mode).toBe("on-request");
+      expect((yield* settings.getSettings).agentFeedback.mode).toBe("off");
+      yield* settings.updateSettings({ agentFeedback: { mode: "on-request" } });
       expect(yield* found).toEqual(expect.arrayContaining(["t3_feedback"]));
       for (const token of [agentToken, "cliToken"]) {
         expect(yield* listed(token)).toEqual(["t3_feedback"]);
@@ -2310,7 +2311,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       expect(badArgs.result?.content?.[0]?.text).toContain("Expected inputSchema:");
       const withToolSummary = yield* proxying.call("tool_call", {
         name: "delegate_task",
-        arguments: {},
+        arguments: review,
         toolSummary: "Delegate a child task",
       });
       expect(withToolSummary.result?.structuredContent).toEqual({ ok: true });

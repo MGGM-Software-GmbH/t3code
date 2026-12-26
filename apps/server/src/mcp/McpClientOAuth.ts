@@ -811,136 +811,136 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<StoredToken | undefined> =>
     keyOf(server).pipe(
       Effect.flatMap((key) =>
-        refreshLock
-          .withLock(
-            key,
-            Effect.gen(function* () {
-              const stored = yield* readStored(server);
-              if (Option.isNone(stored)) {
-                retries.delete(key);
-                yield* cancelScheduled(key);
-                return undefined;
-              }
-              const token = stored.value;
-              if (unsaved.has(key)) {
-                yield* writeStored(server, token).pipe(
-                  Effect.tap(() => Effect.sync(() => unsaved.delete(key))),
-                  Effect.ignore,
-                );
-              }
-              const now = yield* Clock.currentTimeMillis;
-              const margin = refreshMarginOf(token);
-              const rejected = refused !== undefined && refused === token.accessToken;
-              if (!rejected && (token.expiresAt === undefined || token.expiresAt - now > margin)) {
+        refreshLock.withLock(
+          key,
+          Effect.gen(function* () {
+            const stored = yield* readStored(server);
+            if (Option.isNone(stored)) {
+              retries.delete(key);
+              yield* cancelScheduled(key);
+              return undefined;
+            }
+            const token = stored.value;
+            if (unsaved.has(key)) {
+              yield* writeStored(server, token).pipe(
+                Effect.tap(() => Effect.sync(() => unsaved.delete(key))),
+                Effect.ignore,
+              );
+            }
+            const now = yield* Clock.currentTimeMillis;
+            const margin = refreshMarginOf(token);
+            const rejected = refused !== undefined && refused === token.accessToken;
+            if (!rejected && (token.expiresAt === undefined || token.expiresAt - now > margin)) {
+              yield* scheduleNextFor(key, server, token, now);
+              return token;
+            }
+            if (token.refreshToken === undefined) {
+              // A token that still works lasts until it expires; then the user signs in again.
+              if (!rejected && token.expiresAt !== undefined && token.expiresAt > now) return token;
+              yield* forget(server);
+              return undefined;
+            }
+            if (
+              options?.proactive === true &&
+              (token.expiresAt === undefined || token.expiresAt <= now)
+            ) {
+              // Stop background retries once expired; keep the grant for the next active request.
+              retries.delete(key);
+              return undefined;
+            }
+            if (!rejected && token.expiresAt !== undefined && token.expiresAt > now) {
+              const retry = retries.get(key);
+              if (retry !== undefined && now < retry.nextRetryAt) {
                 yield* scheduleNextFor(key, server, token, now);
                 return token;
               }
-              if (token.refreshToken === undefined) {
-                // A token that still works lasts until it expires; then the user signs in again.
-                if (!rejected && token.expiresAt !== undefined && token.expiresAt > now)
-                  return token;
-                yield* forget(server);
-                return undefined;
-              }
-              if (
-                options?.proactive === true &&
-                (token.expiresAt === undefined || token.expiresAt <= now)
-              ) {
-                // Stop background retries once expired; keep the grant for the next active request.
-                retries.delete(key);
-                return undefined;
-              }
-              if (!rejected && token.expiresAt !== undefined && token.expiresAt > now) {
-                const retry = retries.get(key);
-                if (retry !== undefined && now < retry.nextRetryAt) {
-                  yield* scheduleNextFor(key, server, token, now);
-                  return token;
+            }
+            const currentRefreshToken = token.refreshToken;
+            // A started refresh must finish and persist so route teardown never drops a rotated token.
+            const outcome = yield* Effect.uninterruptible(
+              Effect.gen(function* () {
+                const refreshed = yield* tokenRequest(
+                  server,
+                  token.tokenEndpoint,
+                  {
+                    grant_type: "refresh_token",
+                    refresh_token: currentRefreshToken,
+                    resource: token.resource,
+                  },
+                  { id: token.clientId, secret: clientSecretOf(server, token) },
+                  token.basicAuth === true,
+                ).pipe(Effect.result);
+                if (refreshed._tag === "Failure") {
+                  return { ok: false as const, failure: refreshed.failure };
                 }
-              }
-              const currentRefreshToken = token.refreshToken;
-              // A started refresh must finish and persist so route teardown never drops a rotated token.
-              const outcome = yield* Effect.uninterruptible(
-                Effect.gen(function* () {
-                  const refreshed = yield* tokenRequest(
-                    server,
-                    token.tokenEndpoint,
-                    {
-                      grant_type: "refresh_token",
-                      refresh_token: currentRefreshToken,
-                      resource: token.resource,
-                    },
-                    { id: token.clientId, secret: clientSecretOf(server, token) },
-                    token.basicAuth === true,
-                  ).pipe(Effect.result);
-                  if (refreshed._tag === "Failure") {
-                    return { ok: false as const, failure: refreshed.failure };
-                  }
-                  // A refresh without `expires_in` leaves no expiry, not the old token's.
-                  const { expiresAt: _previous, lifetimeMs: _previousLifetime, ...kept } = token;
-                  const next: StoredToken = {
-                    ...kept,
-                    ...refreshed.success,
-                    refreshToken: refreshed.success.refreshToken ?? currentRefreshToken,
-                  };
-                  // The issuer may already have retired the old refresh token: until the new grant is
-                  // saved, it stays the one this process uses.
-                  yield* writeStored(server, next).pipe(
-                    Effect.tap(() => Effect.sync(() => unsaved.delete(key))),
-                    Effect.catch(() =>
-                      Effect.sync(() => unsaved.set(key, next)).pipe(
-                        Effect.andThen(
-                          Effect.logWarning("mcp-client-oauth.save-failed", {
-                            server: server.name,
-                          }),
-                        ),
+                // A refresh without `expires_in` leaves no expiry, not the old token's.
+                const { expiresAt: _previous, lifetimeMs: _previousLifetime, ...kept } = token;
+                const next: StoredToken = {
+                  ...kept,
+                  ...refreshed.success,
+                  refreshToken: refreshed.success.refreshToken ?? currentRefreshToken,
+                };
+                // The issuer may already have retired the old refresh token: until the new grant is
+                // saved, it stays the one this process uses.
+                yield* writeStored(server, next).pipe(
+                  Effect.tap(() => Effect.sync(() => unsaved.delete(key))),
+                  Effect.catch(() =>
+                    Effect.sync(() => unsaved.set(key, next)).pipe(
+                      Effect.andThen(
+                        Effect.logWarning("mcp-client-oauth.save-failed", {
+                          server: server.name,
+                        }),
                       ),
                     ),
-                  );
-                  return { ok: true as const, next };
-                }),
-              );
-              if (!outcome.ok) {
-                // The request took time: the old token must still be good now, not when it began.
-                const after = yield* Clock.currentTimeMillis;
-                const usable =
-                  !rejected && token.expiresAt !== undefined && token.expiresAt > after
-                    ? token
-                    : undefined;
-                if (outcome.failure.rejected === true) {
-                  retries.delete(key);
-                  yield* cancelScheduled(key);
-                  // Only a refused grant is forgotten; an outage keeps it for the next try.
-                  if (usable === undefined) {
-                    yield* forget(server);
-                  }
-                  return usable;
-                }
-                if (usable !== undefined && usesProactiveScheduler(token)) {
-                  const attempts = (retries.get(key)?.attempts ?? 0) + 1;
-                  const nextRetryAt = Math.min(
-                    after + nextRetryDelayMs(attempts),
-                    token.expiresAt - PROACTIVE_RETRY_FINAL_BUFFER_MS,
-                  );
-                  if (nextRetryAt > after) {
-                    retries.set(key, { attempts, nextRetryAt });
-                    yield* scheduleNextFor(key, server, token, after);
-                  } else {
-                    retries.delete(key);
-                    yield* cancelScheduled(key);
-                  }
+                  ),
+                );
+                return { ok: true as const, next };
+              }),
+            );
+            if (!outcome.ok) {
+              // The request took time: the old token must still be good now, not when it began.
+              const after = yield* Clock.currentTimeMillis;
+              const usable =
+                !rejected && token.expiresAt !== undefined && token.expiresAt > after
+                  ? token
+                  : undefined;
+              if (outcome.failure.rejected === true) {
+                retries.delete(key);
+                yield* cancelScheduled(key);
+                // Only a refused grant is forgotten; an outage keeps it for the next try.
+                if (usable === undefined) {
+                  yield* forget(server);
                 }
                 return usable;
               }
-              retries.delete(key);
-              const after = yield* Clock.currentTimeMillis;
-              yield* scheduleNextFor(key, server, outcome.next, after);
-              return outcome.next;
-              // A caller that stops must not abandon a refresh between the issuer rotating the
-              // grant and its save. Waiting for the lock stays interruptible, and each request
-              // still ends at its own timeout.
-            }).pipe(Effect.uninterruptible),
-          )
-          .pipe(Effect.tap((token) => keepFresh(key, server, token))),
+              if (usable !== undefined && usesProactiveScheduler(token)) {
+                const attempts = (retries.get(key)?.attempts ?? 0) + 1;
+                const nextRetryAt = Math.min(
+                  after + nextRetryDelayMs(attempts),
+                  token.expiresAt - PROACTIVE_RETRY_FINAL_BUFFER_MS,
+                );
+                if (nextRetryAt > after) {
+                  retries.set(key, { attempts, nextRetryAt });
+                  yield* scheduleNextFor(key, server, token, after);
+                } else {
+                  retries.delete(key);
+                  yield* cancelScheduled(key);
+                }
+              }
+              return usable;
+            }
+            retries.delete(key);
+            const after = yield* Clock.currentTimeMillis;
+            yield* scheduleNextFor(key, server, outcome.next, after);
+            return outcome.next;
+            // A caller that stops must not abandon a refresh between the issuer rotating the
+            // grant and its save. Waiting for the lock stays interruptible, and each request
+            // still ends at its own timeout.
+          }).pipe(
+            Effect.tap((token) => keepFresh(key, server, token)),
+            Effect.uninterruptible,
+          ),
+        ),
       ),
     );
 

@@ -139,7 +139,7 @@ it.effect.each(["on time", "after restart", "capacity", "capacity after restart"
           title: "Scheduled work",
           prompt: "Run scheduled work",
           enabled: true,
-          schedule: { type: "interval", everyMs: 60_000 },
+          schedule: { type: "interval", everyMs: delaySeconds * 1_000 },
           projectId: thread.projectId,
           workspaceStrategy: { type: "root" },
           modelSelection: thread.modelSelection,
