@@ -18,6 +18,12 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { AcpRegistryAvailableCommands, AcpRegistryLiveConfiguration } from "./probe.ts";
+import type { MistralVibeUsageLimitsRead } from "./mistralVibeAcp.ts";
+
+interface UsageLimitsUpdate {
+  readonly instanceId: ProviderInstanceId;
+  readonly read: MistralVibeUsageLimitsRead;
+}
 
 interface LiveConfigurationEntry {
   readonly configuration: AcpRegistryLiveConfiguration;
@@ -105,6 +111,18 @@ export class AcpRegistryRuntimeCoordinator extends Context.Service<
       instanceId: ProviderInstanceId,
       onUpdate: (action: AcpRegistryUrlAuthAction | null) => Effect.Effect<void>,
     ) => Effect.Effect<void>;
+    readonly clearUsageLimits: (instanceId: ProviderInstanceId) => Effect.Effect<void>;
+    readonly publishUsageLimits: (
+      instanceId: ProviderInstanceId,
+      read: MistralVibeUsageLimitsRead,
+    ) => Effect.Effect<void>;
+    readonly getUsageLimits: (
+      instanceId: ProviderInstanceId,
+    ) => Effect.Effect<Option.Option<MistralVibeUsageLimitsRead>>;
+    readonly watchUsageLimits: (
+      instanceId: ProviderInstanceId,
+      onUpdate: (read: MistralVibeUsageLimitsRead) => Effect.Effect<void>,
+    ) => Effect.Effect<void>;
   }
 >()("@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator") {}
 
@@ -138,6 +156,10 @@ const make = Effect.gen(function* () {
   const pendingUrlAuthActions = yield* SubscriptionRef.make<
     ReadonlyMap<ProviderInstanceId, PendingUrlAuthAction>
   >(new Map());
+  const usageLimitsUpdates = yield* PubSub.unbounded<UsageLimitsUpdate>();
+  const usageLimitsByInstance = yield* Ref.make(
+    new Map<ProviderInstanceId, MistralVibeUsageLimitsRead>(),
+  );
   const sessionMutationPermit = yield* Semaphore.make(1);
 
   const withForegroundStartup: AcpRegistryRuntimeCoordinator["Service"]["withForegroundStartup"] = (
@@ -319,6 +341,53 @@ const make = Effect.gen(function* () {
       (current) => current.get(instanceId)?.action ?? null,
     ).pipe(Stream.runForEach(onUpdate));
 
+  const clearUsageLimits: AcpRegistryRuntimeCoordinator["Service"]["clearUsageLimits"] = (
+    instanceId,
+  ) =>
+    Ref.update(usageLimitsByInstance, (current) => {
+      if (!current.has(instanceId)) return current;
+      const next = new Map(current);
+      next.delete(instanceId);
+      return next;
+    });
+
+  const publishUsageLimits: AcpRegistryRuntimeCoordinator["Service"]["publishUsageLimits"] = (
+    instanceId,
+    read,
+  ) =>
+    Ref.update(usageLimitsByInstance, (current) => {
+      const next = new Map(current);
+      next.set(instanceId, read);
+      return next;
+    }).pipe(
+      Effect.andThen(PubSub.publish(usageLimitsUpdates, { instanceId, read })),
+      Effect.asVoid,
+    );
+
+  const getUsageLimits: AcpRegistryRuntimeCoordinator["Service"]["getUsageLimits"] = Effect.fn(
+    "AcpRegistryRuntimeCoordinator.getUsageLimits",
+  )(function* (instanceId) {
+    return Option.fromNullishOr((yield* Ref.get(usageLimitsByInstance)).get(instanceId));
+  });
+
+  const watchUsageLimits: AcpRegistryRuntimeCoordinator["Service"]["watchUsageLimits"] = (
+    instanceId,
+    onUpdate,
+  ) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(usageLimitsUpdates);
+        const current = yield* getUsageLimits(instanceId);
+        if (Option.isSome(current)) {
+          yield* onUpdate(current.value);
+        }
+        yield* Stream.fromSubscription(subscription).pipe(
+          Stream.filter((update) => update.instanceId === instanceId),
+          Stream.runForEach((update) => onUpdate(update.read)),
+        );
+      }),
+    );
+
   return AcpRegistryRuntimeCoordinator.of({
     withForegroundStartup,
     runBackgroundProbe,
@@ -337,6 +406,10 @@ const make = Effect.gen(function* () {
     acceptUrlAuthentication,
     getUrlAuthAction,
     watchUrlAuthAction,
+    clearUsageLimits,
+    publishUsageLimits,
+    getUsageLimits,
+    watchUsageLimits,
   });
 });
 

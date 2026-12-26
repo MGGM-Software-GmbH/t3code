@@ -5,6 +5,7 @@ import {
   describeProviderInstance,
   isProviderSwitchFixed,
   providerEnvironmentUnavailableText,
+  canRemoveProviderInstance,
   providerInstanceRemovalPrompt,
   readCodexSetupMode,
   resolveRemoteOperateAccess,
@@ -300,7 +301,7 @@ function ProviderDetail(props: {
   const denied = !enablement.enabled && !enablement.mixed && enableDenial !== undefined;
   const color = normalizeProviderAccentColor(instance.accentColor);
   const savedName = savedProviderText(instance, "displayName");
-  const canRemove = !row.isDefault || row.explicitInstance !== undefined;
+  const canRemove = canRemoveProviderInstance(row);
 
   const status = providerPageStatus(provider, enablement, instance.config, m);
   const restartNotice =

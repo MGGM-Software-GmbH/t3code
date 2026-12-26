@@ -19,6 +19,7 @@ import {
 } from "./threadDetailsCardLayout";
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
+import { confirmDialogsFor, isConfirmDialogActive } from "../../confirmDialog";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 
 // Environment and workspace stay visible at compact density so they remain reachable by scrolling
@@ -66,7 +67,8 @@ export function ThreadDetailsCard({
   children: (density: "full" | "compact" | "essential") => ReactNode;
 }) {
   const gt = useGT();
-  const ownerDocument = useOwnerWindow().document;
+  const ownerWindow = useOwnerWindow();
+  const ownerDocument = ownerWindow.document;
   const detailsArea = workspaceAreaProps("details", 3, gt`Thread details`);
   const canvas = useChatCanvas();
   const preferredPlacement = canvas?.preferredDetailsCard ?? null;
@@ -189,7 +191,12 @@ export function ThreadDetailsCard({
             : details.reason === "outside-press"
               ? details.event.target
               : null;
-        if (!open && target instanceof Element && target.closest("[data-thread-find-bar]")) {
+        if (
+          !open &&
+          (isConfirmDialogActive() ||
+            confirmDialogsFor(ownerWindow).read().status !== "idle" ||
+            (target instanceof Element && target.closest("[data-thread-find-bar]")))
+        ) {
           details.cancel();
           return;
         }

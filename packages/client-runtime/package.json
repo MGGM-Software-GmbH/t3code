@@ -19,6 +19,8 @@
     "./list-format": "./src/listFormat.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
+    "./peer-link-auto-connect": "./src/peerLinkAutoConnect.ts",
+    "./state/fogbugz": "./src/state/fogbugz.ts",
     "./navigation-entries": "./src/navigationEntries.ts",
     "./search-query-history": "./src/searchQueryHistory.ts",
     "./pull-request-diff-fold": "./src/pullRequestDiffFold.ts",

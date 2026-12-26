@@ -32,8 +32,13 @@ function sortWindows(
 export function makeUsageLimits(input: {
   readonly checkedAt: string;
   readonly windows: Iterable<ServerProviderUsageWindow>;
+  readonly composerOnly?: true;
 }): ServerProviderUsageLimits {
-  return { checkedAt: input.checkedAt, windows: sortWindows(input.windows) };
+  return {
+    checkedAt: input.checkedAt,
+    windows: sortWindows(input.windows),
+    ...(input.composerOnly ? { composerOnly: true } : {}),
+  };
 }
 
 export function makeUnavailableUsageLimits(input: {
@@ -129,7 +134,15 @@ export function applyUsageLimitsUpdate(input: {
   }
   const unavailable =
     previous === undefined ? { reason: "probeFailed" as const } : previous.unavailable;
-  const limits = makeUsageLimits({ checkedAt: input.checkedAt, windows: merged.values() });
+  const composerOnly =
+    previous?.composerOnly ||
+    ("composerOnly" in update &&
+      (update as { readonly composerOnly?: true }).composerOnly === true);
+  const limits = makeUsageLimits({
+    checkedAt: input.checkedAt,
+    windows: merged.values(),
+    ...(composerOnly ? { composerOnly: true } : {}),
+  });
   const probe = previous && probes.get(previous.windows);
   probes.set(limits.windows, probe === undefined ? (previous ?? null) : probe);
   return {

@@ -8716,5 +8716,10 @@
   "bb1270b2126e33f3": ["В средах: ", ["count"]],
   "7411bdeb7cecff5d": ["Выйти на всех остальных клиентах в ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Выйти на всех остальных клиентах в средах (", ["count"], ")?"],
-  "5effc6199cade99e": ["Связи с других компьютеров перестанут работать: ", ["machines"], "."]
+  "5effc6199cade99e": ["Связи с других компьютеров перестанут работать: ", ["machines"], "."],
+  "0c5afc9f6162da06": "Monthly weekdays are not available here",
+  "344e4c924711dded": "Update this environment to schedule a weekday of each month.",
+  "992b0261cac02b65": "Week of month",
+  "dc78be349533a155": [["wert1"], " of every month"],
+  "d7a1fea92554999b": ["Dismiss ", ["wert1"], " notification"]
 }

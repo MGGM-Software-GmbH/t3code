@@ -10,6 +10,11 @@ import {
   LINEAR_KIND,
   parseLinearIssueUrl,
 } from "@t3tools/issue-tracker-linear/shared/issueUrl";
+export {
+  parseFogBugzCaseUrl,
+  parseFogBugzEventFragment,
+  type FogBugzCaseLink,
+} from "@t3tools/shared/fogbugzCaseReference";
 
 import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/shell.ts";
@@ -80,9 +85,17 @@ const LINEAR_LINK_HINT_PATTERN = new RegExp(
   "i",
 );
 
+const FOGBUGZ_CASE_LINK_HINT_PATTERN =
+  /(?:default\.asp\?(?:\d+|[^)\s#]*\bixBug=\d+)|\/f\/cases\/\d+)/i;
+
 /** A cheap pre-check, so text without such a link never asks for the bindings. */
 export function mayContainStandaloneIssueLink(text: string): boolean {
   return LINEAR_LINK_HINT_PATTERN.test(text);
+}
+
+/** Cheap pre-check so messages without a FogBugz case URL never query FogBugz status. */
+export function mayContainFogBugzCaseLink(text: string): boolean {
+  return FOGBUGZ_CASE_LINK_HINT_PATTERN.test(text);
 }
 
 /**

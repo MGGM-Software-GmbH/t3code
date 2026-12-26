@@ -1333,8 +1333,11 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
         latestTerminalSummary: null,
       });
       // Delivery validation still reads messages; choosing the observer does not need another read.
-      expect(messageReads).toHaveLength(2);
-      expect(messageReads.filter((query) => !/\bmessage_id\s+IN\b/i.test(query))).toHaveLength(1);
+      // The shell additionally aggregates child activity without loading message payloads.
+      expect(messageReads.filter((query) => /WITH target_roots/i.test(query))).toHaveLength(1);
+      const deliveryReads = messageReads.filter((query) => !/WITH target_roots/i.test(query));
+      expect(deliveryReads).toHaveLength(2);
+      expect(deliveryReads.filter((query) => !/\bmessage_id\s+IN\b/i.test(query))).toHaveLength(1);
       const acknowledged = yield* a.projections.getThreadRecords(parentThreadId, ["subagents"], {
         subagentIds: [delegated.taskId],
       });

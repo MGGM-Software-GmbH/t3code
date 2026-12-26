@@ -300,6 +300,9 @@ function reviewRecord(
     endIndex: Math.max(Number(startIndex), Number(endIndex)),
     rangeLabel,
     ...parseLegacyReviewCommentBody(rawBody),
+    ...(["current", "removed", "unresolved"].includes(attributes.sourceStatus ?? "")
+      ? { sourceStatus: attributes.sourceStatus as "current" | "removed" | "unresolved" }
+      : {}),
   };
 }
 

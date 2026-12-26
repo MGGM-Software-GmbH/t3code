@@ -2,16 +2,36 @@ import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { ServerSettings } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_PROVIDER_INSTANCE_CONFIGS,
+  type ServerSettings,
+} from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  canRemoveProviderInstance,
   buildProviderInstanceOverridePatch,
+  deriveProviderInstanceRows,
+  providerInstanceRemovalPrompt,
   managedInstanceLocks,
   canWriteProviderOverride,
   resolveProviderInstanceEnablement,
   resolveRemoteOperateAccess,
 } from "./providerInstanceSettings.ts";
+
+it("resets the shipped ACP Copilot without replacing it with the native provider", () => {
+  const instanceId = ProviderInstanceId.make("githubCopilot");
+  const preset = DEFAULT_PROVIDER_INSTANCE_CONFIGS[instanceId]!;
+  const rows = deriveProviderInstanceRows(
+    { providerInstances: { [instanceId]: { ...preset, enabled: true } } },
+    [{ instanceId }],
+  ).filter((row) => row.instanceId === instanceId);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ driver: "acpRegistry", isDefault: true });
+  expect(canRemoveProviderInstance(rows[0]!)).toBe(true);
+  expect(canRemoveProviderInstance({ ...rows[0]!, explicitInstance: preset })).toBe(false);
+  expect(providerInstanceRemovalPrompt(rows[0]!).consequence).toContain("turned off");
+});
 
 describe("buildProviderInstanceOverridePatch", () => {
   const projectId = ProjectId.make("project-a");
@@ -86,10 +106,24 @@ describe("project scoped enablement", () => {
 
   it("needs settings:write, and more only when the project's entry carries more", () => {
     const session = { authenticated: true, permissions: ["settings:write" as const] };
-    expect(canWriteProviderOverride(session, settings, [first, second], instanceId)).toBe(true);
+    // An override that inherits automation also requires orchestration:operate.
+    expect(canWriteProviderOverride(session, settings, [first, second], instanceId)).toBe(false);
+    const disabled = {
+      fogbugzAutoAnalyze: "never",
+      fogbugzAutoSettle: "never",
+      fogbugzAutoUnsettle: false,
+    } as const;
+    const scoped: typeof settings = {
+      ...settings,
+      projectSettingsOverrides: {
+        [first]: disabled,
+        [second]: { ...settings.projectSettingsOverrides[second], ...disabled },
+      },
+    };
+    expect(canWriteProviderOverride(session, scoped, [first, second], instanceId)).toBe(true);
     const withScripts: typeof settings = {
       ...settings,
-      projectSettingsOverrides: { [first]: { defaultProjectScripts: [] } },
+      projectSettingsOverrides: { [first]: { ...disabled, defaultProjectScripts: [] } },
     };
     expect(canWriteProviderOverride(session, withScripts, [first], instanceId)).toBe(false);
   });

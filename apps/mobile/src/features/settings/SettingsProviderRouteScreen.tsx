@@ -6,6 +6,7 @@ import {
   describeProviderInstance,
   isProviderSwitchFixed,
   providerEnvironmentUnavailableText,
+  canRemoveProviderInstance,
   providerInstanceRemovalPrompt,
   readCodexSetupMode,
   resolveRemoteOperateAccess,
@@ -558,7 +559,7 @@ function ProviderDetail(props: {
             )}
           </SettingsSection>
         </View>
-        {row.isDefault && row.explicitInstance === undefined ? null : (
+        {!canRemoveProviderInstance(row) ? null : (
           <SettingsSection footer={description.removalDenial}>
             <ListActionRow
               icon={row.isDefault ? "arrow.uturn.backward" : "trash"}

@@ -15,6 +15,7 @@ import { AcpRequestError } from "effect-acp/errors";
 
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import { makeAcpRegistryAuth } from "./auth.ts";
+import { normalizeAcpRegistryAuthMethods } from "./probe.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 
@@ -27,6 +28,19 @@ const terminalMethod = {
   type: "terminal" as const,
   args: ["login"],
   env: { LOGIN: "yes", OVERRIDE: "method" },
+};
+const legacyTerminalMethod = {
+  id: "copilot-login",
+  name: "Log in with Copilot CLI",
+  description: "Run `copilot login` in the terminal",
+  _meta: {
+    "terminal-auth": {
+      command: "/native/copilot",
+      args: ["login"],
+      label: "Copilot Login",
+      env: { OVERRIDE: "legacy" },
+    },
+  },
 };
 const resolved: AcpRegistrySupport.ResolvedAcpRegistryAgent = {
   agent: {
@@ -65,6 +79,8 @@ const makeHarness = (
   settings = decodeSettings({ agentId: "test-agent" }),
   providerInstanceId = instanceId,
   authenticateError?: AcpRequestError,
+  withPty = true,
+  environment: NodeJS.ProcessEnv = { PATH: "/tools", OVERRIDE: "base" },
 ) =>
   Effect.gen(function* () {
     const verify = yield* Deferred.make<void>();
@@ -81,11 +97,11 @@ const makeHarness = (
     let closedBeforeTerminal = false;
     const written: Array<string | Buffer> = [];
     const sizes: number[][] = [];
-    const controller = yield* makeAcpRegistryAuth({
+    const makeController = makeAcpRegistryAuth({
       instanceId: providerInstanceId,
       settings,
       cwd: "/workspace",
-      environment: { PATH: "/tools", OVERRIDE: "base" },
+      environment,
       onChanged: (value) =>
         Effect.sync(() => {
           changed.push(value);
@@ -161,44 +177,48 @@ const makeHarness = (
             distribution: "binary" as const,
           })),
       }),
-      Effect.provideService(PtyAdapter.PtyAdapter, {
-        spawn: (input) =>
-          Effect.sync(() => {
-            terminalSpawn = input;
-            closedBeforeTerminal = closed.includes(runtimes);
-            return {
-              pid: 123,
-              write: (input) => {
-                written.push(input);
-              },
-              resize: (cols, rows) => {
-                sizes.push([cols, rows]);
-              },
-              kill: () => {
-                killed = true;
-              },
-              onData: (callback) => {
-                data = callback;
-                return () => {
-                  data = undefined;
-                };
-              },
-              onExit: (callback) => {
-                exit = callback;
-                return () => {
-                  exit = undefined;
-                };
-              },
-            };
-          }),
-      }),
     );
+    const controller = yield* withPty
+      ? makeController.pipe(
+          Effect.provideService(PtyAdapter.PtyAdapter, {
+            spawn: (input) =>
+              Effect.sync(() => {
+                terminalSpawn = input;
+                closedBeforeTerminal = closed.includes(runtimes);
+                return {
+                  pid: 123,
+                  write: (input) => {
+                    written.push(input);
+                  },
+                  resize: (cols, rows) => {
+                    sizes.push([cols, rows]);
+                  },
+                  kill: () => {
+                    killed = true;
+                  },
+                  onData: (callback) => {
+                    data = callback;
+                    return () => {
+                      data = undefined;
+                    };
+                  },
+                  onExit: (callback) => {
+                    exit = callback;
+                    return () => {
+                      exit = undefined;
+                    };
+                  },
+                };
+              }),
+          }),
+        )
+      : makeController;
     const state = (predicate: (state: ProviderAuthState) => boolean) =>
       controller
         .subscribe("owner")
         .pipe(Stream.filter(predicate), Stream.runHead, Effect.map(Option.getOrThrow));
     const phase = (phase: ProviderAuthState["phase"]) => state((value) => value.phase === phase);
-    yield* state((value) => (value.methods?.length ?? 0) > 0);
+    yield* state((value) => value.methods !== undefined);
     return {
       controller,
       verify,
@@ -281,7 +301,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const h = yield* makeHarness(terminalMethod);
-      const flow = yield* h.controller.start("owner", Effect.void, "terminal");
+      const flow = yield* h.controller.start("owner", Effect.void, "terminal", undefined, "server");
       yield* h.phase("waiting");
       assert.isTrue(h.closedBeforeTerminal());
       assert.deepEqual(h.terminalSpawn(), {
@@ -324,6 +344,169 @@ it.effect(
       assert.deepEqual(h.started, [3]);
       assert.deepEqual(h.changed, [true]);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("runs Copilot's advertised legacy terminal command instead of ACP authenticate", () =>
+  Effect.gen(function* () {
+    assert.deepEqual(normalizeAcpRegistryAuthMethods([legacyTerminalMethod], resolved.spawn), [
+      {
+        id: "copilot-login",
+        name: "Log in with Copilot CLI",
+        description: "Run `copilot login` in the terminal",
+        type: "terminal",
+        command: "OVERRIDE=legacy /native/copilot login",
+      },
+    ]);
+    const h = yield* makeHarness(legacyTerminalMethod);
+    const state = yield* h.state((value) => value.methods !== undefined);
+    assert.strictEqual(state.methods?.[0]?.type, "terminal");
+    yield* h.controller.start("owner", Effect.void, "copilot-login", undefined, "server");
+    yield* h.phase("waiting");
+    assert.isTrue(h.closedBeforeTerminal());
+    assert.deepEqual(h.terminalSpawn(), {
+      shell: "/native/copilot",
+      args: ["login"],
+      cwd: "/workspace",
+      cols: 80,
+      rows: 24,
+      env: { PATH: "/tools", OVERRIDE: "legacy", AGENT_HOME: "/custom/home" },
+    });
+    assert.deepEqual(h.authenticated, []);
+    h.exit(0);
+    yield* h.phase("verifying");
+    yield* Deferred.succeed(h.verify, undefined);
+    yield* h.phase("succeeded");
+    assert.deepEqual(h.started, [3]);
+    assert.deepEqual(h.changed, [true]);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "signals a remote SSH session and hides local display variables for non-server terminal sign-in",
+  () =>
+    Effect.gen(function* () {
+      const baseEnv: NodeJS.ProcessEnv = {
+        PATH: "/tools",
+        OVERRIDE: "base",
+        DISPLAY: ":0",
+        WAYLAND_DISPLAY: "wayland-0",
+        Browser: "/usr/bin/firefox",
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+        SSH_CONNECTION: "   ",
+      };
+      for (const callbackMode of ["client", undefined] as const) {
+        const remote = yield* makeHarness(
+          legacyTerminalMethod,
+          false,
+          decodeSettings({ agentId: "test-agent" }),
+          instanceId,
+          undefined,
+          true,
+          baseEnv,
+        );
+        yield* remote.controller.start(
+          "owner",
+          Effect.void,
+          "copilot-login",
+          undefined,
+          callbackMode,
+        );
+        yield* remote.phase("waiting");
+        assert.deepEqual(remote.terminalSpawn()?.env, {
+          PATH: "/tools",
+          OVERRIDE: "legacy",
+          AGENT_HOME: "/custom/home",
+          DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+          SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0",
+          SSH_CLIENT: "127.0.0.1 0 22",
+        });
+      }
+
+      const existingSsh = yield* makeHarness(
+        legacyTerminalMethod,
+        false,
+        decodeSettings({ agentId: "test-agent" }),
+        instanceId,
+        undefined,
+        true,
+        {
+          PATH: "/tools",
+          SSH_CONNECTION: "10.0.0.2 54321 10.0.0.1 22",
+          SSH_CLIENT: "10.0.0.2 54321 22",
+        },
+      );
+      yield* existingSsh.controller.start(
+        "owner",
+        Effect.void,
+        "copilot-login",
+        undefined,
+        "client",
+      );
+      yield* existingSsh.phase("waiting");
+      assert.deepEqual(existingSsh.terminalSpawn()?.env, {
+        PATH: "/tools",
+        OVERRIDE: "legacy",
+        AGENT_HOME: "/custom/home",
+        SSH_CONNECTION: "10.0.0.2 54321 10.0.0.1 22",
+        SSH_CLIENT: "10.0.0.2 54321 22",
+      });
+
+      const local = yield* makeHarness(
+        legacyTerminalMethod,
+        false,
+        decodeSettings({ agentId: "test-agent" }),
+        instanceId,
+        undefined,
+        true,
+        baseEnv,
+      );
+      yield* local.controller.start("owner", Effect.void, "copilot-login", undefined, "server");
+      yield* local.phase("waiting");
+      assert.deepEqual(local.terminalSpawn()?.env, {
+        PATH: "/tools",
+        OVERRIDE: "legacy",
+        AGENT_HOME: "/custom/home",
+        DISPLAY: ":0",
+        WAYLAND_DISPLAY: "wayland-0",
+        Browser: "/usr/bin/firefox",
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+        SSH_CONNECTION: "   ",
+      });
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("rejects malformed legacy terminal metadata without invoking ACP authenticate", () =>
+  Effect.gen(function* () {
+    const method = {
+      ...legacyTerminalMethod,
+      _meta: { "terminal-auth": { command: "/native/copilot", args: ["login", 42] } },
+    };
+    assert.deepEqual(normalizeAcpRegistryAuthMethods([method], resolved.spawn), []);
+    const h = yield* makeHarness(method);
+    yield* h.controller.start("owner", Effect.void, "copilot-login");
+    const state = yield* h.phase("failed");
+    assert.strictEqual(state.message, "The provider did not advertise this sign-in method.");
+    assert.isUndefined(h.terminalSpawn());
+    assert.deepEqual(h.authenticated, []);
+    assert.deepEqual(h.started, []);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("does not offer legacy terminal sign-in without a PTY", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness(
+      legacyTerminalMethod,
+      false,
+      decodeSettings({ agentId: "test-agent" }),
+      instanceId,
+      undefined,
+      false,
+    );
+    const state = yield* h.state((value) => value.methods !== undefined);
+    assert.deepEqual(state.methods, []);
+    assert.isUndefined(h.terminalSpawn());
+    assert.deepEqual(h.authenticated, []);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect("cancels the login PTY and rejects further terminal input", () =>

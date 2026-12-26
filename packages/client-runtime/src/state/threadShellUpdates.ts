@@ -42,7 +42,8 @@ export const settle: ThreadShellUpdate = (thread, now, accepted) =>
         pendingRuntimeRequest: null,
         settledOverride: "settled",
         settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
-        unsettledAt: thread.activeOrderKey == null ? thread.unsettledAt : null,
+        unsettledAt: null,
+        unsettledReason: undefined,
         activeOrderKey: null,
         activeOrderAt: null,
         pinnedAt: null,
@@ -55,7 +56,8 @@ export const unsettle =
   (input: Pick<UnsettleThreadInput, "reason" | "restoreUnsettledAt">): ThreadShellUpdate =>
   (thread, now) => ({
     ...thread,
-    settledOverride: input.reason === "user" ? "active" : null,
+    settledOverride: "active",
+    unsettledReason: input.reason,
     settledAt: null,
     unsettledAt:
       thread.settledOverride === "active"

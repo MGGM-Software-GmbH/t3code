@@ -1,3 +1,4 @@
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ISSUE_SUMMARY_BATCH_LIMIT,
@@ -710,6 +711,7 @@ export function createMergedIssueListAtoms<E>({
 }
 
 export interface IssueCandidatesTarget {
+  readonly additionalFogBugzProjects?: ReadonlyArray<ProjectId>;
   readonly environmentId: EnvironmentId;
   readonly input: IssueCandidatesInput;
 }

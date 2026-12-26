@@ -257,6 +257,10 @@ function markdownPreview(
   contents = "- [ ] Keep the rest of this file\n",
   relativePath = "tasks.md",
 ) {
+  return sourcePreview(relativePath, contents, truncated);
+}
+
+function sourcePreview(relativePath: string, contents: string, truncated = false) {
   state.file = {
     relativePath,
     contents,
@@ -1329,7 +1333,6 @@ describe("rendered Markdown relative images", () => {
     },
   );
 });
-
 describe("source file highlight quoting", () => {
   it("quotes a multi-line highlighted selection into the composer and opens comment form from the floating toolbar", async () => {
     using _settings = setup();
@@ -1574,8 +1577,17 @@ describe("source file highlight quoting", () => {
     await typeOnLine(1, "x", "// new b");
 
     expect(reviewComment()?.diff).toBe(quoted);
-    expect(reviewComment()?.startIndex).toBe(1);
-    expect(annotation()).toBeNull();
+    if (submittedHere) {
+      // The reload replaced the edited line together with its neighbours.
+      expect(reviewComment()?.sourceStatus).toBe("unresolved");
+      await expect
+        .element(screen.getByText("Comment location could not be identified.", { exact: false }))
+        .toBeVisible();
+    } else {
+      expect(reviewComment()?.startIndex).toBe(3);
+      expect(reviewComment()?.sourceStatus).toBe("current");
+      expect(annotation()?.textContent).toContain("Rename this");
+    }
   });
 
   it("dismisses the floating toolbar on Escape and when the file reloads from disk", async () => {
@@ -1669,4 +1681,26 @@ it("saves every file selected in the explorer and carries on past one that fails
   await expect.element(save).not.toHaveAttribute("aria-disabled");
   // The second click lands while the first batch is still saving.
   expect(saved).toEqual(["b.txt", "c.txt"]);
+});
+
+describe("DWS file editing", () => {
+  it.each(["example.dws", "example.shtml"])("highlights and saves %s", async (relativePath) => {
+    using _settings = setup();
+    const contents = "<% var QueryName := 'sql_test'; %>\nconst value = \"<%= QueryName %>\";\n";
+    await using screen = await render(sourcePreview(relativePath, contents));
+    const editor = screen.getByRole("textbox");
+    await expect.element(editor).toBeVisible();
+    const element = editor.element();
+    expect(element.querySelectorAll("span[style*='color:']").length).toBeGreaterThan(3);
+    using _timers = fakeTimers();
+    await editor.click();
+    const { userEvent } = await import("vite-plus/test/browser");
+    await userEvent.keyboard("{Control>}{End}{/Control}// Test");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(state.writeFile).toHaveBeenCalledWith({
+      environmentId,
+      input: { cwd: "/workspace", relativePath, ifRevisions: [], contents: `${contents}// Test` },
+    });
+    expect(element.querySelectorAll("span[style*='color:']").length).toBeGreaterThan(3);
+  });
 });

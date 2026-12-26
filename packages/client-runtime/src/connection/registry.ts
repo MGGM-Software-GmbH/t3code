@@ -101,6 +101,7 @@ interface RegistrationOptions {
   readonly knownAddressOnly?: boolean;
   readonly sshTunnelClaim?: string;
   readonly adopt?: number;
+  readonly peerLinkMode?: "adopt" | "repair";
   readonly directPairing?: { readonly generation: number; readonly routeId: string };
 }
 
@@ -110,6 +111,7 @@ export class EnvironmentRegistry extends Context.Service<
     readonly entries: SubscriptionRef.SubscriptionRef<
       ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
     >;
+    readonly removedEnvironmentIds?: SubscriptionRef.SubscriptionRef<ReadonlySet<EnvironmentId>>;
     readonly networkStatus: SubscriptionRef.SubscriptionRef<NetworkStatus>;
     readonly start: Effect.Effect<void>;
     /**
@@ -261,6 +263,7 @@ export const make = Effect.gen(function* () {
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const initialPinnedEnvironmentIds = new Set(yield* storage.listPinned);
+  const initialRemovedEnvironmentIds = new Set(yield* storage.listRemoved);
   const initialLastConnectedRoutes = yield* storage.listLastConnectedRoutes;
   const loadRoute = Effect.fn("EnvironmentRegistry.loadRoute")(function* (
     target: ConnectionTarget,
@@ -309,6 +312,9 @@ export const make = Effect.gen(function* () {
   );
   const entries =
     yield* SubscriptionRef.make<ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>>(initialEntries);
+  const removedEnvironmentIds = yield* SubscriptionRef.make<ReadonlySet<EnvironmentId>>(
+    initialRemovedEnvironmentIds,
+  );
   const networkStatus = yield* SubscriptionRef.make(yield* connectivity.status);
   const serviceScopes = yield* SubscriptionRef.make<
     ReadonlyMap<EnvironmentId, EnvironmentServiceScope>
@@ -705,6 +711,24 @@ export const make = Effect.gen(function* () {
         ) {
           return false;
         }
+        if (options?.peerLinkMode === "adopt") {
+          if (
+            previous !== undefined ||
+            (yield* storage.listRemoved).includes(environmentId) ||
+            (yield* storage.list).some((target) => target.environmentId === environmentId)
+          ) {
+            return false;
+          }
+        }
+        if (options?.peerLinkMode === "repair") {
+          if (
+            previous === undefined ||
+            !previous.enabled ||
+            (yield* storage.listRemoved).includes(environmentId)
+          ) {
+            return false;
+          }
+        }
         const existing = previous === undefined ? [] : connectionRoutes(previous);
         const sameAddress = findRouteToSameAddress(existing, incoming);
         const pairing = options?.directPairing;
@@ -740,6 +764,12 @@ export const make = Effect.gen(function* () {
           persistedRoutes(entry),
           options?.sshTunnelClaim,
         );
+        yield* SubscriptionRef.update(removedEnvironmentIds, (current) => {
+          if (!current.has(environmentId)) return current;
+          const next = new Set(current);
+          next.delete(environmentId);
+          return next;
+        });
         yield* Ref.update(persistedEnvironmentIds, (current) =>
           new Set(current).add(environmentId),
         );
@@ -1030,6 +1060,10 @@ export const make = Effect.gen(function* () {
 
     yield* pullRequestRoutingPermissions.forget(environmentId);
     yield* registrations.remove(environmentId);
+    yield* SubscriptionRef.update(removedEnvironmentIds, (current) => {
+      if (current.has(environmentId)) return current;
+      return new Set(current).add(environmentId);
+    });
     yield* Ref.update(persistedEnvironmentIds, (current) => {
       const next = new Set(current);
       next.delete(environmentId);
@@ -1270,7 +1304,10 @@ export const make = Effect.gen(function* () {
         },
       );
       // The next sign-in adds every account environment again, removed ones included.
-      if ((yield* storage.listRemoved).length > 0) yield* registrations.forgetRemoved;
+      if ((yield* storage.listRemoved).length > 0) {
+        yield* registrations.forgetRemoved;
+        yield* SubscriptionRef.set(removedEnvironmentIds, new Set());
+      }
     },
     (cleanup) => relayAdoptionLock.withPermits(1)(cleanup),
   );
@@ -1455,6 +1492,7 @@ export const make = Effect.gen(function* () {
 
   return EnvironmentRegistry.of({
     entries,
+    removedEnvironmentIds,
     networkStatus,
     start,
     register,

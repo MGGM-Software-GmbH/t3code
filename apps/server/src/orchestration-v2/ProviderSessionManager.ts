@@ -44,6 +44,7 @@ import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -59,7 +60,10 @@ import {
   withMetrics,
 } from "../observability/Metrics.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
-import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
+import {
+  ProviderWorkspaceInaccessibleError,
+  ProviderWorkspaceMissingError,
+} from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -95,7 +99,7 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { extractPosixErrnoCode, makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -280,6 +284,7 @@ export class ProviderSessionActivityError extends Schema.TaggedError<ProviderSes
 export const ProviderSessionManagerV2Error = Schema.Union([
   ProviderSessionOpenError,
   ProviderWorkspaceMissingError,
+  ProviderWorkspaceInaccessibleError,
   ProviderSessionLookupError,
   ProviderSessionCloseError,
   ProviderSessionReleaseError,
@@ -3984,11 +3989,26 @@ export const layerWithOptions = (
                 );
               const cwd = input.runtimePolicy.cwd;
               if (cwd !== null) {
-                const workspaceIsDirectory = yield* fileSystem.stat(cwd).pipe(
-                  Effect.map((stat) => stat.type === "Directory"),
-                  Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
-                );
-                if (!workspaceIsDirectory) {
+                const statResult = yield* fileSystem.stat(cwd).pipe(Effect.result);
+                if (Result.isFailure(statResult)) {
+                  const error = statResult.failure;
+                  const errnoCode =
+                    extractPosixErrnoCode(error) ??
+                    (error.reason._tag === "PermissionDenied" ? "EACCES" : undefined);
+                  if (error.reason._tag === "NotFound" || errnoCode === "ENOTDIR") {
+                    return yield* new ProviderWorkspaceMissingError({
+                      threadId: input.threadId,
+                      cwd,
+                    });
+                  }
+                  return yield* new ProviderWorkspaceInaccessibleError({
+                    threadId: input.threadId,
+                    cwd,
+                    ...(errnoCode === undefined ? {} : { errnoCode }),
+                    cause: error,
+                  });
+                }
+                if (statResult.success.type !== "Directory") {
                   return yield* new ProviderWorkspaceMissingError({
                     threadId: input.threadId,
                     cwd,
@@ -4517,6 +4537,7 @@ export const layerWithOptions = (
                 return [
                   Option.none<{
                     readonly entry: LiveSessionEntry;
+                    readonly heldProviderThreads: ReadonlyArray<OrchestrationV2ProviderThread>;
                     readonly idleUnloadFibers: ReadonlyArray<Fiber.Fiber<void, never>>;
                     readonly mcpCredentialId: string | undefined;
                   }>(),
@@ -4571,6 +4592,9 @@ export const layerWithOptions = (
                   entry: updatedEntry,
                   idleUnloadFibers,
                   mcpCredentialId: heldElsewhere ? undefined : detachedCredential,
+                  heldProviderThreads: [...entry.idleThreadUnloads.values()]
+                    .filter((pending) => pending.threadId === input.threadId)
+                    .map((pending) => pending.providerThread),
                 }),
                 updated,
               ] as const;
@@ -4587,7 +4611,7 @@ export const layerWithOptions = (
             if (Option.isNone(detachResult)) {
               return;
             }
-            const detached = detachResult.value.entry;
+            const { entry: detached, heldProviderThreads } = detachResult.value;
             if (
               detached.attachedThreadIds.size === 0 &&
               !detached.supportsMultipleProviderThreads
@@ -4599,6 +4623,13 @@ export const layerWithOptions = (
                 detachedThreadId: input.threadId,
               });
               return;
+            }
+            // A cross-instance switch repoints the row before this detach, so the projection
+            // can miss what this session still holds for the thread.
+            for (const heldProviderThread of heldProviderThreads) {
+              if (!detachedProviderThreads.some((thread) => thread.id === heldProviderThread.id)) {
+                detachedProviderThreads = [...detachedProviderThreads, heldProviderThread];
+              }
             }
             if (detached.supportsMultipleProviderThreads) {
               yield* unloadUnattachedProviderThreads({

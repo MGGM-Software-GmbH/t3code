@@ -191,6 +191,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   set_issue_state: tool(["Change", "Changing", "Changed", "an issue's state"], "set-issue-state"),
   link_issue: tool(["Link", "Linking", "Linked", "an issue"], "link-issue"),
+  link_fogbugz_case: tool(["Link", "Linking", "Linked", "a FogBugz case"], "link-issue"),
   unlink_issue: tool(["Unlink", "Unlinking", "Unlinked", "an issue"], "unlink-issue"),
   list_thread_issues: tool(["Check", "Checking", "Checked", "linked issues"], "list-thread-issues"),
   pull_request_read: tool(["Read", "Reading", "Read", "a pull request"], "read-pr", "pull-request"),
@@ -308,6 +309,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "browser",
   ),
   preview_type: tool(["Type", "Typing", "Typed", "in the preview browser"], "browser", "browser"),
+  preview_fill_credentials: tool(
+    ["Fill", "Filling", "Filled", "browser login fields"],
+    "browser",
+    "browser",
+  ),
   preview_hover: tool(
     ["Hover", "Hovering", "Hovered", "in the preview browser"],
     "browser",

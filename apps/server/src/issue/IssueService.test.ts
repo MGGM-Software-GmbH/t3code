@@ -26,9 +26,9 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
-import IssueTrackerBindingsMigration from "../persistence/Migrations/097_IssueTrackerBindings.ts";
-import IssueTrackerAdditionalScopesMigration from "../persistence/Migrations/103_IssueTrackerAdditionalScopes.ts";
-import IssueTrackerAccountsMigration from "../persistence/Migrations/109_IssueTrackerAccounts.ts";
+import IssueTrackerBindingsMigration from "../persistence/Migrations/101_IssueTrackerBindings.ts";
+import IssueTrackerAdditionalScopesMigration from "../persistence/Migrations/107_IssueTrackerAdditionalScopes.ts";
+import IssueTrackerAccountsMigration from "../persistence/Migrations/113_IssueTrackerAccounts.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 
@@ -801,6 +801,16 @@ describe("IssueService with a standalone tracker", () => {
         host: "linear.app",
         scope: "ENG",
       });
+      const selectedHosts = yield* bound.list({
+        state: "open",
+        hosts: ["linear.app", "fogbugz:https://example/"],
+      });
+      expect(selectedHosts.entries.map((entry) => entry.host)).toEqual([
+        "linear.app",
+        "linear.app",
+      ]);
+      expect(selectedHosts.trackers).toHaveLength(2);
+      expect((yield* bound.list({ state: "open", hosts: [] })).entries).toEqual([]);
       // Narrowed to one project, both of its trackers are still read.
       listed.length = 0;
       const selected = yield* bound.list({ state: "open", projectId: "web" as ProjectId });

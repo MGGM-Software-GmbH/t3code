@@ -6,6 +6,7 @@ const tones = {
   muted: { label: "text-sidebar-muted-foreground", line: "bg-sidebar-border/50" },
   emphasized: { label: "text-sidebar-foreground/80", line: "bg-sidebar-foreground/25" },
   accent: { label: "text-primary", line: "bg-primary/50" },
+  info: { label: "text-info-foreground", line: "bg-info/50" },
 } as const;
 
 export function CollapsibleSectionHeader({
@@ -14,12 +15,14 @@ export function CollapsibleSectionHeader({
   tone = "muted",
   variant = "default",
   accessory,
+  icon,
   ...buttonProps
 }: Omit<ComponentProps<"button">, "className" | "style" | "aria-expanded"> & {
   expanded?: boolean | undefined;
   tone?: keyof typeof tones;
   variant?: "default" | "panel";
   accessory?: ReactNode;
+  icon?: ReactNode;
 }) {
   const className = cn(
     "flex h-8 w-full items-center gap-2 rounded-md text-left text-xs font-medium",
@@ -31,6 +34,7 @@ export function CollapsibleSectionHeader({
   );
   const content = (
     <>
+      {icon}
       <span className="min-w-0 truncate">{children}</span>
       <span
         aria-hidden

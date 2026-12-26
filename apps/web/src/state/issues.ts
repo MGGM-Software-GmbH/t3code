@@ -13,6 +13,7 @@ import type { IssueState, ThreadIssueLink } from "@t3tools/contracts/issue";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { fogbugzEnvironment } from "./fogbugz";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 import { formatEnvironmentQueryError, useEnvironmentQueryData } from "./query";
@@ -86,11 +87,33 @@ export function refreshIssueLists(environmentId: EnvironmentId) {
   mergedIssueLists.refreshEnvironment(appAtomRegistry, environmentId);
 }
 
-const mergedIssueCandidates = createMergedIssueCandidatesAtoms(issueEnvironment.candidates);
+const issueCandidatesFor = (field: "labels" | "assignees") =>
+  createMergedIssueCandidatesAtoms<unknown>((target) =>
+    target.input.tracker === "fogbugz"
+      ? fogbugzEnvironment.issueCandidates({
+          environmentId: target.environmentId,
+          input: {
+            projectId: target.input.projectId,
+            field,
+            ...(target.additionalFogBugzProjects?.length
+              ? { additionalProjectIds: target.additionalFogBugzProjects }
+              : {}),
+          },
+        })
+      : issueEnvironment.candidates(target),
+  );
+
+const mergedIssueCandidates = {
+  labels: issueCandidatesFor("labels"),
+  assignees: issueCandidatesFor("assignees"),
+};
 
 /** The labels and people of every scope a list filter covers; no targets reads nothing. */
-export function useIssueFilterCandidates(targets: ReadonlyArray<IssueCandidatesTarget>) {
-  const { failure, ...view } = useAtomValue(mergedIssueCandidates.atom(targets));
+export function useIssueFilterCandidates(
+  targets: ReadonlyArray<IssueCandidatesTarget>,
+  field: "labels" | "assignees",
+) {
+  const { failure, ...view } = useAtomValue(mergedIssueCandidates[field].atom(targets));
   const m = useMessages();
   return { ...view, error: failure === null ? null : formatEnvironmentQueryError(failure, m) };
 }

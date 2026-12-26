@@ -33,5 +33,6 @@ export function markdownUrlTransform(href: string) {
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
   if (parseMarkdownSandboxFileLink(href)) return href;
-  return rewriteMarkdownFileUriHref(href) ?? safeUrl(href);
+  // Keep the scheme until file-link resolution can distinguish URI escapes from literal host paths.
+  return rewriteMarkdownFileUriHref(href) !== null ? href : safeUrl(href);
 }

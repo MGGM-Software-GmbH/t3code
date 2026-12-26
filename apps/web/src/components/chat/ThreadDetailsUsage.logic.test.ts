@@ -123,4 +123,22 @@ describe("resolveThreadDetailsLimits", () => {
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
   });
+
+  it("omits composer-only limits from thread details", () => {
+    const composerOnlyLimits: ServerProviderUsageLimits = {
+      checkedAt,
+      composerOnly: true,
+      windows: [
+        {
+          id: "mistral-vibe-monthly",
+          kind: "monthly",
+          label: "Monthly",
+          usedPercent: 15,
+          resetsAt: "2027-01-23T00:00:00.000Z",
+          windowDurationMins: 31 * 24 * 60,
+        },
+      ],
+    };
+    expect(shown(composerOnlyLimits, [], null)).toBeNull();
+  });
 });

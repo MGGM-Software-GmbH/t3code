@@ -61,6 +61,7 @@ import * as OtlpSerialization from "effect/observability/OtlpSerialization";
 
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
+import { fogbugzAttachmentResponse } from "./assets/fogbugzAttachmentResponse.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
@@ -895,6 +896,9 @@ export const layerAssetRoute = HttpRouter.add(
         request.method === "HEAD" ? "HEAD" : "GET",
         asset.mimeType,
       );
+    }
+    if (asset.kind === "fogbugz-attachment") {
+      return yield* fogbugzAttachmentResponse(asset);
     }
     if (asset.kind === "source-control-media") {
       return yield* sourceControlMediaResponse(asset, request.headers).pipe(

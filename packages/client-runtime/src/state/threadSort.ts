@@ -28,7 +28,7 @@ export function toSortableTimestamp(iso: string | undefined): number | null {
 
 export type SettledThreadTimestampInput = Pick<
   EnvironmentThreadShell,
-  "settledAt" | "latestUserMessageAt" | "latestRun" | "updatedAt"
+  "settledAt" | "latestUserMessageAt" | "latestChildActivityAt" | "latestRun" | "updatedAt"
 >;
 
 function maxTimestampMs(current: number, iso: string | null | undefined): number {
@@ -59,7 +59,10 @@ export function resolveSettledThreadTimestamp(thread: SettledThreadTimestampInpu
 }
 
 export function resolveThreadActivityTimestamp(
-  thread: Pick<EnvironmentThreadShell, "latestUserMessageAt" | "latestRun" | "updatedAt">,
+  thread: Pick<
+    EnvironmentThreadShell,
+    "latestUserMessageAt" | "latestChildActivityAt" | "latestRun" | "updatedAt"
+  >,
 ): string | null {
   let latest: string | null = null;
   let latestMs = Number.NEGATIVE_INFINITY;
@@ -68,6 +71,7 @@ export function resolveThreadActivityTimestamp(
     thread.latestRun?.requestedAt,
     thread.latestRun?.startedAt,
     thread.latestRun?.completedAt,
+    thread.latestChildActivityAt,
   ]) {
     const parsed = toSortableTimestamp(candidate ?? undefined);
     if (candidate != null && parsed !== null && parsed > latestMs) {

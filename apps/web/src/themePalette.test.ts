@@ -1,8 +1,11 @@
+import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
+import { getThemeDefinition } from "./themePalette";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   getThemeColorsForMode,
   getThemeModes,
+  singleAppearanceOf,
   getCustomThemes,
   getStoredCustomThemeCollection,
   invalidateCustomThemes,
@@ -15,6 +18,7 @@ import {
   serializeThemeFile,
   T3_CHAT_THEME,
   updateCustomTheme,
+  updateThemeColorFamily,
   CUSTOM_THEMES_STORAGE_KEY,
   createVividThemeColors,
   themeColorToHex,
@@ -188,6 +192,120 @@ describe("theme files", () => {
       canvas: canonical("#101827"),
       text: canonical("#eef5ff"),
     });
+  });
+
+  it("resolves the MGGM preset in dark mode without reserving a user's mggm theme id", () => {
+    const preset = getThemeDefinition("mggm-dark");
+    expect(preset?.label).toBe("MGGM");
+    expect(BUILT_IN_THEMES).toContain(preset);
+    expect(getThemeModes(preset!)).toEqual(["dark"]);
+    expect(singleAppearanceOf(preset!)).toBe("dark");
+    expect(resolveThemeAppearance("mggm-dark", true, false)).toBe("dark");
+    expect(resolveDesktopTheme("mggm-dark", false)).toBe("dark");
+    const mggmColors = getThemeColorsForMode(preset!, "dark")!;
+    expect(asHex(mggmColors.canvas)).toBe("#0a0a0a");
+    expect(asHex(mggmColors.sidebarForeground)).toBe(asHex(mggmColors.text));
+    expect(asHex(mggmColors.messageForeground)).toBe(asHex(mggmColors.text));
+    expect(contrastRatio(mggmColors.sidebarForeground, mggmColors.sidebar)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(
+      contrastRatio(mggmColors.messageForeground, mggmColors.messageSurface),
+    ).toBeGreaterThanOrEqual(4.5);
+
+    const updatedText = updateThemeColorFamily("dark", mggmColors, "text", "#c4c4c4");
+    expect(asHex(updatedText.text)).toBe("#c4c4c4");
+    expect(asHex(updatedText.sidebarForeground)).toBe("#c4c4c4");
+    expect(asHex(updatedText.messageForeground)).toBe("#c4c4c4");
+
+    const lightSidebar = updateThemeColorFamily("dark", updatedText, "sidebar", "#fafafa");
+    expect(
+      contrastRatio(lightSidebar.sidebarForeground, lightSidebar.sidebar),
+    ).toBeGreaterThanOrEqual(4.5);
+    const updatedTextWithLightSidebar = updateThemeColorFamily(
+      "dark",
+      lightSidebar,
+      "text",
+      "#d8d8d8",
+    );
+    expect(
+      contrastRatio(
+        updatedTextWithLightSidebar.sidebarForeground,
+        updatedTextWithLightSidebar.sidebar,
+      ),
+    ).toBeGreaterThanOrEqual(4.5);
+
+    const updatedDarkSidebar = updateThemeColorFamily("dark", updatedText, "sidebar", "#050505");
+    expect(asHex(updatedDarkSidebar.sidebarForeground)).toBe("#c4c4c4");
+    const updatedDarkBubble = updateThemeColorFamily(
+      "dark",
+      updatedText,
+      "messageSurface",
+      "#151515",
+    );
+    expect(asHex(updatedDarkBubble.messageForeground)).toBe("#c4c4c4");
+
+    const customTheme = parseThemeFile({
+      version: THEME_FILE_VERSION,
+      id: "mggm",
+      name: "Personal MGGM",
+      appearance: "light",
+      colors: { canvas: "#f8fbff" },
+    });
+    const setItem = vi.fn();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) =>
+          key === CUSTOM_THEMES_STORAGE_KEY ? JSON.stringify([customTheme]) : null,
+        setItem,
+      },
+    });
+    invalidateCustomThemes();
+    try {
+      expect(getThemeDefinition("mggm")?.label).toBe("Personal MGGM");
+      expect(resolveThemeAppearance("mggm", true, true)).toBe("light");
+      expect(getThemeDefinition("mggm-dark")).toBe(preset);
+      expect(setItem).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      invalidateCustomThemes();
+    }
+  });
+
+  it("preserves valid imported-theme collections and drops malformed metadata", () => {
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) =>
+          key === CUSTOM_THEMES_STORAGE_KEY
+            ? JSON.stringify([
+                {
+                  id: "github-dark",
+                  label: "GitHub Dark",
+                  appearance: "dark",
+                  colors: { canvas: "#0d1117" },
+                  collection: { id: "open-vsx:github.github-vscode-theme", label: "GitHub Theme" },
+                },
+                {
+                  id: "github-light",
+                  label: "GitHub Light",
+                  appearance: "light",
+                  colors: { canvas: "#ffffff" },
+                  collection: { id: "bad collection id", label: "GitHub Theme" },
+                },
+              ])
+            : null,
+      },
+    });
+
+    invalidateCustomThemes();
+    expect(getCustomThemes()).toMatchObject([
+      { collection: { id: "open-vsx:github.github-vscode-theme", label: "GitHub Theme" } },
+      { id: "github-light" },
+    ]);
+    expect(getCustomThemes()[1]).not.toHaveProperty("collection");
+
+    vi.unstubAllGlobals();
+    invalidateCustomThemes();
   });
 
   it("atomically replaces an imported collection and removes stale variants", () => {

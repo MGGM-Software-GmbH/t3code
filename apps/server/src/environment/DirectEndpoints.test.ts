@@ -25,7 +25,11 @@ import * as ServerConfig from "../config.ts";
 import * as DirectEndpoints from "./DirectEndpoints.ts";
 import * as PrivateNetworkListener from "./PrivateNetworkListener.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
-import { resolveBoundEndpoints } from "./DirectEndpoints.ts";
+import {
+  parseWindowsPortProxyEndpoints,
+  resolveAdvertisedEndpoints,
+  resolveBoundEndpoints,
+} from "./DirectEndpoints.ts";
 
 const INTERFACES: ReturnType<typeof NodeOS.networkInterfaces> = {
   lo0: [
@@ -179,6 +183,83 @@ describe("resolveBoundEndpoints", () => {
         onCloudVm: true,
       }),
     ).toEqual([{ kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" }]);
+  });
+});
+
+describe("resolveAdvertisedEndpoints", () => {
+  it("normalizes private HTTP, tailnet, and HTTPS URLs while skipping loopback, wildcard, and public plain HTTP", () => {
+    expect(
+      resolveAdvertisedEndpoints([
+        "http://192.168.2.166:3773/some/path",
+        "http://192.168.2.166:3773/",
+        "https://box.tail1234.ts.net/app",
+        "https://t3.example.com:8443/app",
+        "http://127.0.0.1:3773",
+        "http://0.0.0.0:3773",
+        "http://203.0.113.20:3773",
+        "not-a-url",
+      ]),
+    ).toEqual([
+      { kind: "lan", httpBaseUrl: "http://192.168.2.166:3773/" },
+      { kind: "tailnet", httpBaseUrl: "https://box.tail1234.ts.net/" },
+      { kind: "lan", httpBaseUrl: "https://t3.example.com:8443/" },
+    ]);
+  });
+});
+
+describe("parseWindowsPortProxyEndpoints", () => {
+  const sampleOutput = [
+    "",
+    "Abfragen auf ipv4:             Verbinden mit ipv4:",
+    "",
+    "Adresse         Anschluss   Adresse         Anschluss",
+    "--------------- ----------  --------------- ----------",
+    "192.168.2.159   22          172.31.236.112  22",
+    "192.168.2.159   3773        127.0.0.1       3773",
+    "192.168.2.166   3773        172.31.236.112  3773",
+    "0.0.0.0         3773        127.0.0.1       3773",
+    "203.0.113.10    3773        127.0.0.1       3773",
+    "192.168.2.159   3773        127.0.0.1       3773",
+    "",
+  ].join("\r\n");
+
+  const wslInterfaces: ReturnType<typeof NodeOS.networkInterfaces> = {
+    lo: INTERFACES.lo0!,
+    eth0: [
+      {
+        address: "172.31.236.112",
+        netmask: "255.255.240.0",
+        family: "IPv4",
+        mac: "00:15:5d:00:00:01",
+        internal: false,
+        cidr: "172.31.236.112/20",
+      },
+    ],
+  };
+
+  it("extracts private IPv4 portproxy rules targeting loopback for loopback-bound WSL servers", () => {
+    expect(
+      parseWindowsPortProxyEndpoints({
+        output: sampleOutput,
+        host: undefined,
+        port: 3773,
+        interfaces: wslInterfaces,
+      }),
+    ).toEqual([{ kind: "lan", httpBaseUrl: "http://192.168.2.159:3773/" }]);
+  });
+
+  it("also includes rules targeting WSL interface IPv4s when bound to wildcard", () => {
+    expect(
+      parseWindowsPortProxyEndpoints({
+        output: sampleOutput,
+        host: "0.0.0.0",
+        port: 3773,
+        interfaces: wslInterfaces,
+      }),
+    ).toEqual([
+      { kind: "lan", httpBaseUrl: "http://192.168.2.159:3773/" },
+      { kind: "lan", httpBaseUrl: "http://192.168.2.166:3773/" },
+    ]);
   });
 });
 

@@ -363,6 +363,19 @@ describe("connectLinkedEnvironment", () => {
       pairs: [{ host: tailnet, pairingCode: "ONE-TIME" }],
     });
     expect((await connect(credential, [tailnet, lan])).pairs[0]?.host).toBe(lan);
+    expect(
+      await connect(
+        {
+          ...credential,
+          urls: ["http://127.0.0.1:13776"],
+          clientUrls: [lan],
+        },
+        [lan],
+      ),
+    ).toEqual({
+      outcome: { type: "connected" },
+      pairs: [{ host: lan, pairingCode: "ONE-TIME" }],
+    });
   });
 
   it("says the machine is out of reach, and spends nothing, when no address answers", async () => {

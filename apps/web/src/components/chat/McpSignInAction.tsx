@@ -126,8 +126,8 @@ export function McpSessionSignIn({
     input
       ? {
           server,
-          start: async () => {
-            const result = await start({ environmentId, input });
+          start: async (browser) => {
+            const result = await start({ environmentId, input: { ...input, ...browser } });
             return result._tag === "Failure"
               ? {
                   ok: false,

@@ -1,3 +1,4 @@
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   CommandId,
   RunId,
@@ -57,6 +58,11 @@ import {
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLeases, withTurnStartReservation } from "../workspace/workspaceLease.ts";
 import { projectFolders } from "../workspace/WorkspaceFolders.ts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as FogBugzCaseGit from "../fogbugz/FogBugzCaseGit.ts";
+import { FogBugzService } from "../fogbugz/FogBugzService.ts";
+import { fogbugzThreadLinkInstructions, withCaseGitRoot } from "../fogbugz/caseGitInstructions.ts";
+import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -467,6 +473,8 @@ export const layer: Layer.Layer<
   | BackgroundCompactionService.BackgroundCompactions
   | DelegateLaunches.DelegateLaunches
   | EventSink.EventSinkV2
+  | FogBugzCaseGit.FogBugzCaseGit
+  | FogBugzService
   | ContextHandoffService.ContextHandoffServiceV2
   | IdAllocator.IdAllocatorV2
   | FileSystem.FileSystem
@@ -485,12 +493,16 @@ export const layer: Layer.Layer<
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | TaskFolders.TaskFolders
   | ThreadWorktreeRestore
+  | WorkspaceFileSystem.WorkspaceFileSystem
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
     const launches = yield* DelegateLaunches.DelegateLaunches;
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
+    const caseGit = yield* FogBugzCaseGit.FogBugzCaseGit;
+    const fogbugz = yield* FogBugzService;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -512,7 +524,7 @@ export const layer: Layer.Layer<
     const findRemovedWorktree = yield* makeFindRemovedWorktree();
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
-    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const workspaceFiles = yield* WorkspaceFileSystem.WorkspaceFileSystem;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1574,6 +1586,11 @@ export const layer: Layer.Layer<
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
+      // Queued turns can start after the browser closes or the workspace changes.
+      const reviewContextRecords = yield* workspaceFiles.refreshReviewComments({
+        cwd: resolvedRuntimePolicy.cwd,
+        records: message.context?.records ?? [],
+      });
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
       );
@@ -1943,6 +1960,10 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
+      const authoredFogBugzPromptText = replaceComposerContextReferences(
+        providerMessage.text,
+        () => " ",
+      );
       const slashCommand = isSlashCommandMessage(providerMessage);
       const goalDriver =
         session.driver === "codex" ||
@@ -1955,7 +1976,18 @@ export const layer: Layer.Layer<
         !projection.attempts.some(
           (candidate) => candidate.runId === followUp.id && candidate.reason === "steering_restart",
         );
-      const promptMessage = withMessageReferences(providerMessage, session, opensThread);
+      const promptMessage = withMessageReferences(
+        {
+          ...providerMessage,
+          ...(providerMessage.context === undefined
+            ? {}
+            : {
+                context: { ...providerMessage.context, records: reviewContextRecords },
+              }),
+        },
+        session,
+        opensThread,
+      );
       // Keep the item ID in the handoff so the next turn knows the retry delivered it.
       const historyWithPromptReference = (
         items: ReadonlyArray<ProjectionStore.ProviderSwitchHistoryItem>,
@@ -3451,6 +3483,39 @@ export const layer: Layer.Layer<
             activeSideChatHandoff?.delivery === undefined ? undefined : pendingSideChatHandoff;
           const deferSideChatContext =
             activeSideChatHandoff !== undefined && (compact || slashCommand);
+          const skipFogBugzLink =
+            compact ||
+            goalCommand ||
+            slashCommand ||
+            (turnInput.resume === true && userText === "");
+          const turnLink = skipFogBugzLink
+            ? null
+            : yield* serverSettings.getSettings.pipe(
+                Effect.flatMap((settings) => {
+                  const autoLink = resolveProjectSettings(settings, projection.thread.projectId)
+                    .settings.fogbugzAutoLink;
+                  return fogbugz.prepareTurnLink({
+                    threadId: projection.thread.id,
+                    promptText: noteContinuation ? null : authoredFogBugzPromptText,
+                    autoLink,
+                  });
+                }),
+                Effect.catch((error) =>
+                  Effect.logWarning("Failed to prepare FogBugz thread link", {
+                    threadId: projection.thread.id,
+                    error,
+                  }).pipe(Effect.as(null)),
+                ),
+              );
+          if (!(yield* isCurrentAttemptInStatus("running"))) return;
+          const caseContext =
+            compact || goalCommand
+              ? null
+              : yield* caseGit.prepareTurn(projection.thread.id, run.id);
+          if (!(yield* isCurrentAttemptInStatus("running"))) return;
+          const fogbugzContext =
+            caseContext?.text ??
+            (turnLink?.authenticated ? fogbugzThreadLinkInstructions(turnLink) : "");
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
             activeSideChatHandoff === undefined || deferSideChatContext
@@ -3465,11 +3530,16 @@ export const layer: Layer.Layer<
             ),
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, turnContext]
+          const context = [fogbugzContext, delivery.context, sideChatContext, turnContext]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
-          const startInput = noteContinuation ? promptedInput : turnInput;
+          const startInput = {
+            ...(noteContinuation ? promptedInput : turnInput),
+            runtimePolicy: caseContext?.canWrite
+              ? withCaseGitRoot(turnInput.runtimePolicy, caseContext.cwd)
+              : turnInput.runtimePolicy,
+          };
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
           const missedAttachments =
@@ -3724,9 +3794,8 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      // Case instructions are prepared at delivery time, including native follow-ups.
+      const deliverySession = makeDeliverySession(session, startWithHandoffs);
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

@@ -1,3 +1,4 @@
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
   IssueListEntry,
@@ -250,6 +251,59 @@ describe("groupIssues", () => {
     configured: true,
     detail: null,
   } as IssueTrackerSummary;
+
+  it("only attributes a repository error to its own tracker when other hosts are selected", () => {
+    const project = {
+      environmentId,
+      id: api,
+      title: "api",
+      workspaceRoot: "/api",
+      scripts: [],
+      createdAt: "2026-01-01",
+      updatedAt: "2026-01-01",
+      defaultModelSelection: null,
+      repositoryIdentity: {
+        provider: SourceControlProviderKind.make("github"),
+        canonicalKey: "github.com/acme/api",
+        owner: "acme",
+        name: "api",
+        displayName: "acme/api",
+        locator: {
+          source: "git-remote" as const,
+          remoteName: "origin",
+          remoteUrl: "https://github.com/acme/api.git",
+        },
+      },
+    };
+    const errors = [{ projectId: api, projectTitle: "api", message: "Repository unavailable" }];
+    const group = (tracker: string, host: string) =>
+      groupIssues(
+        new Map([
+          [
+            environmentId,
+            hold(
+              answer({
+                errors,
+                trackers: [
+                  {
+                    tracker: tracker as IssueTrackerKind,
+                    host,
+                    projectCount: 1,
+                    capabilities: null,
+                    configured: true,
+                    detail: null,
+                  },
+                ],
+              }),
+            ),
+          ],
+        ]),
+        "",
+        [project],
+      )[0]!;
+    expect(group("forgejo", "forgejo.example").errors).toEqual([]);
+    expect(group("github", "github.com").errors).toEqual([{ ...errors[0], environmentId }]);
+  });
 
   it("lists an issue once when two environments hold the same repository", () => {
     const page = answer({

@@ -1,3 +1,5 @@
+import { type PeerLinkClientEndpointsResponse } from "@t3tools/contracts/peerLink";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { type AuthEnvironmentScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
@@ -22,12 +24,41 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
 /** Long enough for the client to reach the linked environment and redeem it, and no longer. */
 const CLIENT_PAIRING_TTL = Duration.minutes(3);
 const CLIENT_LABEL_MAX_LENGTH = 80;
+const CLIENT_ENDPOINTS_TIMEOUT = Duration.seconds(2);
+
+function sanitizeClientUrls(
+  rawUrls: ReadonlyArray<string> | undefined,
+  existingUrls: ReadonlyArray<string> = [],
+): ReadonlyArray<string> {
+  if (rawUrls === undefined || rawUrls.length === 0) return [];
+  const seen = new Set(
+    existingUrls
+      .map((url) => URL.parse(url.trim())?.origin)
+      .filter((origin): origin is string => origin !== undefined),
+  );
+  const urls: Array<string> = [];
+  for (const raw of rawUrls) {
+    const parsed = URL.parse(raw.trim());
+    if (
+      parsed === null ||
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      isLocalLoopbackHost(parsed.hostname) ||
+      seen.has(parsed.origin)
+    ) {
+      continue;
+    }
+    seen.add(parsed.origin);
+    urls.push(parsed.origin);
+  }
+  return urls;
+}
 
 const ClientPairingApi = HttpApi.make(EnvironmentHttpApi.identifier)
   .add(EnvironmentHttpApi.groups.peerLink)
@@ -58,6 +89,9 @@ export class PeerClientPairingIssuer extends Context.Service<
       | EnvironmentAuth.ServerAuthInvalidCredentialError
       | EnvironmentAuth.ServerAuthInternalError
     >;
+    readonly clientEndpoints: (
+      caller: EnvironmentAuth.McpClientSession,
+    ) => Effect.Effect<PeerLinkClientEndpointsResponse, PeerClientPairingRefused>;
   }
 >()("t3/peer/PeerClientPairing/PeerClientPairingIssuer") {}
 
@@ -89,14 +123,13 @@ export class PeerClientPairing extends Context.Service<
 const makeIssuer = Effect.gen(function* () {
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const directEndpoints = yield* Effect.serviceOption(DirectEndpoints.DirectEndpoints);
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
 
-  const issue: PeerClientPairingIssuer["Service"]["issue"] = Effect.fn(
-    "PeerClientPairingIssuer.issue",
-  )(function* (caller, request) {
+  const assertFullAccessPeerLink = (caller: EnvironmentAuth.McpClientSession) => {
     if (disabled !== undefined) {
-      return yield* new PeerClientPairingRefused({ reason: "disabled", message: disabled });
+      return Effect.fail(new PeerClientPairingRefused({ reason: "disabled", message: disabled }));
     }
     // A full-access link's agents already run as this machine's user and could run
     // `t3 auth pairing create` themselves, so minting here adds no power. Any lower link would
@@ -106,11 +139,45 @@ const makeIssuer = Effect.gen(function* () {
       caller.access !== "full-access" ||
       (maxRuntimeMode !== undefined && maxRuntimeMode !== "full-access")
     ) {
-      return yield* new PeerClientPairingRefused({
-        reason: "not_a_full_access_link",
-        message: "Only a full-access link may pair a client here.",
-      });
+      return Effect.fail(
+        new PeerClientPairingRefused({
+          reason: "not_a_full_access_link",
+          message: "Only a full-access link may pair a client here.",
+        }),
+      );
     }
+    return Effect.void;
+  };
+
+  const readClientEndpointUrls = Option.match(directEndpoints, {
+    onNone: () => Effect.succeed<ReadonlyArray<string>>([]),
+    onSome: (service) =>
+      service.resolve().pipe(
+        Effect.timeoutOption(CLIENT_ENDPOINTS_TIMEOUT),
+        Effect.flatMap(
+          Option.match({
+            onNone: () => service.resolveAvailable(),
+            onSome: Effect.succeed,
+          }),
+        ),
+        Effect.map((endpoints) =>
+          sanitizeClientUrls(endpoints.map((endpoint) => endpoint.httpBaseUrl)),
+        ),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      ),
+  });
+
+  const clientEndpoints: PeerClientPairingIssuer["Service"]["clientEndpoints"] = Effect.fn(
+    "PeerClientPairingIssuer.clientEndpoints",
+  )(function* (caller) {
+    yield* assertFullAccessPeerLink(caller);
+    return { urls: yield* readClientEndpointUrls };
+  });
+
+  const issue: PeerClientPairingIssuer["Service"]["issue"] = Effect.fn(
+    "PeerClientPairingIssuer.issue",
+  )(function* (caller, request) {
+    yield* assertFullAccessPeerLink(caller);
     const via = caller.label.startsWith(PeerLinks.LINK_CLIENT_NAME_PREFIX)
       ? caller.label.slice(PeerLinks.LINK_CLIENT_NAME_PREFIX.length)
       : caller.label;
@@ -145,10 +212,15 @@ const makeIssuer = Effect.gen(function* () {
         label: `${clientLabel} · via ${via}`,
       })
       .pipe(Effect.catchTags({ ManagedPolicyRefusedError: refusedByPolicy }));
-    return { credential: issued.credential, expiresAt: issued.expiresAt };
+    const clientUrls = yield* readClientEndpointUrls;
+    return {
+      credential: issued.credential,
+      expiresAt: issued.expiresAt,
+      ...(clientUrls.length > 0 ? { clientUrls } : {}),
+    };
   });
 
-  return PeerClientPairingIssuer.of({ issue });
+  return PeerClientPairingIssuer.of({ issue, clientEndpoints });
 });
 
 export const layerIssuer = Layer.effect(PeerClientPairingIssuer, makeIssuer);
@@ -225,14 +297,18 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.timeout(PeerLinks.probeTimeout(peer.url)),
-        Effect.map((issued): PeerLinkClientPairingResult => ({
-          type: "credential",
-          environmentId,
-          label: peer.link.label,
-          urls,
-          credential: issued.credential,
-          expiresAt: issued.expiresAt,
-        })),
+        Effect.map((issued): PeerLinkClientPairingResult => {
+          const clientUrls = sanitizeClientUrls(issued.clientUrls, urls);
+          return {
+            type: "credential",
+            environmentId,
+            label: peer.link.label,
+            urls,
+            ...(clientUrls.length > 0 ? { clientUrls } : {}),
+            credential: issued.credential,
+            expiresAt: issued.expiresAt,
+          };
+        }),
         // No cause is logged or returned: a response this version cannot read may hold the credential.
         Effect.catchTags({
           HttpClientError: () => Effect.succeed(unsupported("unreachable", peer.link.label)),

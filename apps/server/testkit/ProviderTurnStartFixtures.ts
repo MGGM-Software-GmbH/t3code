@@ -9,6 +9,9 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../src/config.ts";
+import * as FogBugzCaseGit from "../src/fogbugz/FogBugzCaseGit.ts";
+import { FogBugzService } from "../src/fogbugz/FogBugzService.ts";
+import * as WorkspaceFileSystem from "../src/workspace/WorkspaceFileSystem.ts";
 import * as GitManager from "../src/git/GitManager.ts";
 import * as GitWorkflow from "../src/git/GitWorkflowService.ts";
 import * as BackgroundCompactionService from "../src/orchestration-v2/BackgroundCompactionService.ts";
@@ -240,6 +243,18 @@ export const layerNoTaskFolders = isolateMemoMap(
 );
 
 export const layer = Layer.mergeAll(
+  Layer.mock(FogBugzCaseGit.FogBugzCaseGit)({
+    prepareTurn: () => Effect.succeed(null),
+    finishTurn: () => Effect.void,
+  }),
+  Layer.mock(FogBugzService)({
+    prepareTurnLink: ({ autoLink }) =>
+      Effect.succeed({ authenticated: false, linkedCase: null, autoLink, suppressed: false }),
+    thread: () => Effect.succeed(null),
+  }),
+  Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({
+    refreshReviewComments: ({ records }) => Effect.succeed([...records]),
+  }),
   BackgroundCompactionService.layer,
   layerNoScriptRunner,
   isolateMemoMap(

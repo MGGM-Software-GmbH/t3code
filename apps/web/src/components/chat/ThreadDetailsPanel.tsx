@@ -21,6 +21,7 @@ import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
+import { FogBugzThreadContext } from "../fogbugz/FogBugzThreadContext";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
@@ -362,6 +363,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           <>
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} />
+              {props.isServerThread && !props.draftId ? (
+                <FogBugzThreadContext
+                  key={props.threadId}
+                  threadRef={activeThreadRef}
+                  display="details"
+                />
+              ) : null}
 
               {/* Shown only when no section above has content, so an emptied card can be refilled.
                   `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon. */}

@@ -1,4 +1,5 @@
-import { ClientSettingsSchema } from "@t3tools/contracts/settings";
+import { StoredClientSettingsSchema } from "@t3tools/contracts/settings";
+
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -10,7 +11,7 @@ export const CLIENT_SETTINGS_FILE_NAME = "client-settings.json";
 const decodeClientSettingsDocument = Schema.decodeEffect(
   fromLenientJson(Schema.Record(Schema.String, Schema.Unknown)),
 );
-const decodeClientSettingsValue = Schema.decodeUnknownEffect(ClientSettingsSchema);
+const decodeClientSettingsValue = Schema.decodeUnknownEffect(StoredClientSettingsSchema);
 
 /** Decodes the file's `{ settings: {...} }` document or its flat legacy shape. */
 export const decodeClientSettingsJson = Effect.fnUntraced(function* (raw: string) {

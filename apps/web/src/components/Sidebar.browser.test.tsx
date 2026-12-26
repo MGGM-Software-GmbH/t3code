@@ -1,3 +1,4 @@
+import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -35,10 +36,12 @@ import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import { setTheme } from "../hooks/useTheme";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
+  useServerConfigs,
   readThreadShell,
   useProjects,
   useQuietThreadShells,
@@ -158,6 +161,7 @@ describe("sidebar header new thread", () => {
 });
 
 it("hides and restores an environment's threads and drafts from the project picker", async () => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: false });
   using stack = new DisposableStack();
   const style = document.createElement("style");
   style.textContent = appCss;
@@ -290,6 +294,11 @@ describe("sidebar numbered jumps", () => {
     const initial = useComposerDraftStore.getState();
     using stack = new DisposableStack();
     stack.defer(() => useComposerDraftStore.setState(initial, true));
+    useComposerDraftStore.setState({
+      draftsByThreadKey: {},
+      draftThreadsByThreadKey: {},
+      logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+    });
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
@@ -356,9 +365,324 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
 }
 
 describe("sidebar render isolation", () => {
+  it("keeps Working and Idle main-branch cards taller than Settled rows by default", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: true });
+    for (const section of ["working", "idle-recent", "idle-projects", "idle-project", "settled"]) {
+      const key = `t3code:sidebar:${section}-expanded`;
+      const previous = localStorage.getItem(key);
+      stack.defer(() =>
+        previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous),
+      );
+    }
+    const sidebarProject = project("Sample project");
+    const activeAt = "2026-01-03T00:00:00.000Z";
+    vi.setSystemTime(new Date(activeAt));
+    stack.defer(() => vi.useRealTimers());
+    const oldActivity = "2026-01-01T00:00:00.000Z";
+    const mainThread = (index: number, title: string) => ({
+      ...threadShell(sidebarProject.id, index),
+      title,
+      branch: "main",
+    });
+    vi.mocked(useProjects).mockReturnValue([sidebarProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...mainThread(101, "Working thread"),
+        runtime: {
+          status: "running",
+          activeRunId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "Codex",
+          lastError: null,
+          updatedAt: activeAt,
+        },
+      },
+      { ...mainThread(102, "Recent idle thread"), latestUserMessageAt: activeAt },
+      { ...mainThread(103, "Older idle thread"), latestUserMessageAt: oldActivity },
+      { ...mainThread(104, "Settled thread"), settledOverride: "settled", settledAt: activeAt },
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: sidebarProject.environmentId,
+        projectId: sidebarProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          sidebarProject.environmentId,
+          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    const sidebar = (layout: string) => (
+      <SidebarProvider key={layout}>
+        <div className="w-64">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>
+    );
+    await using screen = await render(sidebar("default"));
+    const expand = async (selector: string) => {
+      const toggle = screen.container.querySelector<HTMLButtonElement>(selector)!;
+      if (toggle.getAttribute("aria-expanded") === "false") await userEvent.click(toggle);
+    };
+    await expand('[data-sidebar-row="shelf:working"]');
+    await expand('[data-sidebar-row="shelf:idle-recent"]');
+    await expand('[data-sidebar-row="shelf:idle-projects"]');
+    await expand('[data-testid="sidebar-idle-project-toggle"]');
+    await expand('[data-sidebar-row="shelf:settled"]');
+    const row = (index: number) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row$=":thread-${index}"]`)!;
+    expect(row(101).dataset.sidebarParent).toBe("shelf:working");
+    expect(row(102).dataset.sidebarParent).toBe("shelf:idle-recent");
+    expect(row(103).dataset.sidebarParent).toMatch(/^idle-project:/);
+    expect(row(104).dataset.sidebarParent).toBe("shelf:settled");
+    const settledHeight = row(104).getBoundingClientRect().height;
+    for (const index of [101, 102, 103]) {
+      expect(row(index).getBoundingClientRect().height, `thread-${index}`).toBeGreaterThan(
+        settledHeight + 10,
+      );
+    }
+    __setClientSettingsForTests({
+      ...getClientSettings(),
+      sidebarRowLayout: {
+        top: ["projectIcon", "title", "spacer", "time"],
+        middle: [],
+        bottom: [],
+        hidden: [
+          "projectName",
+          "environment",
+          "branch",
+          "terminals",
+          "subagents",
+          "pullRequest",
+          "issues",
+          "agents",
+        ],
+      },
+    });
+    await screen.rerender(sidebar("custom"));
+    for (const index of [101, 102, 103]) {
+      expect(row(index).getBoundingClientRect().height, `thread-${index}`).toBe(settledHeight);
+    }
+  });
+
+  it("starts idle project groups collapsed and remembers explicit expansion across mounts", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: true });
+    const storageKeys = [
+      "t3code:sidebar:idle-projects-expanded",
+      "t3code:sidebar:idle-project-expanded",
+    ];
+    for (const key of storageKeys) {
+      const previous = localStorage.getItem(key);
+      stack.defer(() =>
+        previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous),
+      );
+      localStorage.removeItem(key);
+    }
+    localStorage.setItem(storageKeys[0]!, "true");
+    const idleProject = project("idle-collapse");
+    vi.mocked(useProjects).mockReturnValue([idleProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...threadShell(idleProject.id, 99),
+        latestUserMessageAt: "2026-01-01T00:00:00.000Z",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        latestRun: null,
+      },
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: idleProject.environmentId, projectId: idleProject.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    const sidebar = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    );
+    {
+      await using screen = await render(sidebar());
+      const group = screen.getByTestId("sidebar-idle-project-toggle");
+      await expect.element(group).toHaveAttribute("aria-expanded", "false");
+      await expect
+        .element(screen.getByText("Thread 99", { exact: true }).first())
+        .not.toBeInTheDocument();
+      await userEvent.click(group);
+      await expect.element(group).toHaveAttribute("aria-expanded", "true");
+      await expect
+        .element(screen.getByText("Thread 99", { exact: true }).first())
+        .toBeInTheDocument();
+    }
+    {
+      await using screen = await render(sidebar());
+      await expect
+        .element(screen.getByTestId("sidebar-idle-project-toggle"))
+        .toHaveAttribute("aria-expanded", "true");
+      await userEvent.click(screen.getByTestId("sidebar-idle-project-toggle"));
+    }
+    {
+      await using screen = await render(sidebar());
+      await expect
+        .element(screen.getByTestId("sidebar-idle-project-toggle"))
+        .toHaveAttribute("aria-expanded", "false");
+    }
+  });
+
+  it("places old parents into Working, Idle 24h, and Idle Projects using rolled-up child activity", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: true,
+      sidebarWorkingShelfEnabled: true,
+    });
+    vi.setSystemTime(new Date("2026-12-07T08:40:00.000Z"));
+    stack.defer(() => vi.useRealTimers());
+    const storageKeys = [
+      "t3code:sidebar:working-expanded",
+      "t3code:sidebar:idle-recent-expanded",
+      "t3code:sidebar:idle-projects-expanded",
+      "t3code:sidebar:idle-project-expanded",
+    ];
+    for (const key of storageKeys) {
+      const previous = localStorage.getItem(key);
+      stack.defer(() =>
+        previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous),
+      );
+      localStorage.removeItem(key);
+    }
+
+    const osiProject = { ...project("osi-rest-api"), title: "osi-rest-api" };
+    const workingChildParent = {
+      ...threadShell(osiProject.id, 1),
+      title: "Side chat currently running",
+      branch: "arbeitskreis-plattform",
+      createdAt: "2026-12-01T08:40:00.000Z",
+      updatedAt: "2026-12-01T08:40:00.000Z",
+      latestUserMessageAt: "2026-12-01T08:40:00.000Z",
+      latestChildActivityAt: "2026-12-07T08:39:00.000Z",
+      hasWorkingChild: true,
+      latestRun: null,
+      runtime: null,
+    };
+    const recentChildParent = {
+      ...threadShell(osiProject.id, 2),
+      title: "Kommentar-Detailpanel",
+      branch: "arbeitskreis-plattform",
+      createdAt: "2026-12-01T08:40:00.000Z",
+      updatedAt: "2026-12-01T08:40:00.000Z",
+      latestUserMessageAt: "2026-12-05T08:40:00.000Z",
+      latestChildActivityAt: "2026-12-07T08:25:00.000Z",
+      latestRun: null,
+      runtime: null,
+    };
+    const olderChildParent = {
+      ...threadShell(osiProject.id, 3),
+      title: "Older subagent thread",
+      branch: "arbeitskreis-plattform",
+      createdAt: "2026-12-01T08:40:00.000Z",
+      updatedAt: "2026-12-01T08:40:00.000Z",
+      latestUserMessageAt: "2026-12-02T08:40:00.000Z",
+      latestChildActivityAt: "2026-12-05T08:40:00.000Z",
+      latestRun: null,
+      runtime: null,
+    };
+    vi.mocked(useProjects).mockReturnValue([osiProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      workingChildParent,
+      recentChildParent,
+      olderChildParent,
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: osiProject.environmentId, projectId: osiProject.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="w-80">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    const expand = async (selector: string) => {
+      const toggle = screen.container.querySelector<HTMLButtonElement>(selector);
+      expect(toggle).not.toBeNull();
+      if (toggle?.getAttribute("aria-expanded") === "false") await userEvent.click(toggle);
+    };
+    await expand('[data-sidebar-row="shelf:working"]');
+    await expand('[data-sidebar-row="shelf:idle-recent"]');
+    await expand('[data-sidebar-row="shelf:idle-projects"]');
+
+    const idleProjectToggle = screen.getByTestId("sidebar-idle-project-toggle");
+    await expect.element(idleProjectToggle).toBeVisible();
+    expect(idleProjectToggle.element().textContent).toContain("osi-rest-api");
+    expect(idleProjectToggle.element().textContent).toContain("2d");
+    await expand('[data-testid="sidebar-idle-project-toggle"]');
+
+    const rowFor = (title: string) =>
+      Array.from(screen.container.querySelectorAll<HTMLElement>("[data-sidebar-row]")).find((row) =>
+        row.textContent?.includes(title),
+      );
+    await expect
+      .poll(() => rowFor("Side chat currently running")?.getAttribute("data-sidebar-parent"))
+      .toBe("shelf:working");
+    expect(rowFor("Kommentar-Detailpanel")?.getAttribute("data-sidebar-parent")).toBe(
+      "shelf:idle-recent",
+    );
+    expect(rowFor("Kommentar-Detailpanel")?.textContent).toContain("15m");
+    expect(rowFor("Older subagent thread")?.getAttribute("data-sidebar-parent")).toMatch(
+      /^idle-project:/,
+    );
+    expect(rowFor("Older subagent thread")?.textContent).toContain("2d");
+  });
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads
   it("does not re-render thread rows when a quick Mod shortcut opens and focuses the terminal", async () => {
     using stack = new DisposableStack();
+    const initialDrafts = useComposerDraftStore.getState();
+    stack.defer(() => useComposerDraftStore.setState(initialDrafts, true));
+    useComposerDraftStore.setState({
+      draftsByThreadKey: {},
+      draftThreadsByThreadKey: {},
+      logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+    });
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: false });
     const activeProject = project("active");
     const threads = Array.from({ length: 5 }, (_, index) => threadShell(activeProject.id, index));
     const routeThreadRef: ScopedThreadRef = {
@@ -486,7 +810,11 @@ describe("sidebar render isolation", () => {
 
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarProjectSortOrder: "manual" });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: false,
+      sidebarProjectSortOrder: "manual",
+    });
 
     const previousScopeKeys = useUiStateStore.getState().sidebarProjectScopeKeys;
     useUiStateStore.getState().setSidebarProjectScopeKeys([]);
@@ -645,7 +973,11 @@ describe("sidebar render isolation", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarWorkingShelfEnabled: false,
+      mggmThreadSidebarEnabled: false,
+    });
 
     const activeProject = project("active");
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
@@ -738,7 +1070,7 @@ describe("sidebar render isolation", () => {
       environmentId: settledThread.environmentId,
       input: { threadId: settledThread.id },
     });
-    await expect.element(row(2)).toHaveAttribute("aria-current", "page");
+    await expect.element(row(1)).toHaveAttribute("aria-current", "page");
   });
 
   it("only re-renders the search results whose highlight changes", async () => {
@@ -808,7 +1140,11 @@ describe("sidebar settle sweep", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarWorkingShelfEnabled: false,
+      mggmThreadSidebarEnabled: false,
+    });
 
     const activeProject = project("active");
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
@@ -876,6 +1212,10 @@ describe("sidebar settle sweep", () => {
 describe("sidebar thread click", () => {
   // regression: #40715 macOS counts quick clicks on different rows, so the next row got detail 2 and was ignored
   it("opens another thread when the click arrives with a double-click count", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: false });
     const activeProject = project("active");
     const threads = [threadShell(activeProject.id, 0), threadShell(activeProject.id, 1)];
     const routeThreadRef: ScopedThreadRef = {
@@ -1342,7 +1682,11 @@ describe("sidebar thread card layout", () => {
     stack.defer(() => style.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarRowLayout: layout });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: false,
+      sidebarRowLayout: layout,
+    });
     const shortProject = project("web");
     const longName = "a-project-name-long-enough-to-crowd-any-line-it-is-placed-on";
     const remoteId = EnvironmentId.make("remote");
@@ -1632,6 +1976,9 @@ describe("sidebar thread group collapse", () => {
   // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
   it("expands a group in Snoozed without collapsing it in Active", async () => {
     using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: false });
     for (const key of ["t3code:sidebar:collapsed-groups", "t3code:sidebar:snoozed-expanded"]) {
       const previous = window.localStorage.getItem(key);
       stack.defer(() =>
@@ -1701,6 +2048,7 @@ describe("sidebar thread group rows", () => {
     const previousSettings = getClientSettings();
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: false,
       sidebarRowLayout: { hidden: ["projectIcon"] },
     });
     await using _restore = {
@@ -1735,6 +2083,7 @@ describe("sidebar thread group rows", () => {
 
 describe("sidebar thread hover card", () => {
   it("lays a right-to-left machine name out right to left", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: false });
     using stack = new DisposableStack();
     const activeProject = project("active");
     const machineName = "حاسوب المكتب الرئيسي في الطابق الثاني";
@@ -1765,6 +2114,7 @@ describe("sidebar thread hover card", () => {
 describe("sidebar thread project name", () => {
   // regression: #57096 a thread in a repository's subfolder project showed the repository's name
   it("names a subfolder project, not its repository group, on the thread row", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, mggmThreadSidebarEnabled: false });
     const repositoryIdentity = {
       canonicalKey: "github.com/example-org/demo-repo",
       locator: {
@@ -1802,5 +2152,452 @@ describe("sidebar thread project name", () => {
     await expect
       .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
       .toBeInTheDocument();
+  });
+});
+
+describe("sidebar MGGM theme title shades", () => {
+  it("uses the theme text color for Idle 24h and uniform non-active shades in Working", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    setTheme("mggm-dark");
+    stack.defer(() => setTheme("system"));
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: true,
+      sidebarWorkingShelfEnabled: true,
+    });
+    const previousWorkingExpanded = window.localStorage.getItem("t3code:sidebar:working-expanded");
+    window.localStorage.setItem("t3code:sidebar:working-expanded", "true");
+    stack.defer(() => {
+      if (previousWorkingExpanded === null) {
+        window.localStorage.removeItem("t3code:sidebar:working-expanded");
+      } else {
+        window.localStorage.setItem("t3code:sidebar:working-expanded", previousWorkingExpanded);
+      }
+    });
+
+    const nowMs = Date.parse("2026-12-07T12:00:00.000Z");
+    vi.setSystemTime(new Date(nowMs));
+    stack.defer(() => vi.useRealTimers());
+    vi.mocked(useNowMinute).mockReturnValue("2026-12-07T12:00");
+    stack.defer(() => vi.mocked(useNowMinute).mockRestore());
+    const isoAgo = (minutes: number) => new Date(nowMs - minutes * 60_000).toISOString();
+    const now = isoAgo(0);
+
+    const activeProject = project("ops");
+    const workingActive = makeThreadFixture({
+      id: ThreadId.make("working-active"),
+      projectId: activeProject.id,
+      title: "Working active thread",
+      createdAt: isoAgo(15),
+      updatedAt: now,
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-active"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: now,
+      },
+      latestRun: {
+        runId: RunId.make("run-active"),
+        status: "running",
+        requestedAt: isoAgo(5),
+        startedAt: isoAgo(5),
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    const workingRunning = makeThreadFixture({
+      id: ThreadId.make("working-running"),
+      projectId: activeProject.id,
+      title: "Working running thread",
+      createdAt: isoAgo(20),
+      updatedAt: isoAgo(2),
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-bg"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: isoAgo(2),
+      },
+      latestRun: {
+        runId: RunId.make("run-bg"),
+        status: "running",
+        requestedAt: isoAgo(6),
+        startedAt: isoAgo(6),
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    const workingWaiting = makeThreadFixture({
+      id: ThreadId.make("working-waiting"),
+      projectId: activeProject.id,
+      title: "Working waiting thread",
+      createdAt: isoAgo(25),
+      updatedAt: isoAgo(3),
+      blockedOnThreadWait: true,
+      runtime: {
+        status: "running",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: isoAgo(3),
+      },
+      pendingBackgroundTasks: [
+        {
+          taskId: "bg-1",
+          description: "Wait for test run",
+          kind: "monitor",
+        },
+      ],
+      latestRun: {
+        runId: RunId.make("run-wait"),
+        status: "completed",
+        requestedAt: isoAgo(15),
+        startedAt: isoAgo(15),
+        completedAt: isoAgo(10),
+        assistantMessageId: null,
+      },
+    });
+    const idleUnread = makeThreadFixture({
+      id: ThreadId.make("idle-unread"),
+      projectId: activeProject.id,
+      title: "Idle 24h unread thread",
+      createdAt: isoAgo(120),
+      updatedAt: isoAgo(60),
+      lastVisitedAt: isoAgo(90),
+      runtime: null,
+      latestRun: {
+        runId: RunId.make("run-unread"),
+        status: "completed",
+        requestedAt: isoAgo(80),
+        startedAt: isoAgo(80),
+        completedAt: isoAgo(60),
+        assistantMessageId: null,
+      },
+    });
+    const idleRead = makeThreadFixture({
+      id: ThreadId.make("idle-read"),
+      projectId: activeProject.id,
+      title: "Idle 24h read thread",
+      createdAt: isoAgo(180),
+      updatedAt: isoAgo(120),
+      lastVisitedAt: isoAgo(110),
+      runtime: null,
+      latestRun: {
+        runId: RunId.make("run-read"),
+        status: "completed",
+        requestedAt: isoAgo(140),
+        startedAt: isoAgo(140),
+        completedAt: isoAgo(120),
+        assistantMessageId: null,
+      },
+    });
+    const activeRef = scopeThreadRef(workingActive.environmentId, workingActive.id);
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      workingActive,
+      workingRunning,
+      workingWaiting,
+      idleUnread,
+      idleRead,
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: activeRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: activeRef,
+    });
+    stack.defer(() => vi.mocked(useProjects).mockRestore());
+    stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+    stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
+    stack.defer(() => vi.mocked(useHandleNewThread).mockRestore());
+
+    await page.viewport(360, 720);
+    await using screen = await render(
+      <SidebarProvider>
+        <div
+          data-app-sidebar=""
+          className="flex h-[700px] w-72 min-w-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground"
+        >
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    const activeTitle = screen.getByText("Working active thread", { exact: true }).element();
+    const runningTitle = screen.getByText("Working running thread", { exact: true }).element();
+    const waitingTitle = screen.getByText("Working waiting thread", { exact: true }).element();
+    const unreadTitle = screen.getByText("Idle 24h unread thread", { exact: true }).element();
+    const readTitle = screen.getByText("Idle 24h read thread", { exact: true }).element();
+
+    const probe = document.createElement("span");
+    probe.className = "text-foreground";
+    document.body.append(probe);
+    stack.defer(() => probe.remove());
+    const themeTextColor = getComputedStyle(probe).color;
+
+    expect(getComputedStyle(activeTitle).color).toBe(themeTextColor);
+    expect(getComputedStyle(unreadTitle).color).toBe(themeTextColor);
+
+    const runningRow = runningTitle.closest<HTMLElement>("[role='button']")!;
+    const waitingRow = waitingTitle.closest<HTMLElement>("[role='button']")!;
+    expect(getComputedStyle(runningRow).opacity).toBe("1");
+    expect(getComputedStyle(waitingRow).opacity).toBe("1");
+    expect(getComputedStyle(runningTitle).color).toBe(getComputedStyle(waitingTitle).color);
+    expect(getComputedStyle(runningTitle).color).toBe(getComputedStyle(readTitle).color);
+
+    await page.screenshot({ path: ".t3/mggm-sidebar-working-idle-colors.png" });
+  });
+
+  it("shows wide host labels in MGGM rows only when multiple environments are present", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    setTheme("mggm-dark");
+    stack.defer(() => setTheme("system"));
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      mggmThreadSidebarEnabled: true,
+      sidebarWorkingShelfEnabled: true,
+      sidebarRowLayout: {},
+    });
+    for (const section of ["working", "idle-recent", "idle-projects"]) {
+      const key = `t3code:sidebar:${section}-expanded`;
+      const previous = localStorage.getItem(key);
+      stack.defer(() =>
+        previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous),
+      );
+      localStorage.setItem(key, "true");
+    }
+    const idleProjectExpandedKey = "t3code:sidebar:idle-project-expanded";
+    const previousIdleProjectExpanded = localStorage.getItem(idleProjectExpandedKey);
+    stack.defer(() =>
+      previousIdleProjectExpanded === null
+        ? localStorage.removeItem(idleProjectExpandedKey)
+        : localStorage.setItem(idleProjectExpandedKey, previousIdleProjectExpanded),
+    );
+    localStorage.removeItem(idleProjectExpandedKey);
+
+    const activeAt = "2026-01-03T12:00:00.000Z";
+    const oldActivity = "2026-01-01T12:00:00.000Z";
+    vi.setSystemTime(new Date(activeAt));
+    stack.defer(() => vi.useRealTimers());
+    vi.mocked(useNowMinute).mockReturnValue("2026-01-03T12:00");
+    stack.defer(() => vi.mocked(useNowMinute).mockRestore());
+
+    const localEnvId = EnvironmentId.make("local");
+    const remoteEnvId = EnvironmentId.make("remote-spark");
+    const localProject = { ...project("ops-local"), environmentId: localEnvId, title: "ops" };
+    const remoteProject = {
+      ...project("ops-remote"),
+      environmentId: remoteEnvId,
+      title: "ops",
+    };
+
+    const singleHostThreads = [
+      makeThreadFixture({
+        environmentId: localEnvId,
+        id: ThreadId.make("mggm-host-working"),
+        projectId: localProject.id,
+        title: "Working main thread",
+        branch: "main",
+        latestUserMessageAt: activeAt,
+        runtime: {
+          status: "running",
+          activeRunId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "Codex",
+          lastError: null,
+          updatedAt: activeAt,
+        },
+      }),
+      makeThreadFixture({
+        environmentId: localEnvId,
+        id: ThreadId.make("mggm-host-pinned"),
+        projectId: localProject.id,
+        title: "Pinned branchless thread",
+        branch: null,
+        pinnedAt: activeAt,
+        latestUserMessageAt: activeAt,
+      }),
+      makeThreadFixture({
+        environmentId: localEnvId,
+        id: ThreadId.make("mggm-host-idle-feature"),
+        projectId: localProject.id,
+        title: "Idle feature branch thread",
+        branch: "feat/host-badge",
+        latestUserMessageAt: activeAt,
+      }),
+      makeThreadFixture({
+        environmentId: localEnvId,
+        id: ThreadId.make("mggm-host-idle-branchless"),
+        projectId: localProject.id,
+        title: "Idle branchless thread",
+        branch: null,
+        latestUserMessageAt: activeAt,
+      }),
+      makeThreadFixture({
+        environmentId: localEnvId,
+        id: ThreadId.make("mggm-host-idle-project"),
+        projectId: localProject.id,
+        title: "Older idle project thread",
+        branch: "main",
+        latestUserMessageAt: oldActivity,
+      }),
+    ];
+
+    const multiHostThreads = [
+      singleHostThreads[0]!,
+      {
+        ...singleHostThreads[1]!,
+        environmentId: remoteEnvId,
+        projectId: remoteProject.id,
+        branch: "main",
+      },
+      {
+        ...singleHostThreads[2]!,
+        environmentId: remoteEnvId,
+        projectId: remoteProject.id,
+      },
+      singleHostThreads[3]!,
+      {
+        ...singleHostThreads[4]!,
+        environmentId: remoteEnvId,
+        projectId: remoteProject.id,
+      },
+    ];
+
+    const serverConfig = {
+      environment: { capabilities: {} },
+    } as unknown as EnvironmentServerConfig;
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [localEnvId, serverConfig],
+        [remoteEnvId, serverConfig],
+      ]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: localEnvId, projectId: localProject.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: localEnvId, label: "Workstation" },
+    ]);
+    vi.mocked(useProjects).mockReturnValue([localProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(singleHostThreads);
+    stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+    stack.defer(() => vi.mocked(useProjects).mockRestore());
+    stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+    stack.defer(() => vi.mocked(useServerConfigs).mockRestore());
+    stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
+    stack.defer(() => vi.mocked(useHandleNewThread).mockRestore());
+
+    const sidebar = (key: string) => (
+      <SidebarProvider key={key}>
+        <div
+          data-app-sidebar=""
+          className="flex h-[760px] w-64 min-w-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground"
+        >
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>
+    );
+
+    await using screen = await render(sidebar("single"));
+    const idleProjectToggle = screen.container.querySelector<HTMLButtonElement>(
+      '[data-testid="sidebar-idle-project-toggle"]',
+    )!;
+    if (idleProjectToggle.getAttribute("aria-expanded") === "false") {
+      await userEvent.click(idleProjectToggle);
+    }
+    const cardOf = (threadId: string) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row$=":${threadId}"] > div`)!;
+
+    // Single host: none of the MGGM cards show a host label, including branchless threads.
+    for (const thread of singleHostThreads) {
+      expect(cardOf(thread.id).textContent, `single host ${thread.id}`).not.toContain(
+        "Workstation",
+      );
+    }
+
+    // Multiple hosts: every MGGM card shows its host label in the bottom line without overflow.
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: localEnvId, label: "Workstation" },
+      { environmentId: remoteEnvId, label: "spark-d933" },
+    ]);
+    vi.mocked(useProjects).mockReturnValue([localProject, remoteProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(multiHostThreads);
+    await screen.rerender(sidebar("multi"));
+
+    const multiIdleProjectToggle = screen.container.querySelector<HTMLButtonElement>(
+      '[data-testid="sidebar-idle-project-toggle"]',
+    )!;
+    if (multiIdleProjectToggle.getAttribute("aria-expanded") === "false") {
+      await userEvent.click(multiIdleProjectToggle);
+    }
+
+    const expectedHosts: ReadonlyArray<readonly [string, string]> = [
+      ["mggm-host-working", "Workstation"],
+      ["mggm-host-pinned", "spark-d933"],
+      ["mggm-host-idle-feature", "spark-d933"],
+      ["mggm-host-idle-branchless", "Workstation"],
+      ["mggm-host-idle-project", "spark-d933"],
+    ];
+    for (const [threadId, expectedHost] of expectedHosts) {
+      const card = cardOf(threadId);
+      expect(card.textContent, `multi host ${threadId}`).toContain(expectedHost);
+      expect(overflowingParts(card), `multi host overflow ${threadId}`).toEqual([]);
+    }
+    expect(cardOf("mggm-host-idle-feature").textContent).toContain("feat/host-badge");
+    await page.screenshot({ path: ".t3/mggm-sidebar-multihost-desktop.png" });
+
+    // Stored custom layout overrides the MGGM default and hides hosts when configured to do so.
+    __setClientSettingsForTests({
+      ...getClientSettings(),
+      sidebarRowLayout: {
+        top: ["projectIcon", "projectName", "spacer", "time"],
+        middle: ["title"],
+        bottom: ["spacer", "agents"],
+        hidden: [
+          "environment:wide",
+          "branch:wide",
+          "terminals",
+          "subagents",
+          "pullRequest",
+          "issues",
+        ],
+      },
+    });
+    await screen.rerender(sidebar("custom-hidden"));
+    for (const [threadId, expectedHost] of expectedHosts) {
+      expect(cardOf(threadId).textContent, `custom hidden ${threadId}`).not.toContain(expectedHost);
+    }
   });
 });

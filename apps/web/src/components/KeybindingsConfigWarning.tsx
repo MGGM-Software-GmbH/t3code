@@ -1,4 +1,5 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { editorFailure } from "~/editorFailure";
+import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
@@ -21,8 +22,8 @@ export function KeybindingsConfigWarning({
   configPath: string | null;
   availableEditors: readonly EditorId[];
 }) {
-  const m = useMessages();
   const gt = useGT();
+  const m = useMessages();
   const canOpenEditor = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useOpenInPreferredEditor(environmentId, availableEditors);
 
@@ -37,13 +38,13 @@ export function KeybindingsConfigWarning({
           onClick={async () => {
             if (!configPath) return;
             const result = await openInEditor(configPath);
-            if (result._tag === "Success") return;
+            if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
             const error = squashAtomCommandFailure(result);
             toastManager.add(
               stackedThreadToast({
                 type: "error",
                 title: gt`Unable to open keybindings file`,
-                description: thrownErrorMessage(error, m) ?? gt`Unknown error opening file.`,
+                description: editorFailure(error, m),
               }),
             );
           }}

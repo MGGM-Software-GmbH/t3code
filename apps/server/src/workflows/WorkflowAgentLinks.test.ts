@@ -90,6 +90,7 @@ const peer = (answers: Record<string, ReadonlyArray<unknown>>, disabledByOrg?: s
             const answer = left.get(input.tool)?.shift();
             return isFailure(answer) ? Effect.fail(answer) : decodeAnswer(input.success, answer);
           }),
+        keepAlive: () => Effect.void,
       }),
     ),
     peerLinksLayer(disabledByOrg),

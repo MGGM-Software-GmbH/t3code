@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER_INSTANCE_CONFIGS } from "@t3tools/contracts/settings";
 import * as Function from "effect/Function";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
@@ -41,6 +42,11 @@ export interface ProviderInstanceEntry {
   readonly enabled: boolean;
   readonly installed: boolean;
   readonly status: ServerProviderState;
+  /**
+   * True for a shipped preset or the default instance for its driver kind,
+   * whose instance id equals `defaultInstanceIdForDriver(driverKind)`.
+   * The settings panel and picker sort defaults before customs.
+   */
   readonly isDefault: boolean;
   readonly isAvailable: boolean;
   readonly snapshot: ServerProvider;
@@ -64,6 +70,17 @@ function isProviderInstanceHealthy(entry: ProviderInstanceEntry): boolean {
   return entry.enabled && entry.isAvailable && isProviderSnapshotHealthy(readinessSnapshot(entry));
 }
 
+/** Shipped presets share the default instances' ordering and reset behavior. */
+function isDefaultProviderInstance(
+  instanceId: ProviderInstanceId,
+  driverKind: ProviderDriverKind,
+): boolean {
+  return (
+    instanceId === defaultInstanceIdForDriver(driverKind) ||
+    DEFAULT_PROVIDER_INSTANCE_CONFIGS[instanceId]?.driver === driverKind
+  );
+}
+
 export function isProviderInstancePickerReady(entry: ProviderInstanceEntry): boolean {
   return (
     entry.enabled && entry.isAvailable && isProviderSnapshotPickerReady(readinessSnapshot(entry))
@@ -74,14 +91,17 @@ export function isProviderInstancePickerVisible(entry: ProviderInstanceEntry): b
   return entry.enabled;
 }
 
+/**
+ * Preserve server ordering, including shipped presets and explicit instances.
+ * Callers that want the default first use sortProviderInstanceEntries.
+ */
 export function deriveProviderInstanceEntries(
   providers: ReadonlyArray<ServerProvider>,
 ): ReadonlyArray<ProviderInstanceEntry> {
   return providers.map((snapshot) => {
     const instanceId = snapshot.instanceId;
     const driverKind = snapshot.driver;
-    const defaultId = defaultInstanceIdForDriver(driverKind);
-    const isDefault = instanceId === defaultId;
+    const isDefault = isDefaultProviderInstance(instanceId, driverKind);
     return {
       instanceId,
       driverKind,

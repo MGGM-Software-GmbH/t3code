@@ -6,6 +6,7 @@ import { useEffect } from "react";
 
 import { startBackgroundThreadAnnouncements } from "./components/BackgroundThreadAnnouncer";
 import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
+import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
 import { startLegacyThreadMigrationToast } from "./components/LegacyThreadMigrationToast";
 import { startPermissionUpdateNotices } from "./components/PermissionUpdateNotice";
 import { startGuideRunNotifications } from "./components/pullRequest/guide/PullRequestGuideRunCoordinator";
@@ -18,6 +19,7 @@ import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
+import { PdSecretsProvider } from "./components/sidebar/PdSecretsControl";
 import type { AppRouter } from "./router";
 
 function AppNotifications({ router }: { readonly router: AppRouter }) {
@@ -29,6 +31,7 @@ function AppNotifications({ router }: { readonly router: AppRouter }) {
       installCommandPaletteCommands(router, { messages: m }),
       startBackgroundThreadAnnouncements(appAtomRegistry, router, m),
       startHostFreezeToasts(m),
+      startSlowRpcRequestToasts(m),
       startLegacyThreadMigrationToast(m),
       startPermissionUpdateNotices(router, m),
       startGuideRunNotifications(appAtomRegistry, router, m),
@@ -46,10 +49,12 @@ export function AppRoot({ router }: { readonly router: AppRouter }) {
   return (
     <I18nProvider>
       <AppAtomRegistryProvider>
-        <AppNotifications router={router} />
-        <RouterProvider router={router} />
-        <ElectronBrowserHost />
-        <QuitHoldOverlay />
+        <PdSecretsProvider>
+          <AppNotifications router={router} />
+          <RouterProvider router={router} />
+          <ElectronBrowserHost />
+          <QuitHoldOverlay />
+        </PdSecretsProvider>
       </AppAtomRegistryProvider>
     </I18nProvider>
   );

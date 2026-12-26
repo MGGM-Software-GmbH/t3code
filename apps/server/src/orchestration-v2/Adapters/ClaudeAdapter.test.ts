@@ -703,10 +703,12 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       nativeThreadId: "native-permission-override",
       resume: false,
       cwd: "/workspace",
+      workspaceDirectories: ["/case-files/42/repo"],
       permissionMode: "default",
       settings: { ...AUTO_COMPACT_CLAUDE_SETTINGS, launchArgs },
     });
     assert.equal(options.permissionMode, expected);
+    assert.deepEqual(options.additionalDirectories, ["/workspace", "/case-files/42/repo"]);
     assert.isUndefined(options.extraArgs?.["permission-mode"]);
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
@@ -722,6 +724,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         extraRoots: ["/repos/api"],
       },
       attachmentsDir: "/attachments",
+      workspaceDirectories: ["/case-files/42/repo"],
       settings: {
         ...AUTO_COMPACT_CLAUDE_SETTINGS,
         launchArgs:
@@ -732,6 +735,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       "/workspace",
       "/repos/api",
       "/attachments",
+      "/case-files/42/repo",
       "../apps",
       "../lib",
       "/shared",

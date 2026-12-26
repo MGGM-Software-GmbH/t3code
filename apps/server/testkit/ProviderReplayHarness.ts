@@ -31,6 +31,9 @@ import * as ProjectSetupScriptRunner from "../src/project/ProjectSetupScriptRunn
 import * as WorktreeSetupTracker from "../src/project/WorktreeSetupTracker.ts";
 import * as ProviderInstallationGate from "../src/provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../src/provider/ProviderInstanceRegistry.ts";
+import * as FogBugzCaseGit from "../src/fogbugz/FogBugzCaseGit.ts";
+import { FogBugzService } from "../src/fogbugz/FogBugzService.ts";
+import * as WorkspaceFileSystem from "../src/workspace/WorkspaceFileSystem.ts";
 import * as ServerSettings from "../src/serverSettings.ts";
 import * as SourceControlProviderRegistry from "../src/sourceControl/SourceControlProviderRegistry.ts";
 import * as TextGeneration from "../src/textGeneration/TextGeneration.ts";
@@ -217,6 +220,12 @@ export interface ProviderReplayLayerOptions {
   >;
   /** Answers title generation; a test that queues one and leaves this out fails loudly. */
   readonly textGeneration?: Partial<TextGeneration.TextGeneration["Service"]>;
+  /** Optional overrides for fork FogBugz / review-comment services during turn start. */
+  readonly fogbugzCaseGit?: Layer.Layer<FogBugzCaseGit.FogBugzCaseGit>;
+  readonly fogbugzService?: Layer.Layer<FogBugzService>;
+  readonly workspaceFileSystem?: Layer.Layer<WorkspaceFileSystem.WorkspaceFileSystem>;
+  /** Optional FileSystem override for testing workspace accessibility failures. */
+  readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
   /**
    * Provides `ProviderContinuationRequests` in place of the live queue, such as to record what the
    * orchestrator offers. It is a reference, so the layer's type cannot name it.
@@ -432,7 +441,14 @@ export function layerWithRegistry<Error>(
         }),
       ),
     ),
-    Layer.provide(ProviderTurnStartServiceTestkit.layer),
+    Layer.provide(
+      Layer.mergeAll(
+        ProviderTurnStartServiceTestkit.layer,
+        ...(options.fogbugzCaseGit ? [options.fogbugzCaseGit] : []),
+        ...(options.fogbugzService ? [options.fogbugzService] : []),
+        ...(options.workspaceFileSystem ? [options.workspaceFileSystem] : []),
+      ),
+    ),
     Layer.provide(
       Layer.mergeAll(
         options.providerInstances === undefined
@@ -453,7 +469,13 @@ export function layerWithRegistry<Error>(
       ),
     ),
     Layer.provide(options.databaseLayer ?? SqlitePersistence.layerMemory),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        ...(options.fileSystem ? [options.fileSystem] : []),
+      ),
+    ),
   );
 
   if (options.runEffectWorker === false) {

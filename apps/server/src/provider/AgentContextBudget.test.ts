@@ -1,4 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { FogBugzCaseGit } from "../fogbugz/FogBugzCaseGit.ts";
+import { PdSecrets } from "../environment/PdSecrets.ts";
+import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
+import { FogBugzService } from "../fogbugz/FogBugzService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -163,6 +167,10 @@ const layerCloudManagedEndpointRuntime = Layer.succeed(
 );
 
 const layerRoot = Layer.mergeAll(
+  Layer.mock(FogBugzService)({}),
+  Layer.mock(FogBugzCaseGit)({}),
+  Layer.mock(PdSecrets)({}),
+  Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({}),
   NodeServices.layer,
   NodeCrypto.layer,
   layerOfflineHttpClient,

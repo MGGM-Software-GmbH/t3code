@@ -1,3 +1,4 @@
+import { resolveSidebarRowStatus } from "./Sidebar.logic";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
@@ -17,9 +18,15 @@ import {
   resolveScopedNewThreadProjectRef,
   deleteSelectedThreadEntries,
   getFallbackThreadIdAfterDelete,
+  groupIdleSidebarThreads,
+  orderThreadsWithFogBugzCaseFolders,
+  belongsInSidebarWorkingShelf,
+  isSidebarEnvironmentDisconnected,
+  resolveSidebarThreadActivityTimestamp,
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
   resolveThreadStatusPill,
+  resolveWorkingShelfThreads,
   resolveSidebarDropTarget,
   sidebarMarkerId,
   planSidebarGroupMove,
@@ -28,6 +35,7 @@ import {
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
   shouldNavigateAfterThreadPark,
+  type FogBugzThreadFallZuordnung,
   type SidebarListItem,
   type SidebarListMarker,
   type SidebarSection,
@@ -36,6 +44,7 @@ import {
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { buildFogBugzCaseFolderOutlines } from "./sidebar/fogbugzCaseFolders";
 import {
   activeThreadSortKey,
   sortActiveThreadsByOrderKey,
@@ -279,6 +288,213 @@ function makeThread(overrides: ThreadFixtureOverrides = {}): Thread {
   });
 }
 
+describe("groupIdleSidebarThreads", () => {
+  const now = Date.parse("2026-03-10T12:00:00.000Z");
+  const thread = (id: string, updatedAt: string, projectId = "project-1") =>
+    makeThread({
+      id: ThreadId.make(id),
+      projectId: ProjectId.make(projectId),
+      createdAt: "2026-03-01T00:00:00.000Z",
+      updatedAt,
+    });
+  const projects = [
+    {
+      projectKey: "zebra",
+      displayName: "Zebra",
+      memberProjectRefs: [
+        { environmentId: localEnvironmentId, projectId: ProjectId.make("project-2") },
+      ],
+    },
+    {
+      projectKey: "alpha",
+      displayName: "Alpha",
+      memberProjectRefs: [
+        { environmentId: localEnvironmentId, projectId: ProjectId.make("project-1") },
+      ],
+    },
+  ];
+
+  it("splits at 24 hours without duplicating threads and lists recent activity first", () => {
+    const result = groupIdleSidebarThreads(
+      [
+        thread("old", "2026-03-09T11:59:59.999Z"),
+        thread("boundary", "2026-03-09T12:00:00.000Z"),
+        thread("latest", "2026-03-10T11:00:00.000Z"),
+      ],
+      projects,
+      now,
+    );
+    expect(result.recent.map((entry) => entry.id)).toEqual(["latest", "boundary"]);
+    expect(result.projectGroups.flatMap((group) => group.threads.map((entry) => entry.id))).toEqual(
+      ["old"],
+    );
+  });
+
+  it("counts a completed response even when the last user message is older", () => {
+    const result = groupIdleSidebarThreads(
+      [
+        {
+          ...thread("response", "2026-03-02T00:00:00.000Z"),
+          latestUserMessageAt: "2026-03-02T00:00:00.000Z",
+          latestRun: makeLatestRun({ completedAt: "2026-03-10T11:00:00.000Z" }),
+        },
+      ],
+      projects,
+      now,
+    );
+    expect(result.recent.map((entry) => entry.id)).toEqual(["response"]);
+    expect(resolveSidebarThreadActivityTimestamp(result.recent[0]!)).toBe(
+      "2026-03-10T11:00:00.000Z",
+    );
+  });
+
+  it("moves old parents into Idle 24h and updates idle project timestamps from child activity", () => {
+    const result = groupIdleSidebarThreads(
+      [
+        {
+          ...thread("recent-child", "2026-03-02T00:00:00.000Z"),
+          latestUserMessageAt: "2026-03-02T00:00:00.000Z",
+          latestChildActivityAt: "2026-03-10T11:45:00.000Z",
+        },
+        {
+          ...thread("zebra-stale", "2026-03-07T00:00:00.000Z", "project-2"),
+          latestUserMessageAt: "2026-03-07T00:00:00.000Z",
+        },
+        {
+          ...thread("alpha-child", "2026-03-02T00:00:00.000Z", "project-1"),
+          latestUserMessageAt: "2026-03-02T00:00:00.000Z",
+          latestChildActivityAt: "2026-03-08T12:00:00.000Z",
+        },
+      ],
+      projects,
+      now,
+    );
+    expect(result.recent.map((entry) => entry.id)).toEqual(["recent-child"]);
+    expect(resolveSidebarThreadActivityTimestamp(result.recent[0]!, now)).toBe(
+      "2026-03-10T11:45:00.000Z",
+    );
+    expect(
+      result.projectGroups.map((group) => [group.displayName, group.latestActivityAt]),
+    ).toEqual([
+      ["Alpha", "2026-03-08T12:00:00.000Z"],
+      ["Zebra", "2026-03-07T00:00:00.000Z"],
+    ]);
+  });
+
+  it("ignores metadata updates when ordering conversation activity", () => {
+    const result = groupIdleSidebarThreads(
+      [
+        {
+          ...thread("stale", "2026-03-10T11:59:00.000Z"),
+          latestUserMessageAt: "2026-03-01T00:00:00.000Z",
+        },
+        {
+          ...thread("older", "2026-03-10T11:58:00.000Z"),
+          latestUserMessageAt: "2026-03-10T01:00:00.000Z",
+        },
+        {
+          ...thread("newer", "2026-03-10T11:57:00.000Z"),
+          latestUserMessageAt: "2026-03-10T11:00:00.000Z",
+        },
+      ],
+      projects,
+      now,
+    );
+    expect(result.recent.map((entry) => entry.id)).toEqual(["newer", "older"]);
+    expect(result.projectGroups[0]?.threads.map((entry) => entry.id)).toEqual(["stale"]);
+  });
+
+  it("sorts projects by their most recent thread activity and threads by activity", () => {
+    const result = groupIdleSidebarThreads(
+      [
+        thread("alpha-new", "2026-03-08T11:00:00.000Z"),
+        thread("zebra-old", "2026-03-07T00:00:00.000Z", "project-2"),
+        thread("alpha-old", "2026-03-06T00:00:00.000Z"),
+        thread("zebra-new", "2026-03-08T00:00:00.000Z", "project-2"),
+      ],
+      projects,
+      now,
+    );
+    expect(
+      result.projectGroups.map((group) => [
+        group.displayName,
+        group.threads.map((entry) => entry.id),
+      ]),
+    ).toEqual([
+      ["Alpha", ["alpha-new", "alpha-old"]],
+      ["Zebra", ["zebra-new", "zebra-old"]],
+    ]);
+    expect(result.projectGroups.map((group) => group.latestActivityAt)).toEqual([
+      "2026-03-08T11:00:00.000Z",
+      "2026-03-08T00:00:00.000Z",
+    ]);
+  });
+
+  it("counts an expired snooze as activity without counting a future wake", () => {
+    const waking = {
+      ...thread("waking", "2026-03-01T00:00:00.000Z"),
+      latestUserMessageAt: "2026-03-01T00:00:00.000Z",
+      snoozedUntil: "2026-03-10T11:00:00.000Z",
+    };
+    const future = {
+      ...waking,
+      id: ThreadId.make("future"),
+      snoozedUntil: "2026-03-11T11:00:00.000Z",
+    };
+    const result = groupIdleSidebarThreads([waking, future], projects, now);
+    expect(result.recent.map((entry) => entry.id)).toEqual(["waking"]);
+    expect(result.projectGroups[0]?.threads.map((entry) => entry.id)).toEqual(["future"]);
+    const dismissed = { ...waking, snoozedUntil: null, lastSnoozeWakeAt: waking.snoozedUntil };
+    expect(
+      groupIdleSidebarThreads([dismissed], projects, now).recent.map((entry) => entry.id),
+    ).toEqual(["waking"]);
+    expect(groupIdleSidebarThreads([waking], projects, now + 24 * 60 * 60_000).recent).toEqual([]);
+  });
+
+  it("groups logical project members across environments without merging unrelated project IDs", () => {
+    const remote = EnvironmentId.make("remote");
+    const result = groupIdleSidebarThreads(
+      [
+        thread("local", "2026-03-08T00:00:00.000Z"),
+        { ...thread("remote", "2026-03-07T00:00:00.000Z", "project-2"), environmentId: remote },
+        { ...thread("other", "2026-03-06T00:00:00.000Z"), environmentId: remote },
+      ],
+      [
+        {
+          ...projects[1]!,
+          memberProjectRefs: [
+            ...projects[1]!.memberProjectRefs,
+            { environmentId: remote, projectId: ProjectId.make("project-2") },
+          ],
+        },
+      ],
+      now,
+    );
+    expect(result.projectGroups.map((group) => group.threads.map((entry) => entry.id))).toEqual([
+      ["local", "remote"],
+      ["other"],
+    ]);
+  });
+
+  it("moves a recent thread into its project as the clock passes the boundary", () => {
+    const threads = [thread("aging", "2026-03-09T12:00:00.000Z")];
+    expect(groupIdleSidebarThreads(threads, projects, now).recent).toHaveLength(1);
+    const result = groupIdleSidebarThreads(threads, projects, now + 60_000);
+    expect(result.recent).toEqual([]);
+    expect(result.projectGroups[0]?.threads.map((entry) => entry.id)).toEqual(["aging"]);
+  });
+
+  it("ignores invalid timestamps and keeps ties deterministic", () => {
+    const threads = [thread("b", "invalid"), thread("a", "invalid")];
+    expect(
+      groupIdleSidebarThreads(threads, projects, now).projectGroups[0]?.threads.map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(["a", "b"]);
+    expect(groupIdleSidebarThreads([], projects, now)).toEqual({ recent: [], projectGroups: [] });
+  });
+});
+
 describe("getFallbackThreadIdAfterDelete", () => {
   it("skips other threads being deleted in the same action", () => {
     const fallbackThreadId = getFallbackThreadIdAfterDelete({
@@ -421,7 +637,9 @@ describe("resolveSidebarSweepKeys", () => {
 
 describe("navigation after parking a thread", () => {
   it.each([
-    ["settle", "settled", null, "thread", true],
+    ["settle", "settled", null, "thread", false],
+    ["settle", "settled", null, null, false],
+    ["settle", "active", null, "thread", false],
     ["settle", "settled", null, "other-thread", false],
     ["snooze", null, "2099-01-01T00:00:00.000Z", "thread", true],
   ] as const)(
@@ -532,6 +750,18 @@ describe("Working shelf (beta)", () => {
     expect(isSidebarThreadWorking({ ...idle, runtime })).toBe(true);
     expect(isSidebarThreadWorking(waiting)).toBe(true);
     expect(isSidebarThreadWorking(idle)).toBe(false);
+    const parent = { ...idle, hasWorkingChild: true };
+    expect(resolveSidebarRowStatus(parent)).toBe("working");
+    expect(resolveThreadStatusPill({ thread: parent })).toMatchObject({ label: "Working" });
+    expect(isSidebarThreadWorking({ ...parent, pendingGuestMessageCount: 1 })).toBe(false);
+    expect(isSidebarThreadWorking({ ...parent, runtime: { ...runtime, status: "failed" } })).toBe(
+      false,
+    );
+    expect(
+      resolveThreadStatusPill({
+        thread: { ...parent, runtime: { ...runtime, status: "failed" } },
+      }),
+    ).toBeNull();
     expect(isSidebarThreadWorking({ ...idle, runtime, hasPendingApprovals: true })).toBe(false);
     expect(isSidebarThreadWorking({ ...idle, runtime, hasPendingUserInput: true })).toBe(false);
     expect(
@@ -542,6 +772,85 @@ describe("Working shelf (beta)", () => {
     ).toBe(false);
   });
 
+  it("keeps a ready plan in the inbox while background work runs", () => {
+    expect(
+      isSidebarThreadWorking({
+        ...waiting,
+        interactionMode: "plan",
+        hasActionableProposedPlan: true,
+      }),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["connected", true, false],
+    ["connected", false, true],
+    ["connecting", false, false],
+    ["reconnecting", false, true],
+    ["offline", false, true],
+    ["error", false, true],
+    ["unsupported", false, true],
+    ["available", false, true],
+  ] as const)(
+    "lists threads outside the shelf on a %s environment: %s",
+    (phase, shellIsLive, disconnected) => {
+      expect(isSidebarEnvironmentDisconnected(phase, shellIsLive)).toBe(disconnected);
+    },
+  );
+
+  it("lists a running thread outside the shelf while its environment is disconnected", () => {
+    const thread = { ...idle, runtime, environmentId: localEnvironmentId };
+    const shelve = (disconnected: ReadonlyArray<EnvironmentId>, enabled = true) =>
+      belongsInSidebarWorkingShelf(thread, {
+        enabled,
+        disconnectedEnvironmentIds: new Set(disconnected),
+        isWorking: isSidebarThreadWorking,
+      });
+
+    expect(shelve([])).toBe(true);
+    expect(shelve([localEnvironmentId])).toBe(false);
+    expect(shelve([])).toBe(true);
+    expect(shelve([EnvironmentId.make("environment-other")])).toBe(true);
+    expect(shelve([], false)).toBe(false);
+    expect(
+      belongsInSidebarWorkingShelf(
+        { ...thread, hasPendingApprovals: true },
+        {
+          enabled: true,
+          disconnectedEnvironmentIds: new Set(),
+          isWorking: isSidebarThreadWorking,
+        },
+      ),
+    ).toBe(false);
+  });
+
+  it("hides the open working thread when the MGGM shelf is collapsed", () => {
+    const openThread = { environmentId: localEnvironmentId, id: ThreadId.make("working") };
+    const otherEnvironmentThread = {
+      ...openThread,
+      environmentId: EnvironmentId.make("environment-remote"),
+    };
+    const threads = [otherEnvironmentThread, openThread];
+    const input = {
+      threads,
+      routeThreadKey: scopedThreadKey(scopeThreadRef(openThread.environmentId, openThread.id)),
+      mggmThreadSidebarEnabled: true,
+    };
+
+    expect(resolveWorkingShelfThreads({ ...input, expanded: true })).toBe(threads);
+    expect(resolveWorkingShelfThreads({ ...input, expanded: false })).toEqual([]);
+    expect(
+      resolveWorkingShelfThreads({ ...input, expanded: false, mggmThreadSidebarEnabled: false }),
+    ).toEqual([openThread]);
+    expect(
+      resolveWorkingShelfThreads({
+        ...input,
+        expanded: false,
+        mggmThreadSidebarEnabled: false,
+        routeThreadKey: null,
+      }),
+    ).toEqual([]);
+  });
   describe("sortInboxThreadsByReturn", () => {
     const thread = (
       id: string,
@@ -580,9 +889,12 @@ describe("Working shelf (beta)", () => {
       key,
       section,
     });
+    // Pinned p1 | Working w1 | Active a1 a2 | Settled s1
     const items: readonly SidebarListItem[] = [
       marker("pinned-header"),
       row("p1", "pinned"),
+      marker("working-header"),
+      row("w1", "working"),
       marker("pinned-divider"),
       row("a1", "active"),
       row("a2", "active"),
@@ -591,6 +903,66 @@ describe("Working shelf (beta)", () => {
       marker("settled-header"),
       row("s1", "settled"),
     ];
+
+    it.each([
+      ["active", "active", "none"],
+      ["active", "settled", "none"],
+      ["pinned", "settled", "none"],
+      ["settled", "active", "none"],
+      ["snoozed", "active", "none"],
+      ["active", "pinned", "pin"],
+      ["working", "pinned", "pin"],
+      ["snoozed", "pinned", "pin"],
+      ["settled", "pinned", "pin"],
+      ["pinned", "pinned", "reorder-pinned"],
+      ["pinned", "active", "move-active"],
+    ] as const)("limits MGGM drops from %s to %s to %s", (from, to, kind) => {
+      const sourceKey = from === "pinned" ? "p1" : "source";
+      const target = {
+        section: to,
+        pinnedOrder: ["p2", sourceKey],
+        activeOrder: ["a2", sourceKey],
+      };
+      const plan = planSidebarThreadDrop({
+        activeKey: sourceKey,
+        reorderableKeys: new Set([sourceKey, "p1", "p2", "a1", "a2"]),
+        activeSection: from,
+        target,
+        pinnedOrder: ["p1", "p2"],
+        pinnedKeysById: new Map([
+          ["p1", "f"],
+          ["p2", "t"],
+        ]),
+        activeOrder: ["a1", "a2"],
+        activeKeysById: new Map(),
+        pinningOnly: true,
+      });
+      expect(plan.kind).toBe(kind);
+      if (plan.kind === "move-active") {
+        expect(plan).toEqual({
+          kind: "move-active",
+          order: null,
+          assignments: [],
+          unpin: true,
+          unsettle: false,
+          unsnooze: false,
+        });
+      }
+      const sourceItems: readonly SidebarListItem[] = [
+        marker("pinned-header"),
+        row("p2", "pinned"),
+        ...(from === "pinned" ? [row(sourceKey, from)] : []),
+        marker("pinned-divider"),
+        ...(from !== "pinned" ? [row(sourceKey, from)] : []),
+        row("a2", "active"),
+        marker("settled-header"),
+        row("s2", "settled"),
+      ];
+      const overKey = to === "pinned" ? "p2" : to === "active" ? "a2" : "s2";
+      expect(resolveSidebarDropTarget(sourceItems, sourceKey, overKey, true)?.section ?? null).toBe(
+        kind === "none" ? null : to,
+      );
+    });
 
     it("never drops into the Working shelf, and keeps it out of the inbox order", () => {
       expect(resolveSidebarDropTarget(items, "a1", "w1")).toBeNull();
@@ -834,6 +1206,82 @@ describe("Working shelf (beta)", () => {
       });
     });
 
+    it.each([
+      ["pinned", "p1"],
+      ["active", "a2"],
+      ["settled", "s1"],
+    ] as const)(
+      "does not move a Working thread into %s when its reference drag ends in the sidebar",
+      (section, overKey) => {
+        const target = resolveSidebarDropTarget(items, "w1", overKey);
+        expect(target?.section).toBe(section);
+        expect(
+          planSidebarThreadDrop({
+            activeKey: "w1",
+            reorderableKeys: new Set(["w1", "p1", "a1", "a2"]),
+            activeSection: "working",
+            target: target!,
+            pinnedOrder: ["p1"],
+            pinnedKeysById: new Map([["p1", "m"]]),
+            activeOrder: ["a1", "a2"],
+            activeKeysById: new Map([
+              ["a1", "f"],
+              ["a2", "t"],
+            ]),
+            activeTimeOrdered: true,
+          }),
+        ).toEqual({ kind: "none" });
+      },
+    );
+    it("keeps working rows out of the pinned order when pinning an inbox thread", () => {
+      expect(resolveSidebarDropTarget(items, "a1", "p1")).toMatchObject({
+        section: "pinned",
+        pinnedOrder: ["a1", "p1"],
+        activeOrder: ["a2"],
+      });
+    });
+
+    it("arranges the rows it can write when another row's server cannot store an order", () => {
+      const plan = planSidebarThreadDrop({
+        activeKey: "a2",
+        activeSection: "active",
+        target: {
+          section: "active",
+          pinnedOrder: [],
+          activeOrder: ["offline", "a2", "a1"],
+        },
+        pinnedOrder: [],
+        pinnedKeysById: new Map(),
+        activeOrder: ["offline", "a1", "a2"],
+        activeKeysById: new Map([
+          ["offline", null],
+          ["a1", null],
+          ["a2", null],
+        ]),
+        reorderableKeys: new Set(["a1", "a2"]),
+      });
+      expect(plan.kind).toBe("move-active");
+      if (plan.kind !== "move-active") return;
+      expect(plan.assignments.map(({ id }) => id)).toEqual(["a2", "a1"]);
+      const [a2, a1] = plan.assignments.map(({ orderKey }) => orderKey);
+      expect(a2! < a1!).toBe(true);
+
+      const above = planSidebarThreadDrop({
+        activeKey: "a2",
+        activeSection: "active",
+        target: { section: "active", pinnedOrder: [], activeOrder: ["a2", "offline"] },
+        pinnedOrder: [],
+        pinnedKeysById: new Map(),
+        activeOrder: ["offline", "a2"],
+        activeKeysById: new Map([
+          ["offline", "m"],
+          ["a2", "t"],
+        ]),
+        reorderableKeys: new Set(["a2"]),
+      });
+      expect(above.kind === "move-active" && above.assignments[0]!.orderKey < "m").toBe(true);
+    });
+
     describe("reordering with cached offline configuration", () => {
       const onlineEnvironmentId = EnvironmentId.make("online");
       const offlineEnvironmentId = EnvironmentId.make("offline");
@@ -1054,6 +1502,198 @@ describe("resolveScopedNewThreadProjectRef", () => {
         viewed: { environmentId: "env-remote", projectId: "api-remote" },
       }),
     ).toBe(remote);
+  });
+});
+
+describe("FogBugz case folder grouping", () => {
+  const envId = EnvironmentId.make("env-local");
+  const opsId = ProjectId.make("project-ops");
+  const omsId = ProjectId.make("project-oms");
+  const now = Date.parse("2026-12-19T12:00:00.000Z");
+
+  const makeCase = (id: number, title: string) => ({
+    id,
+    title,
+    projectId: 1,
+    projectName: "OPS",
+    status: "10. Active",
+    open: true,
+    assignedTo: 7,
+    assignedToName: "Alice",
+    priority: "3 - Normal",
+    priorityId: 3,
+    categoryId: 1,
+    categoryName: "Bug",
+    categoryIconType: 1,
+    notifiedAt: null,
+    updatedAt: null,
+  });
+
+  const makeActivityThread = (
+    id: string,
+    projectId: ProjectId,
+    latestUserMessageAt: string,
+    group?: { readonly id: string; readonly name: string } | null,
+  ) => ({
+    id: ThreadId.make(id),
+    environmentId: envId,
+    projectId,
+    createdAt: latestUserMessageAt,
+    updatedAt: latestUserMessageAt,
+    latestUserMessageAt,
+    latestChildActivityAt: null,
+    latestRun: null,
+    snoozedUntil: null,
+    lastSnoozeWakeAt: null,
+    ...(group !== undefined ? { group } : {}),
+  });
+
+  it("keeps open case threads together across the 24h boundary and interleaves folders by latest activity", () => {
+    const threads = [
+      makeActivityThread("solo-newest", opsId, "2026-12-19T11:30:00.000Z"),
+      makeActivityThread("case1-old", opsId, "2026-12-15T08:00:00.000Z"),
+      makeActivityThread("case1-new", opsId, "2026-12-19T10:00:00.000Z"),
+      makeActivityThread("solo-mid", opsId, "2026-12-19T09:00:00.000Z"),
+      makeActivityThread("case2-b", opsId, "2026-12-19T07:00:00.000Z"),
+      makeActivityThread("case2-a", opsId, "2026-12-19T08:30:00.000Z"),
+      makeActivityThread("single-case", opsId, "2026-12-19T08:00:00.000Z"),
+      makeActivityThread("old-case-older", omsId, "2026-12-14T10:00:00.000Z"),
+      makeActivityThread("old-case-newer", opsId, "2026-12-16T10:00:00.000Z"),
+      makeActivityThread("old-solo", omsId, "2026-12-17T10:00:00.000Z"),
+    ];
+    const projects = [
+      {
+        projectKey: "ops",
+        displayName: "OPS",
+        memberProjectRefs: [{ environmentId: envId, projectId: opsId }],
+      },
+      {
+        projectKey: "oms",
+        displayName: "OMS",
+        memberProjectRefs: [{ environmentId: envId, projectId: omsId }],
+      },
+    ];
+    const case1 = makeCase(54013, "Invoice rounding fix");
+    const case2 = makeCase(54014, "Sidebar performance");
+    const singleCase = makeCase(54015, "Single thread case");
+    const oldCase = makeCase(54016, "Legacy migration");
+    const fallByKey = new Map<string, FogBugzThreadFallZuordnung>([
+      [`${envId}:case1-new`, { fallKey: "fb#54013", fall: case1 }],
+      [`${envId}:case1-old`, { fallKey: "fb#54013", fall: case1 }],
+      [`${envId}:case2-a`, { fallKey: "fb#54014", fall: case2 }],
+      [`${envId}:case2-b`, { fallKey: "fb#54014", fall: case2 }],
+      [`${envId}:single-case`, { fallKey: "fb#54015", fall: singleCase }],
+      [`${envId}:old-case-newer`, { fallKey: "fb#54016", fall: oldCase }],
+      [`${envId}:old-case-older`, { fallKey: "fb#54016", fall: oldCase }],
+    ]);
+
+    const grouped = groupIdleSidebarThreads(threads, projects, now, fallByKey);
+
+    expect(grouped.recent.map((t) => t.id)).toEqual([
+      "solo-newest",
+      "case1-new",
+      "case1-old",
+      "solo-mid",
+      "case2-a",
+      "case2-b",
+      "single-case",
+    ]);
+    expect(
+      grouped.projectGroups.map((project) => ({
+        projectKey: project.projectKey,
+        ids: project.threads.map((t) => t.id),
+      })),
+    ).toEqual([
+      { projectKey: "oms", ids: ["old-solo"] },
+      { projectKey: "ops", ids: ["old-case-newer", "old-case-older"] },
+    ]);
+  });
+
+  it("orders folders and standalone threads by latest activity, skips single-thread cases, and keeps upstream groups intact", () => {
+    const threads = [
+      makeActivityThread("g-old", opsId, "2026-12-19T06:00:00.000Z", {
+        id: "grp-1",
+        name: "Manual",
+      }),
+      makeActivityThread("c-old", opsId, "2026-12-19T05:00:00.000Z"),
+      makeActivityThread("solo", opsId, "2026-12-19T09:00:00.000Z"),
+      makeActivityThread("c-new", opsId, "2026-12-19T10:00:00.000Z"),
+      makeActivityThread("g-new", opsId, "2026-12-19T08:00:00.000Z", {
+        id: "grp-1",
+        name: "Manual",
+      }),
+      makeActivityThread("one-off", opsId, "2026-12-19T07:00:00.000Z"),
+    ];
+    const sharedCase = makeCase(700, "Shared case");
+    const soloCase = makeCase(701, "Solo case");
+    const fallByKey = new Map<string, FogBugzThreadFallZuordnung>([
+      [`${envId}:g-old`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:g-new`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:c-old`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:c-new`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:one-off`, { fallKey: "fb#701", fall: soloCase }],
+    ]);
+
+    const ordered = orderThreadsWithFogBugzCaseFolders(threads, fallByKey, now);
+    expect(ordered.map((t) => t.id)).toEqual([
+      "c-new",
+      "c-old",
+      "solo",
+      "g-old",
+      "g-new",
+      "one-off",
+    ]);
+
+    const settled1 = makeActivityThread("c-settled-1", opsId, "2026-12-18T10:00:00.000Z");
+    const settled2 = makeActivityThread("c-settled-2", opsId, "2026-12-18T09:00:00.000Z");
+    const settled3 = makeActivityThread("c-settled-3", opsId, "2026-12-18T08:00:00.000Z");
+    const fallWithSettled = new Map<string, FogBugzThreadFallZuordnung>([
+      ...fallByKey,
+      [`${envId}:c-settled-1`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:c-settled-2`, { fallKey: "fb#700", fall: sharedCase }],
+      [`${envId}:c-settled-3`, { fallKey: "fb#700", fall: sharedCase }],
+    ]);
+
+    const outlines = buildFogBugzCaseFolderOutlines({
+      sections: [
+        {
+          scope: "idle-recent",
+          section: "active",
+          threads: ordered as unknown as Parameters<
+            typeof buildFogBugzCaseFolderOutlines
+          >[0]["sections"][number]["threads"],
+        },
+        {
+          scope: "settled",
+          section: "settled",
+          threads: [settled1, settled2] as unknown as Parameters<
+            typeof buildFogBugzCaseFolderOutlines
+          >[0]["sections"][number]["threads"],
+        },
+      ],
+      fallByThreadKey: fallWithSettled,
+      toggled: new Set(),
+      activeKey: `${envId}:c-new`,
+      settledThreads: [settled1, settled2, settled3] as unknown as Parameters<
+        typeof buildFogBugzCaseFolderOutlines
+      >[0]["settledThreads"],
+      now,
+    });
+
+    expect(outlines.byId.size).toBe(2);
+    const activeFolder = outlines.byThreadKey.get(`${envId}:c-new`);
+    expect(activeFolder).toMatchObject({
+      fallKey: "fb#700",
+      collapsed: false,
+      active: true,
+      partial: false,
+    });
+    expect(activeFolder?.members.map((m) => m.id)).toEqual(["c-new", "c-old"]);
+    expect(outlines.byThreadKey.get(`${envId}:one-off`)).toBeUndefined();
+    expect(outlines.byThreadKey.get(`${envId}:g-new`)).toBeUndefined();
+
+    const settledFolder = outlines.byId.get("fall:settled:fb#700");
+    expect(settledFolder).toMatchObject({ collapsed: true, partial: true });
   });
 });
 

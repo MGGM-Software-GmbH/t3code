@@ -20,6 +20,7 @@ import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
+import { FogBugzService } from "../src/fogbugz/FogBugzService.ts";
 import * as GitWorkflow from "../src/git/GitWorkflowService.ts";
 import * as CommandReceiptStore from "../src/orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
@@ -155,6 +156,10 @@ const layerProjectOrchestration = Layer.mergeAll(
 
 const layerLaunch = ThreadLaunch.layer.pipe(Layer.provideMerge(layerProjectOrchestration));
 
+const layerFogBugzTestSupport = Layer.mock(FogBugzService)({
+  thread: () => Effect.succeed(null),
+});
+
 /**
  * Real supporting service graph for MCP orchestrator / project / thread toolkits over an
  * environment's own SQLite database, settings, secrets, orchestration, and peer-link layers.
@@ -162,6 +167,7 @@ const layerLaunch = ThreadLaunch.layer.pipe(Layer.provideMerge(layerProjectOrche
  */
 export const layerMcpToolkitSupport = ScheduledTaskService.layer.pipe(
   Layer.provideMerge(layerLaunch),
+  Layer.provideMerge(layerFogBugzTestSupport),
 );
 
 const defaultEnvironmentDescriptor: ExecutionEnvironmentDescriptor = {

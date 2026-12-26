@@ -1,3 +1,4 @@
+import { FogBugzService } from "./fogbugz/FogBugzService.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -197,6 +198,7 @@ const layerStartupDependencies = (options: {
   ) => Effect.Effect<ProjectService.ProjectService["Service"]>;
   readonly launchThread?: ThreadLaunch.ThreadLaunchService["Service"]["launch"];
   readonly launcherClient?: ServiceLauncherClient.ServiceLauncherClient["Service"];
+  readonly onFogBugzBackfill?: () => void;
 }) => {
   const layerDatabase = Sqlite.layerMemory;
   const layerConfig = Layer.effect(
@@ -363,6 +365,13 @@ const layerStartupDependencies = (options: {
 
   return Layer.mergeAll(
     layerCoreBase,
+    Layer.mock(FogBugzService)({
+      ensureExistingMcpServer: () =>
+        Effect.sync(() => {
+          options.onFogBugzBackfill?.();
+          return false;
+        }),
+    }),
     layerProjectService,
     ManagedProjectFolders.layer.pipe(
       Layer.provide(Layer.mergeAll(layerProjectService, layerWorkflow, layerGit)),
@@ -459,9 +468,13 @@ it.effect.each([
       scenario === "disabled-default" ? "custom" : "codex",
     );
     let bootstrappedProjectId: ProjectId | undefined;
+    let fogbugzBackfillCalls = 0;
 
     const dependencies = layerStartupDependencies({
       cwd: workspaceRoot,
+      onFogBugzBackfill: () => {
+        fogbugzBackfillCalls += 1;
+      },
       config: { autoBootstrapProjectFromCwd: true },
       settings: {
         defaultModelSelection:
@@ -524,6 +537,7 @@ it.effect.each([
       const ready = yield* Effect.exit(startup.awaitCommandReady);
       assert.equal(Exit.isSuccess(ready), scenario !== "project-failure");
       const { events } = yield* lifecycleEvents.snapshot;
+      assert.equal(fogbugzBackfillCalls, 1);
       const welcome = events.find((event) => event.type === "welcome");
       if (scenario === "project-failure") {
         assert.isUndefined(welcome);

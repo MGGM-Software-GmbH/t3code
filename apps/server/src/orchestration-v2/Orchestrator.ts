@@ -1,3 +1,7 @@
+import {
+  isModelCapacityError,
+  modelCapacityRetryAt,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -6098,8 +6102,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ["runs", "runtimeRequests", "turnItems"],
         { turnItemTypes: ["error"] },
       );
-      const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
-      const resetAt = usageLimitRecoveryResetAt(run, projection.runs, projection.turnItems);
+      const latestRun = latestExecutedRun(projection.runs);
+      const latestFailure = latestRootProviderFailure(latestRun, projection.turnItems);
+      const run = isModelCapacityError(latestFailure?.message)
+        ? latestRun
+        : usageLimitBlockedRun(projection.runs, projection.turnItems, null);
+      const failure = latestRootProviderFailure(run, projection.turnItems);
+      const capacity = isModelCapacityError(failure?.message);
+      let resetAt = usageLimitRecoveryResetAt(run, projection.runs, projection.turnItems);
+      if (capacity && run) {
+        const preferences = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        resetAt = null;
+        if (
+          preferences.modelCapacityRetryDelayMinutes > 0 ||
+          command.limitRecovery.autoResume === false
+        ) {
+          resetAt =
+            thread.limitRecovery?.runId === run.id
+              ? thread.limitRecovery.resetAt
+              : modelCapacityRetryAt(
+                  DateTime.toEpochMillis(run.completedAt ?? run.requestedAt),
+                  preferences.modelCapacityRetryDelayMinutes,
+                );
+        }
+      }
       const resetMs = Date.parse(command.limitRecovery.resetAt);
       if (command.limitRecovery.snooze === true && resetMs <= DateTime.toEpochMillis(now)) {
         return yield* new OrchestratorDispatchError({
@@ -6265,6 +6291,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             // A settled group origin keeps anchoring its group by its reopen time, unless a later
             // drag placed it instead: then the reopen time would lift the group above that drop.
             unsettledAt: thread.activeOrderKey == null ? (thread.unsettledAt ?? null) : null,
+            unsettledReason: undefined,
             pinnedAt: null,
             pinOrderKey: null,
             activeOrderKey: null,
@@ -6288,6 +6315,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : restoredUnsettledAt === undefined
                 ? now
                 : restoredUnsettledAt,
+            unsettledReason:
+              alreadyPinnedActive && command.reason === "fogbugz-reactivated"
+                ? thread.unsettledReason
+                : command.reason,
             updatedAt: alreadyPinnedActive ? thread.updatedAt : now,
           };
         }
@@ -8884,6 +8915,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.dispatchMode.type !== "start_immediately" ||
         source === undefined ||
         (source.status !== "interrupted" &&
+          !isModelCapacityError(failure?.message) &&
           failure?.class !== "usage_limit" &&
           failure?.code !== WORKSPACE_MISSING_ERROR_CODE) ||
         latestExecutedRun(projection.runs)?.id !== source.id ||
@@ -8899,17 +8931,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
     if (command.usageLimitContinuationOfRunId !== undefined) {
-      const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
+      const latestRun = latestExecutedRun(projection.runs);
+      const latestFailure = latestRootProviderFailure(latestRun, projection.turnItems);
+      const capacity = isModelCapacityError(latestFailure?.message);
+      const run = capacity
+        ? latestRun
+        : usageLimitBlockedRun(projection.runs, projection.turnItems, null);
+      const failure = latestRootProviderFailure(run, projection.turnItems);
       const recovery = projection.thread.limitRecovery;
+      const capacityDelay = capacity
+        ? (yield* serverSettings.getSettings.pipe(Effect.orDie)).modelCapacityRetryDelayMinutes
+        : 0;
       const now = yield* DateTime.now;
       if (
         run?.id !== command.usageLimitContinuationOfRunId ||
-        threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
+        (!capacity && failure?.class !== "usage_limit") ||
+        (capacity
+          ? capacityDelay <= 0 ||
+            !isModelCapacityError(threadShellFromProjection(projection).lastError) ||
+            (run != null &&
+              !modelSelectionsEqual(projection.thread.modelSelection, run.modelSelection))
+          : threadShellFromProjection(projection).lastErrorClass !== "usage_limit") ||
         !recovery?.autoResume ||
         recovery.requestId !== command.usageLimitRecoveryRequestId ||
         recovery.runId !== run.id ||
-        recovery.resetAt !==
-          usageLimitRecoveryResetAt(run, projection.runs, projection.turnItems) ||
+        (!capacity &&
+          recovery.resetAt !==
+            usageLimitRecoveryResetAt(run, projection.runs, projection.turnItems)) ||
         Date.parse(recovery.resetAt) > DateTime.toEpochMillis(now) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
@@ -9094,6 +9142,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           projection.thread.settledOverride === "active"
             ? (projection.thread.unsettledAt ?? null)
             : now,
+        unsettledReason: "user",
         updatedAt: now,
       };
       const event = yield* emit(
@@ -9258,6 +9307,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       command.deliveryIntent === "auto" &&
       command.createdBy === "agent" &&
+      (command.senderThreadId !== undefined || command.linkedSender !== undefined) &&
       (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active")
     ) {
       const pendingRuns = projection.runs.filter(

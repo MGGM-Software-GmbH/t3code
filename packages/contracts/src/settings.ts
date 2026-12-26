@@ -115,7 +115,6 @@ export const SidebarAutoSettleAfterDays = Schema.Number.check(
   }),
 );
 export type SidebarAutoSettleAfterDays = typeof SidebarAutoSettleAfterDays.Type;
-const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 7;
 
 export const MAX_SNOOZE_PRESET_MINUTES = 30 * 24 * 60;
 export const MAX_SNOOZE_PRESETS = 8;
@@ -166,7 +165,7 @@ export const GlassOpacity = Schema.Int.check(
   }),
 );
 export type GlassOpacity = typeof GlassOpacity.Type;
-const DEFAULT_GLASS_OPACITY: GlassOpacity = 80;
+const DEFAULT_GLASS_OPACITY: GlassOpacity = 90;
 
 export const MIN_APPEARANCE_CONTRAST = 50;
 export const MAX_APPEARANCE_CONTRAST = 200;
@@ -192,7 +191,7 @@ export const InterfaceFontSize = Schema.Int.check(
   Schema.isBetween({ minimum: MIN_INTERFACE_FONT_SIZE, maximum: MAX_INTERFACE_FONT_SIZE }),
 );
 export type InterfaceFontSize = typeof InterfaceFontSize.Type;
-export const DEFAULT_INTERFACE_FONT_SIZE: InterfaceFontSize = 16;
+export const DEFAULT_INTERFACE_FONT_SIZE: InterfaceFontSize = 17;
 
 export const MIN_PROMPT_FONT_SIZE = 12;
 export const MAX_PROMPT_FONT_SIZE = 20;
@@ -200,7 +199,7 @@ export const PromptFontSize = Schema.Int.check(
   Schema.isBetween({ minimum: MIN_PROMPT_FONT_SIZE, maximum: MAX_PROMPT_FONT_SIZE }),
 );
 export type PromptFontSize = typeof PromptFontSize.Type;
-export const DEFAULT_PROMPT_FONT_SIZE: PromptFontSize = 14;
+export const DEFAULT_PROMPT_FONT_SIZE: PromptFontSize = 16;
 
 export const MIN_CODE_FONT_SIZE = 10;
 export const MAX_CODE_FONT_SIZE = 18;
@@ -208,7 +207,7 @@ export const CodeFontSize = Schema.Int.check(
   Schema.isBetween({ minimum: MIN_CODE_FONT_SIZE, maximum: MAX_CODE_FONT_SIZE }),
 );
 export type CodeFontSize = typeof CodeFontSize.Type;
-export const DEFAULT_CODE_FONT_SIZE: CodeFontSize = 13;
+export const DEFAULT_CODE_FONT_SIZE: CodeFontSize = 15;
 
 export const MIN_TERMINAL_FONT_SIZE = 8;
 export const MAX_TERMINAL_FONT_SIZE = 20;
@@ -297,6 +296,12 @@ export const NotificationMode = Schema.Literals([
   "notifications-and-sound",
 ]);
 export type NotificationMode = typeof NotificationMode.Type;
+
+// Keep seconds within the browser's signed 32-bit millisecond timer limit.
+export const MAX_SLOW_REQUEST_WARNING_THRESHOLD_SECONDS = 2_147_483;
+export const SlowRequestWarningThresholdSeconds = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: MAX_SLOW_REQUEST_WARNING_THRESHOLD_SECONDS }),
+);
 
 export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
 export type QuitConfirmationMode = typeof QuitConfirmationMode.Type;
@@ -472,6 +477,9 @@ export const ClientSettingsSchema = Schema.Struct({
   notificationsOnlyWhenNeeded: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  slowRequestWarningThresholdSeconds: SlowRequestWarningThresholdSeconds.pipe(
+    Schema.withDecodingDefault(Effect.succeed(60)),
+  ),
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
@@ -608,6 +616,22 @@ export const ClientSettingsSchema = Schema.Struct({
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  mggmThreadSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  mggmAutoConnectLinkedEnvironments: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  mggmFogBugzFalllistenSymbolAnzeigen: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  mggmFogBugzFallInNativemTabOeffnen: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  mggmFogBugzFalltitelAlsThreadnameErzwingen: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  mggmFogBugzThreadsNachFallGruppieren: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -719,6 +743,23 @@ export const CLIENT_LABS_SETTING_KEYS = [
 export type ClientSettingsPatch = Partial<ClientSettings>;
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = Schema.decodeSync(ClientSettingsSchema)({});
+
+/** Existing documents may omit upstream defaults; those omissions must not become opt-ins. */
+export const StoredClientSettingsSchema = Schema.Struct({
+  ...ClientSettingsSchema.fields,
+  glassOpacity: GlassOpacity.pipe(Schema.withDecodingDefault(Effect.succeed(80))),
+  fontSizeInterface: InterfaceFontSize.pipe(Schema.withDecodingDefault(Effect.succeed(16))),
+  fontSizePrompt: PromptFontSize.pipe(Schema.withDecodingDefault(Effect.succeed(14))),
+  fontSizeCode: CodeFontSize.pipe(Schema.withDecodingDefault(Effect.succeed(13))),
+  followUpBehavior: Schema.Literals(["queue", "steer"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("queue")),
+  ),
+  sidebarWorkingShelfEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+});
+
+// ── Server Settings (server-authoritative) ────────────────────
 
 const UsageModelTokenPrice = Schema.Number.check(
   Schema.isFinite(),
@@ -872,13 +913,22 @@ export const CodexSettings = makeProviderSettingsSchema(
         description: "Extra arguments for codex app-server.",
       }),
     ),
+    autoStartWeeklyWindow: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(true)),
+      Schema.annotateKey({
+        title: "Automatically start weekly window",
+        providerSettingsForm: { control: "switch" },
+        description:
+          "Check every 60 minutes and run a brief, read-only Codex task when an unused weekly window needs starting. Uses gpt-5.6-luna and a small amount of quota. Requires CLI sign-in and reported weekly limits; never redeems banked resets.",
+      }),
+    ),
     customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
   {
-    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs"],
+    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs", "autoStartWeeklyWindow"],
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;
@@ -908,7 +958,7 @@ const InstanceIdleCompaction = Schema.Literals(
 export const ClaudeSettings = makeProviderSettingsSchema(
   {
     enabled: Schema.Boolean.pipe(
-      Schema.withDecodingDefault(Effect.succeed(true)),
+      Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
     binaryPath: makeBinaryPathSetting("claude").pipe(
@@ -1316,6 +1366,11 @@ export const WorktreeCleanup = Schema.NullOr(
 export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
+  "fogbugzCaseGitDirectory",
+  "fogbugzAutoLink",
+  "fogbugzAutoSettle",
+  "fogbugzAutoUnsettle",
+  "fogbugzAutoAnalyze",
   "worktreeCleanup",
   "defaultModelSelection",
   "defaultRuntimeMode",
@@ -1353,9 +1408,63 @@ export const ProjectProviderInstanceOverride = Schema.Struct({
 });
 export type ProjectProviderInstanceOverride = typeof ProjectProviderInstanceOverride.Type;
 
+const FOGBUGZ_CASE_GIT_CONTROL_CHARS_RE = /[\u0000-\u001f]/;
+const WINDOWS_DRIVE_PREFIX_RE = /^[a-zA-Z]:/;
+
+function collapsePathSegments(segments: ReadonlyArray<string>): Array<string> {
+  const normalized: Array<string> = [];
+  for (const segment of segments) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      normalized.pop();
+      continue;
+    }
+    normalized.push(segment);
+  }
+  return normalized;
+}
+
+/** Rejects control characters, bare or resolved filesystem/UNC roots, and .git/.svn segments. */
+export function isValidFogBugzCaseGitDirectory(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed === "") return true;
+  if (FOGBUGZ_CASE_GIT_CONTROL_CHARS_RE.test(trimmed)) return false;
+  const rawSegments = trimmed.split(/[/\\]/);
+  if (rawSegments.some((segment) => segment === ".git" || segment === ".svn")) return false;
+  if (trimmed.startsWith("\\\\") || trimmed.startsWith("//")) {
+    const parts = trimmed
+      .replace(/^[/\\]+/, "")
+      .split(/[/\\]/)
+      .filter(Boolean);
+    if (parts.length < 2) return false;
+    return collapsePathSegments(parts.slice(2)).length > 0;
+  }
+  if (WINDOWS_DRIVE_PREFIX_RE.test(trimmed)) {
+    return collapsePathSegments(trimmed.slice(2).split(/[/\\]/)).length > 0;
+  }
+  if (trimmed.startsWith("/") || trimmed.startsWith("\\")) {
+    return collapsePathSegments(rawSegments).length > 0;
+  }
+  return true;
+}
+
+export const FogBugzCaseGitDirectory = TrimmedString.check(
+  Schema.makeFilter(isValidFogBugzCaseGitDirectory, {
+    title: "valid FogBugz Case-Git directory",
+    description:
+      "Must not contain control characters, point to a filesystem or UNC root, or include .git or .svn segments.",
+  }),
+);
+
 /** Absent keys inherit; null is a value for nullable settings.
  * providerInstances overrides fields per instance; other keys replace the whole setting. */
 export const ProjectSettingsOverrides = Schema.Struct({
+  // Keep persisted override decoding permissive so a legacy invalid path cannot reset all server settings.
+  fogbugzCaseGitDirectory: Schema.optionalKey(TrimmedString),
+  fogbugzAutoLink: Schema.optionalKey(Schema.Boolean),
+  fogbugzAutoSettle: Schema.optionalKey(Schema.Literals(["never", "resolved", "closed"])),
+  fogbugzAutoUnsettle: Schema.optionalKey(Schema.Boolean),
+  fogbugzAutoAnalyze: Schema.optionalKey(Schema.Literals(["never", "initial", "assigned"])),
   worktreeCleanup: Schema.optionalKey(WorktreeCleanup),
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
@@ -1517,6 +1626,14 @@ const UsageHistoryRetentionDays = Schema.Union([
   Schema.Int.check(Schema.isGreaterThan(0)),
   Schema.Literal("unlimited"),
 ]);
+const DEFAULT_THREAD_MODEL_SELECTION = Schema.decodeSync(ModelSelection)({
+  instanceId: "codex",
+  model: "gpt-6.1-sol",
+  options: [
+    { id: "reasoningEffort", value: "high" },
+    { id: "serviceTier", value: "default" },
+  ],
+});
 
 const CloudSpeechCredential = SettingsSecretValue.pipe(
   Schema.withDecodingDefault(Effect.succeed("")),
@@ -1539,10 +1656,31 @@ export type CodexMcpToolApproval = typeof CodexMcpToolApproval.Type;
 export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string {
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
+export const DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT =
+  "~/.claude/install/update-agent-workplace.sh";
 
 export const ServerSettings = Schema.Struct({
-  // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
-  favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  mggmAutoSvnUpdate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  mggmCodexAutoRedeemExpiringResets: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  mggmCodexAutoRedeemAtWeeklyLimit: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  /** Optional Bash script for workplace maintenance (startup, schedule, post-login, and manual). Empty disables it. */
+  pdSecretsPostLoginScript: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_MGGM_WORKPLACE_MAINTENANCE_SCRIPT)),
+  ),
+  pdSecretsBrowserSignInEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  // Null means no client has migrated this preference yet; an empty value is
+  // authoritative so another device cannot resurrect cleared preferences.
+  favorites: Schema.NullOr(ModelFavorites).pipe(
+    Schema.withDecodingDefault(
+      Effect.succeed([{ provider: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" }]),
+    ),
+  ),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -1564,15 +1702,17 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
   ),
   agentFeedback: Schema.Struct({
-    mode: AgentFeedbackMode.pipe(
-      Schema.withDecodingDefaultKey(Effect.succeed("on-request" as const)),
-    ),
-  }).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+    mode: AgentFeedbackMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("off" as const))),
+  }).pipe(Schema.withDecodingDefault(Effect.succeed({ mode: "off" as const }))),
   /** This host's telemetry choice. Set it through `server.setTelemetryTier`, which checks locks. */
   telemetryTier: SavedTelemetryTier,
   telemetryTierUpdatedAt: Schema.optionalKey(IsoDateTime),
-  enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  enableProviderUpdateChecks: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   autoUpdateProviders: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Retain the update-era key. On by default so restarts resume the work they
+  // interrupted; recovery stops after three automatic continuations in a row.
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -1607,7 +1747,7 @@ export const ServerSettings = Schema.Struct({
   projectAgentBrowserAccessOverrides: Schema.Record(ProjectId, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
-  defaultAutoPull: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  defaultAutoPull: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   defaultProjectScripts: Schema.Array(ProjectScript).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -1618,7 +1758,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   defaultModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_THREAD_MODEL_SELECTION)),
   ),
   fallbackModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -1647,14 +1787,18 @@ export const ServerSettings = Schema.Struct({
   easDeviceHosts: EasDeviceHostConfigs.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   simlockDeviceHosts: SimlockDeviceHostConfigs.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   sidebarAutoSettleAfterDays: Schema.NullOr(SidebarAutoSettleAfterDays).pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS)),
+    Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   compactIdleThreads: LegacyCompactIdleThreads.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Minutes between retries of a model-capacity failure; zero disables retries. */
+  modelCapacityRetryDelayMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
+    Schema.withDecodingDefault(Effect.succeed(5)),
+  ),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -1703,6 +1847,15 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   sidebarAutoSettleOnMerge: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  fogbugzAutoSettle: Schema.Literals(["never", "resolved", "closed"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("never")),
+  ),
+  fogbugzCaseGitDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  fogbugzAutoLink: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  fogbugzAutoUnsettle: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  fogbugzAutoAnalyze: Schema.Literals(["never", "initial", "assigned"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("never")),
+  ),
   backgroundActivity: BackgroundActivitySettings,
 
   automaticGitFetchInterval: Schema.DurationFromMillis.pipe(
@@ -1787,7 +1940,7 @@ export const ServerSettings = Schema.Struct({
   reviewGuideInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 
   pullRequestMergeMethod: Schema.NullOr(PullRequestMergeMethod).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
+    Schema.withDecodingDefault(Effect.succeed("rebase" as const)),
   ),
 
   // Schema.Unknown preserves unknown-driver configs across versions; see providerInstance.ts.
@@ -2090,6 +2243,25 @@ export const ServerSettingsUpdateResult = ParsedJsonSettings.pipe(
   }),
 );
 
+/** Shipped provider presets. An explicit instance with the same id takes precedence. */
+export const DEFAULT_PROVIDER_INSTANCE_CONFIGS: Readonly<
+  Record<ProviderInstanceId, ProviderInstanceConfig>
+> = {
+  [ProviderInstanceId.make("githubCopilot")]: {
+    driver: ProviderDriverKind.make("acpRegistry"),
+    displayName: "GitHub Copilot",
+    enabled: false,
+    // Registry metadata supplies ACP arguments; the environment owns CLI installation and updates.
+    config: { source: "registry", agentId: "github-copilot-cli", commandPath: "copilot" },
+  },
+};
+
+/**
+ * Read the legacy `enabled` flag embedded in a provider instance config
+ * blob. The envelope-level `ProviderInstanceConfig.enabled` is the single
+ * flag going forward; this reader exists for old settings files that still
+ * carry the flag in-config.
+ */
 export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | undefined => {
   if (config === null || typeof config !== "object" || Array.isArray(config)) {
     return undefined;
@@ -2100,15 +2272,29 @@ export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | un
 
 // Must match each driver's enabled decoding default.
 const DEFAULT_DISABLED_PROVIDER_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set(
-  ["cursor", "githubCopilot", "fx", "kiro", "muse", "pi", "opencode", "antigravity"].map((driver) =>
-    ProviderDriverKind.make(driver),
-  ),
+  [
+    "claudeAgent",
+    "cursor",
+    "githubCopilot",
+    "fx",
+    "kiro",
+    "muse",
+    "pi",
+    "opencode",
+    "antigravity",
+  ].map((driver) => ProviderDriverKind.make(driver)),
 );
 
+/** Built-in instances that run before the user configures them. */
 const DEFAULT_ENABLED_DEFAULT_INSTANCES: ReadonlySet<ProviderInstanceId> = new Set(
-  ["codex", "claudeAgent"].map((instanceId) => ProviderInstanceId.make(instanceId)),
+  ["codex"].map((instanceId) => ProviderInstanceId.make(instanceId)),
 );
 
+/**
+ * Whether the built-in default instance at `instanceId` is enabled while
+ * settings have no `providerInstances` entry for it. Only Codex starts on;
+ * any other id without an entry has no running instance.
+ */
 const isUnconfiguredDefaultInstanceEnabled = (instanceId: ProviderInstanceId): boolean =>
   DEFAULT_ENABLED_DEFAULT_INSTANCES.has(instanceId);
 
@@ -2336,6 +2522,11 @@ const ModelSelectionPatch = Schema.Struct({
 export const ServerSettingsPatch = Schema.Struct({
   rememberCodexMcpToolApproval: Schema.optionalKey(CodexMcpToolApproval),
   revokeCodexMcpToolApprovals: Schema.optionalKey(Schema.Array(CodexMcpToolApproval)),
+  mggmAutoSvnUpdate: Schema.optionalKey(Schema.Boolean),
+  mggmCodexAutoRedeemExpiringResets: Schema.optionalKey(Schema.Boolean),
+  mggmCodexAutoRedeemAtWeeklyLimit: Schema.optionalKey(Schema.Boolean),
+  pdSecretsPostLoginScript: Schema.optionalKey(TrimmedString),
+  pdSecretsBrowserSignInEnabled: Schema.optionalKey(Schema.Boolean),
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
   ),
@@ -2433,6 +2624,7 @@ export const ServerSettingsPatch = Schema.Struct({
         keepUnknownOverrideKeys(
           Schema.Struct({
             ...ProjectSettingsOverrides.fields,
+            fogbugzCaseGitDirectory: Schema.optionalKey(FogBugzCaseGitDirectory),
             sourceControlWritingStyle: Schema.optionalKey(SourceControlWritingStyleSettings),
           }),
         ),
@@ -2452,6 +2644,14 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  fogbugzCaseGitDirectory: Schema.optionalKey(FogBugzCaseGitDirectory),
+  fogbugzAutoLink: Schema.optionalKey(Schema.Boolean),
+  fogbugzAutoSettle: Schema.optionalKey(Schema.Literals(["never", "resolved", "closed"])),
+  fogbugzAutoUnsettle: Schema.optionalKey(Schema.Boolean),
+  fogbugzAutoAnalyze: Schema.optionalKey(Schema.Literals(["never", "initial", "assigned"])),
+  modelCapacityRetryDelayMinutes: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  ),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -2637,12 +2837,31 @@ export function requiredScopesForServerSettingsPatch(
   ) {
     changesProviders = true;
   }
+  const enablesAutomation = [patch, ...Object.values(patch.projectSettingsOverrides ?? {})].some(
+    (settings) =>
+      settings &&
+      ((settings.fogbugzAutoAnalyze !== undefined && settings.fogbugzAutoAnalyze !== "never") ||
+        settings.fogbugzAutoLink === true ||
+        (settings.fogbugzAutoSettle !== undefined && settings.fogbugzAutoSettle !== "never") ||
+        settings.fogbugzAutoUnsettle === true),
+  );
+  // Replacing an override can enable automation inherited from the environment.
+  // Omitted fogbugzAutoLink (which defaults to true) is enforced against the effective transition
+  // on the server so older settings-only clients that disable the three opt-in fields stay compatible.
+  const inheritsAutomation = Object.values(patch.projectSettingsOverrides ?? {}).some(
+    (settings) =>
+      settings === null ||
+      settings.fogbugzAutoAnalyze === undefined ||
+      settings.fogbugzAutoSettle === undefined ||
+      settings.fogbugzAutoUnsettle === undefined,
+  );
   return [
     ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
     // Saving a script is choosing a command for the host to run, wherever the patch carries it.
     ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+    ...(enablesAutomation || inheritsAutomation ? [AuthOrchestrationOperateScope] : []),
   ];
 }
 

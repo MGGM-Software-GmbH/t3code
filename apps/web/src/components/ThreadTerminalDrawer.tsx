@@ -1,3 +1,4 @@
+import { editorFailure } from "~/editorFailure";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -1287,10 +1288,7 @@ function TerminalSessionViewport({
             return;
           }
           const error = squashAtomCommandFailure(result);
-          writeSystemMessage(
-            latestTerminal,
-            thrownErrorMessage(error, readMessages()) ?? readMessages()(msg("Unable to open path")),
-          );
+          writeSystemMessage(latestTerminal, editorFailure(error, m));
         })();
       }
 
@@ -1370,7 +1368,7 @@ function TerminalSessionViewport({
         mount.focus({ preventScroll: true });
       }
     };
-  }, [cwd, environmentId, terminalId, terminalSessionAtom, threadId]);
+  }, [cwd, environmentId, terminalId, terminalSessionAtom, threadId, m]);
 
   const attachContainer = (mount: HTMLDivElement) => {
     containerRef.current = mount;

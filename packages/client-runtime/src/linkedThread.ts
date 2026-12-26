@@ -1,3 +1,4 @@
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ProjectedTurnItem,
@@ -97,7 +98,28 @@ export async function connectLinkedEnvironment(options: {
 }): Promise<LinkedEnvironmentConnection> {
   const pairing = await options.requestPairing();
   if (pairing === null) return { type: "manual", label: options.label, host: null };
-  const { label, urls } = pairing;
+  const { label } = pairing;
+  const seen = new Set<string>();
+  const nonLoopback: string[] = [];
+  const loopback: string[] = [];
+  for (const raw of [...pairing.urls, ...(pairing.clientUrls ?? [])]) {
+    const url = raw.trim();
+    if (url.length === 0) continue;
+    let origin = url;
+    let isLoopback = false;
+    try {
+      const parsed = new URL(url);
+      origin = parsed.origin;
+      isLoopback = isLocalLoopbackHost(parsed.hostname);
+    } catch {
+      // Keep non-URL inputs as given for manual prefill fallback.
+    }
+    if (seen.has(origin)) continue;
+    seen.add(origin);
+    if (isLoopback) loopback.push(url);
+    else nonLoopback.push(url);
+  }
+  const urls = [...nonLoopback, ...loopback];
   // Asked together, taken in the linking environment's order of preference.
   const probes = urls.map((url) =>
     options.reaches(url).then(

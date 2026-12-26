@@ -477,6 +477,57 @@ export function usePullRequestHandoffs({
     sourceControlClients.get(undefined)
   ).changeRequest;
 
+  // Questions must not change checkouts or create worktrees.
+  const openThreadWithTask = async (
+    projectRef: ReturnType<typeof scopeProjectRef>,
+    task: PullRequestThreadTask | null,
+    opened?: { draftId: DraftId },
+  ): Promise<{ draftId: DraftId } | null> => {
+    const session =
+      opened ??
+      (await newThread(projectRef).then(
+        (result) => result,
+        () => null,
+      ));
+    if (session === null) return null;
+    if (task === null) return session;
+    writeHandoffToComposer(session.draftId, task);
+    return session;
+  };
+
+  const startDraft = async (kind: string, task: PullRequestThreadTask) => {
+    if (!detail || handoff !== null) return;
+    setHandoff(kind);
+    const projectRef = scopeProjectRef(environmentId, detail.projectId);
+    const opened = await openThreadWithTask(projectRef, task);
+    setHandoff(null);
+    if (opened === null) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not open a thread")),
+        description: m(msg("Try again from the project, or open a thread first.")),
+      });
+      return;
+    }
+    toastManager.add({
+      type: "success",
+      title: m(msg("Added to a new thread")),
+      description:
+        task.prompt.length > 0
+          ? m(msg("The task is in the composer. Read it over, then send."))
+          : m(
+              msg`The ${select(
+                { term: changeRequestTermKind(terminology) },
+                {
+                  mr: "merge request",
+                  cr: "change request",
+                  other: "pull request",
+                },
+              )} is in the composer. Type your question, then send.`,
+            ),
+    });
+  };
+
   const startHandoff = async (
     kind: string,
     task: PullRequestThreadTask | null,
@@ -611,5 +662,5 @@ export function usePullRequestHandoffs({
     );
   };
 
-  return { handoff, startHandoff };
+  return { handoff, startDraft, startHandoff };
 }

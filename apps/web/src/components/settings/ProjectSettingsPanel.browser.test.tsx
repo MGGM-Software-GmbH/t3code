@@ -1,3 +1,4 @@
+import { onTestFinished } from "vite-plus/test";
 import { RegistryContext } from "@effect/atom-react";
 import type {
   DeleteProjectInput,
@@ -139,6 +140,19 @@ vi.mock(import("./ProjectActionsSettings"), async (original) => ({
   ...(await original()),
   ProjectActionsSettings: (() => <div data-testid="project-actions" />) as never,
 }));
+vi.mock(import("./FogBugzProjectSettings"), () => ({
+  FogBugzProjectSettings: ({ environmentId, projectId }) => (
+    <output aria-label="FogBugz mapping target">
+      {environmentId}:{projectId}
+    </output>
+  ),
+}));
+vi.mock(import("./FogBugzAutomationSettings"), () => ({
+  FogBugzAutomationSettings: () => <></>,
+}));
+vi.mock(import("./FogBugzCaseGitSettings"), () => ({
+  FogBugzCaseGitSettings: () => <></>,
+}));
 
 vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
   ...(await original()),
@@ -190,6 +204,10 @@ function deferred<T>() {
 }
 
 function setup() {
+  const initialDrafts = useComposerDraftStore.getState();
+  onTestFinished(() => {
+    useComposerDraftStore.setState(initialDrafts, true);
+  });
   vi.clearAllMocks();
   state.sessions.clear();
   for (const id of [primaryId, remoteId])
@@ -553,6 +571,22 @@ describe("project settings permissions", () => {
 });
 
 describe("project settings scope", () => {
+  const environmentMenu = () => page.getByRole("button", { name: /^Environment scope:/ });
+  const primaryOption = () => page.getByRole("menuitemradio", { name: /^primary/ });
+  const remoteOption = () => page.getByRole("menuitemradio", { name: /^remote/ });
+
+  it("offers every environment while no project is selected", async () => {
+    setup();
+    state.projects = state.projects.filter((project) => project.environmentId === primaryId);
+    await using screen = await mountSettings({});
+
+    expect(screen.container.querySelector('[aria-label="FogBugz mapping target"]')).toBeNull();
+
+    await userEvent.click(environmentMenu());
+    await expect.element(primaryOption()).toBeVisible();
+    await expect.element(remoteOption()).toBeVisible();
+  });
+
   it("lists only the selected environment's projects and keeps it when one is opened", async () => {
     setup();
     const [primaryProject, remoteProject] = state.projects;
@@ -578,6 +612,31 @@ describe("project settings scope", () => {
         machine: primaryId,
       }),
     );
+  });
+
+  it("offers only the selected project's checkout environments", async () => {
+    setup();
+    state.projects = state.projects.filter((project) => project.environmentId === primaryId);
+    const selectedProject = projectKey();
+    state.projects.push({
+      ...state.projects[0]!,
+      id: ProjectId.make("unrelated-project"),
+      title: "Unrelated project",
+      workspaceRoot: "/work/unrelated",
+      repositoryIdentity: null,
+    });
+    await using screen = await mountSettings({ project: selectedProject });
+
+    expect(
+      [...screen.container.querySelectorAll('[aria-label="FogBugz mapping target"]')].map(
+        (element) => element.textContent,
+      ),
+    ).toEqual(["primary:project-primary"]);
+
+    await expect.element(page.getByRole("textbox", { name: "Project name" })).toBeVisible();
+    await userEvent.click(environmentMenu());
+    await expect.element(primaryOption()).toBeVisible();
+    await expect.element(remoteOption()).not.toBeInTheDocument();
   });
 
   it("reaches each checkout on one environment and returns to all of them", async () => {

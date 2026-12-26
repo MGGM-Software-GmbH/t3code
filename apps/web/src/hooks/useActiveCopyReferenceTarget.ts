@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -23,6 +24,7 @@ import {
 } from "../previewStateStore";
 import {
   ISSUES_PANEL_REF,
+  type IssueSurface,
   PULL_REQUESTS_PANEL_REF,
   selectActiveRightPanelSurface,
   useRightPanelStore,
@@ -54,6 +56,31 @@ export interface UseActiveCopyReferenceTargetInput {
     readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
     readonly linkedPullRequestUrl?: string | null | undefined;
   } | null;
+}
+
+function projectIssueDetailAtom(
+  surface: IssueSurface,
+  panelEnvironmentId: EnvironmentId | null,
+  serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>,
+) {
+  // FogBugz tabs carry their own case URL and can be opened without a T3 project.
+  if (surface.tracker === "fogbugz") return null;
+  const environmentId = surface.environmentId
+    ? EnvironmentId.make(surface.environmentId)
+    : panelEnvironmentId;
+  if (!environmentId || !serverConfigs.get(environmentId)?.environment.capabilities.issues) {
+    return null;
+  }
+  return issueEnvironment.detail({
+    environmentId,
+    input: {
+      projectId: ProjectId.make(surface.projectId),
+      tracker: surface.tracker as IssueTrackerKind,
+      ...(surface.host ? { host: surface.host } : {}),
+      scope: surface.scope,
+      key: surface.key,
+    },
+  });
 }
 
 function isSentinelPanelEnvironmentId(environmentId: EnvironmentId): boolean {
@@ -123,31 +150,14 @@ function readActiveCopyReferenceTarget(
 
   const openPanelIssueUrl = (() => {
     if (activeSurface?.kind !== "issue") return undefined;
-    const issueEnvironmentId = activeSurface.environmentId
-      ? EnvironmentId.make(activeSurface.environmentId)
-      : panelEnvironmentId;
-    const issuesSupported =
-      issueEnvironmentId !== null &&
-      registry.get(environmentServerConfigsAtom).get(issueEnvironmentId)?.environment.capabilities
-        .issues === true;
-    const issueDetail =
-      issueEnvironmentId !== null && issuesSupported
-        ? AsyncResult.getOrElse(
-            registry.get(
-              issueEnvironment.detail({
-                environmentId: issueEnvironmentId,
-                input: {
-                  projectId: ProjectId.make(activeSurface.projectId),
-                  tracker: activeSurface.tracker as IssueTrackerKind,
-                  ...(activeSurface.host ? { host: activeSurface.host } : {}),
-                  scope: activeSurface.scope,
-                  key: activeSurface.key,
-                },
-              }),
-            ),
-            () => null,
-          )
-        : null;
+    const detailAtom = projectIssueDetailAtom(
+      activeSurface,
+      panelEnvironmentId,
+      registry.get(environmentServerConfigsAtom),
+    );
+    const issueDetail = detailAtom
+      ? AsyncResult.getOrElse(registry.get(detailAtom), () => null)
+      : null;
     return issueDetail?.url ?? activeSurface.url ?? fallbackIssueUrl ?? null;
   })();
 
@@ -211,28 +221,10 @@ export function useActiveCopyReferenceTarget(
       : null;
   const sideThreadShell = useQuietThreadShell(sideThreadRef);
 
-  const issueEnvironmentId =
-    activeSurface?.kind === "issue"
-      ? activeSurface.environmentId
-        ? EnvironmentId.make(activeSurface.environmentId)
-        : panelEnvironmentId
-      : null;
   const serverConfigs = useServerConfigs();
-  const issuesSupported =
-    issueEnvironmentId !== null &&
-    serverConfigs.get(issueEnvironmentId)?.environment.capabilities.issues === true;
   const issueDetail = useEnvironmentQuery(
-    activeSurface?.kind === "issue" && issueEnvironmentId !== null && issuesSupported
-      ? issueEnvironment.detail({
-          environmentId: issueEnvironmentId,
-          input: {
-            projectId: ProjectId.make(activeSurface.projectId),
-            tracker: activeSurface.tracker as IssueTrackerKind,
-            ...(activeSurface.host ? { host: activeSurface.host } : {}),
-            scope: activeSurface.scope,
-            key: activeSurface.key,
-          },
-        })
+    activeSurface?.kind === "issue"
+      ? projectIssueDetailAtom(activeSurface, panelEnvironmentId, serverConfigs)
       : null,
   ).data;
 

@@ -42,8 +42,10 @@ const makeCatalogHarness = Effect.fn("TestCatalog.makeHarness")(function* () {
     _environmentId,
     stream,
   ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+  const removed = yield* SubscriptionRef.make<ReadonlySet<EnvironmentId>>(new Set());
   const registry = EnvironmentRegistry.EnvironmentRegistry.of({
     followStream,
+    removedEnvironmentIds: removed,
   } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
   const catalog = createEnvironmentCatalogAtoms(
     Atom.runtime(Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry)),
@@ -51,9 +53,11 @@ const makeCatalogHarness = Effect.fn("TestCatalog.makeHarness")(function* () {
   const atom = catalog.sessionGenerationAtom(ENVIRONMENT_ID);
   const atoms = AtomRegistry.make();
   const unmount = atoms.mount(atom);
+  const unmountRemoved = atoms.mount(catalog.removedEnvironmentIdsValueAtom);
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
       unmount();
+      unmountRemoved();
       atoms.dispose();
     }),
   );
@@ -68,7 +72,17 @@ const makeCatalogHarness = Effect.fn("TestCatalog.makeHarness")(function* () {
       Effect.andThen(Effect.yieldNow),
       Effect.map(() => atoms.get(atom)),
     );
-  return { generation: () => atoms.get(atom), generationAfter };
+  const setRemoved = (ids: ReadonlySet<EnvironmentId>) =>
+    SubscriptionRef.set(removed, ids).pipe(
+      Effect.andThen(Effect.yieldNow),
+      Effect.map(() => atoms.get(catalog.removedEnvironmentIdsValueAtom)),
+    );
+  return {
+    generation: () => atoms.get(atom),
+    generationAfter,
+    removedIds: () => atoms.get(catalog.removedEnvironmentIdsValueAtom),
+    setRemoved,
+  };
 });
 
 const lastFailure = new ConnectionTransientError({ reason: "transport", detail: "Down." });
@@ -96,6 +110,15 @@ describe("environment catalog atoms", () => {
           newSession(),
         ),
       ).not.toBe(first);
+    }),
+  );
+
+  it.effect("exposes removed environment ids reactively", () =>
+    Effect.gen(function* () {
+      const { removedIds, setRemoved } = yield* makeCatalogHarness();
+      expect([...removedIds()]).toEqual([]);
+      const updated = yield* setRemoved(new Set([ENVIRONMENT_ID]));
+      expect([...updated]).toEqual([ENVIRONMENT_ID]);
     }),
   );
 });

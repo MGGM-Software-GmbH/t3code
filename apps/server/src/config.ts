@@ -88,6 +88,8 @@ export class ServerConfig extends Context.Service<
     readonly mode: RuntimeMode;
     readonly port: number;
     readonly host: string | undefined;
+    /** Explicit client-reachable origins advertised in addition to bound interfaces (e.g. portproxy/reverse proxy). */
+    readonly advertisedUrls?: ReadonlyArray<string> | undefined;
     /** Set when the host was defaulted to a private-network listener for the service. */
     readonly privateNetworkOnly?: boolean | undefined;
     /**

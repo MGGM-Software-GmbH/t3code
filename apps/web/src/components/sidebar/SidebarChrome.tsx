@@ -1,17 +1,11 @@
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ChartNoAxesColumnIcon,
-  SettingsIcon,
-  GiftIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, SettingsIcon, GiftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { useClientSettings, useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { isHomeDraftOpen } from "../../homeDraft";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -48,6 +42,10 @@ import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+import { PdSecretsControl } from "./PdSecretsControl";
+import { SidebarFogBugzXtTimer } from "./SidebarFogBugzXtTimer";
+import { SidebarWeeklyLimit } from "../usage/WeeklyLimitIndicator";
+import { CodexResetForecastIndicator } from "../usage/CodexResetForecastIndicator";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -86,7 +84,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           aria-label={gt`Toggle main sidebar`}
         />
       </div>
-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
+      <div className="group/sidebar-header @container/sidebar-header relative z-10 flex h-8 min-w-0 flex-1 flex-nowrap items-center gap-x-1.5 overflow-hidden py-0.5">
         <div className="flex shrink-0 items-center gap-1">
           <SidebarBrand onBackdrop={backdropVariant !== null} />
           {isElectron ? (
@@ -97,12 +95,13 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           ) : null}
         </div>
         {pillLabel ? (
-          <div className="ml-1 flex h-7 items-center">
+          <div className="ml-0.5 flex h-7 shrink-0 items-center group-has-[[data-testid=sidebar-fogbugz-xt-timer]]/sidebar-header:hidden @[18rem]/sidebar-header:flex">
             <Badge data-environment-identification="pill" size="sm" variant="secondary">
               {pillLabel}
             </Badge>
           </div>
         ) : null}
+        <SidebarFogBugzXtTimer onBackdrop={backdropVariant !== null} />
       </div>
     </div>
   );
@@ -243,7 +242,51 @@ function SidebarUtilityItem({
   );
 }
 
+/** Keep the forecast only when every toolbar item fits on the first flex line. */
+function observeForecastFit(menu: HTMLUListElement) {
+  const forecast = menu.querySelector<HTMLLIElement>("[data-sidebar-forecast]");
+  if (!forecast) return;
+
+  const wraps = () => {
+    const firstRowBottom = menu.firstElementChild!.getBoundingClientRect().bottom;
+    return Array.from(menu.children).some(
+      (item) => item.getBoundingClientRect().top >= firstRowBottom,
+    );
+  };
+  const measure = () => {
+    if (!menu.clientWidth) return;
+    // Try normal spacing with the gauge first, including when the previous layout hid it.
+    menu.removeAttribute("data-compact");
+    forecast.hidden = false;
+    if (wraps()) {
+      forecast.hidden = true;
+      menu.toggleAttribute("data-compact", wraps());
+    }
+  };
+  // Changing the line count resizes the observed menu. Apply the layout outside observer delivery.
+  let frame = 0;
+  const observeItems = () =>
+    observeResize([menu, ...menu.children], () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+  let stopObserving = observeItems();
+  const itemsChanged = new MutationObserver(() => {
+    stopObserving();
+    stopObserving = observeItems();
+    measure();
+  });
+  itemsChanged.observe(menu, { childList: true });
+  measure();
+  return () => {
+    cancelAnimationFrame(frame);
+    itemsChanged.disconnect();
+    stopObserving();
+  };
+}
+
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+  const uebersetzen = useGT();
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
@@ -256,6 +299,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
+  const falllistenSymbolAnzeigen = useClientSettings(
+    (settings) => settings.mggmFogBugzFalllistenSymbolAnzeigen,
+  );
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -277,13 +323,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/settings" });
   };
 
-  const handleUsageClick = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    void navigate({ to: "/usage" });
-  };
-
   const handleWrappedClick = () => {
     closeMobileSidebar();
     void navigate({ to: "/wrapped" });
@@ -295,8 +334,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
 
   return (
-    // Keep room for undo and updates at the minimum sidebar width.
-    <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+    <ul
+      className="flex w-full min-w-0 flex-wrap items-center gap-1 data-compact:justify-between data-compact:gap-x-0"
+      ref={observeForecastFit}
+    >
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -337,11 +378,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
-          {!hiddenEntries.includes("usage") ? (
+          {falllistenSymbolAnzeigen ? (
             <SidebarUtilityItem
-              icon={<ChartNoAxesColumnIcon />}
-              label={gt`Usage`}
-              onClick={handleUsageClick}
+              icon={<span aria-hidden>#</span>}
+              label={uebersetzen`Fogbugz Cases`}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/cases" });
+              }}
             />
           ) : null}
           <SidebarUtilityItem
@@ -362,9 +406,12 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         </>
       )}
       <SidebarThreadUndoNotice />
+      <PdSecretsControl />
+      <SidebarWeeklyLimit />
+      <CodexResetForecastIndicator />
       <SidebarHostPressureWarning />
       <SidebarUpdatePill />
-    </SidebarMenu>
+    </ul>
   );
 });
 
@@ -383,6 +430,9 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
       <div className={cn(isElectron && "drag-region")}>
         <SidebarUtilityMenu />
       </div>
+      <SidebarMenu className="empty:hidden">
+        <SidebarThreadUndoNotice />
+      </SidebarMenu>
     </SidebarFooter>
   );
 });

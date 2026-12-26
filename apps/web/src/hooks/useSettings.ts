@@ -39,6 +39,11 @@ import {
   resolveModelPreferences,
 } from "@t3tools/shared/serverSettings";
 import * as Equal from "effect/Equal";
+import {
+  splitSharedServerPatch,
+  filterSharedServerPatch,
+  supportsSharedSettingsSync,
+} from "@t3tools/client-runtime/state/shared-settings";
 import * as Struct from "effect/Struct";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -656,12 +661,45 @@ function useUpdateSettingsTarget(environmentId: EnvironmentId | null) {
     }
     if (Object.keys(serverPatch).length > 0 && canWriteServerPatch) {
       if (environmentId) {
-        void persistServerSettings(
-          { environmentId, input: { patch: serverPatch } },
-          options?.onFailed,
-        ).then((result) => {
-          if (result._tag === "Success") options?.onSaved?.();
-        });
+        const { sharedPatch, localPatch } = splitSharedServerPatch(serverPatch);
+        const sourceSettings = environments.find((target) => target.environmentId === environmentId)
+          ?.serverConfig?.settings;
+        const targets = new Set(
+          environments.filter(supportsSharedSettingsSync).map((target) => target.environmentId),
+        );
+        targets.add(environmentId);
+        for (const targetId of targets) {
+          const target = environments.find((candidate) => candidate.environmentId === targetId);
+          const targetPatch = {
+            ...filterSharedServerPatch(
+              sharedPatch,
+              target?.serverConfig?.settings,
+              sourceSettings,
+              targetId === environmentId,
+            ),
+            ...(targetId === environmentId ? localPatch : {}),
+          };
+          if (Object.keys(targetPatch).length === 0) continue;
+          if (
+            !requiredScopesForServerSettingsPatch(targetPatch).every((scope) =>
+              readEnvironmentScope(targetId, scope),
+            )
+          ) {
+            options?.onFailed?.();
+            toastManager.add({
+              type: "warning",
+              title: m(msg("Setting not saved")),
+              description: deniedSettingsDescription(target?.label, m),
+            });
+            continue;
+          }
+          void persistServerSettings(
+            { environmentId: targetId, input: { patch: targetPatch } },
+            options?.onFailed,
+          ).then((result) => {
+            if (result._tag === "Success") options?.onSaved?.();
+          });
+        }
       } else {
         // Dropping the write silently leaves the control looking saved.
         options?.onFailed?.();

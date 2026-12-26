@@ -16,6 +16,7 @@ const DIRECT_TOOLS: ReadonlySet<string> = new Set([
 // Listed because output requests name it: an agent with its own `tool_search` only finds listed tools.
 const PROXY_DIRECT_TOOLS: ReadonlySet<string> = new Set([
   ...DIRECT_TOOLS,
+  "task_cancel",
   TOOL_CALL,
   "t3_submit_output",
 ]);

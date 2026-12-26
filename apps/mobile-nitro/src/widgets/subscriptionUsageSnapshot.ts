@@ -331,6 +331,7 @@ export function buildSubscriptionUsageSnapshot(
           (provider) =>
             provider.enabled &&
             provider.installed &&
+            !provider.usageLimits?.composerOnly &&
             provider.usageLimits?.unavailable?.reason !== "unsupported",
         )
         .map((provider) => provider.driver),

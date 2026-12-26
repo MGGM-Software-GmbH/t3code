@@ -49,8 +49,8 @@ export function McpSignInCard({
   const input = { threadId, providerThreadId, server };
   const { begin, dialog } = useMcpSignInDialog({
     server,
-    start: async () => {
-      const result = await start({ environmentId, input });
+    start: async (browser) => {
+      const result = await start({ environmentId, input: { ...input, ...browser } });
       return result._tag === "Failure"
         ? { ok: false, message: formatEnvironmentQueryError(result.cause, m) }
         : { ok: true, value: result.value.authorizationUrl };

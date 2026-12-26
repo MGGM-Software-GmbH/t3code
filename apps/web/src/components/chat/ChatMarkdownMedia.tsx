@@ -1,3 +1,4 @@
+import { FOGBUGZ_ATTACHMENT_ASSET } from "@t3tools/contracts/assets";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import type {
@@ -405,6 +406,7 @@ type ChatMarkdownAssetResource = Extract<
       | "workspace-file"
       | "draft-workspace-file"
       | "media-file"
+      | typeof FOGBUGZ_ATTACHMENT_ASSET
       | typeof SOURCE_CONTROL_MEDIA_ASSET
       | "tool-output-image";
   }
@@ -462,13 +464,17 @@ export function assetMediaActionsSource(input: {
       ? mediaUrlReference(input.originalUrl)
       : undefined;
   const relativePath = reference?.kind === "file" ? reference.relativePath : undefined;
+  const downloadResource =
+    resource._tag === FOGBUGZ_ATTACHMENT_ASSET
+      ? { ...resource, disposition: "attachment" as const }
+      : resource;
   return {
     kind: input.kind,
     name: input.name,
     src: input.src,
     ...(input.downloadable === false || input.pending
       ? {}
-      : { asset: { environmentId, resource } }),
+      : { asset: { environmentId, resource: downloadResource } }),
     ...(reference ? { reference } : {}),
     ...(relativePath &&
     !input.pending &&

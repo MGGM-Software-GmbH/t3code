@@ -11,14 +11,15 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
-import type * as AcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
+import { resolveAcpRegistryTerminalAuth, type AcpRegistryTerminalAuthCommand } from "./probe.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
@@ -62,6 +63,39 @@ const describeFailure = (error: ProviderSetupError): string => {
 };
 
 const MAX_LOGIN_OUTPUT_LINES = 5;
+const REMOTE_TERMINAL_STRIPPED_ENV_KEYS = new Set(["DISPLAY", "WAYLAND_DISPLAY", "BROWSER"]);
+const REMOTE_TERMINAL_SSH_DEFAULTS = {
+  SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0",
+  SSH_CLIENT: "127.0.0.1 0 22",
+} as const;
+
+// Remote clients cannot reach a server-side loopback callback or local browser, so advertise an
+// SSH session and hide local display/browser variables to steer terminal CLIs (such as
+// `copilot login`) into remote-safe flows like OAuth device code.
+const terminalAuthEnvironment = (
+  env: NodeJS.ProcessEnv,
+  callbackMode: ProviderAuthFlow.ProviderAuthFlowContext["callbackMode"],
+): NodeJS.ProcessEnv => {
+  if (callbackMode === "server") return env;
+  const remoteEnv: NodeJS.ProcessEnv = {};
+  const presentSshKeys = new Set<string>();
+  for (const [key, value] of Object.entries(env)) {
+    const upper = key.toUpperCase();
+    if (REMOTE_TERMINAL_STRIPPED_ENV_KEYS.has(upper)) continue;
+    if (upper in REMOTE_TERMINAL_SSH_DEFAULTS) {
+      if (typeof value === "string" && value.trim().length > 0) {
+        presentSshKeys.add(upper);
+        remoteEnv[key] = value;
+      }
+      continue;
+    }
+    remoteEnv[key] = value;
+  }
+  for (const [key, fallback] of Object.entries(REMOTE_TERMINAL_SSH_DEFAULTS)) {
+    if (!presentSshKeys.has(key)) remoteEnv[key] = fallback;
+  }
+  return remoteEnv;
+};
 
 const lastPrintedLines = (output: string): string => {
   const lines = NodeUtil.stripVTControlCharacters(output)
@@ -184,7 +218,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         "methods",
         () => import("./probe.ts"),
       );
-      const advertised = normalizeAcpRegistryAuthMethods(initialized.authMethods)
+      const advertised = normalizeAcpRegistryAuthMethods(initialized.authMethods, resolved.spawn)
         .filter(
           (method) => method.id.length <= 128 && (method.type !== "terminal" || Option.isSome(pty)),
         )
@@ -223,7 +257,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
 
   const runTerminal = Effect.fnUntraced(function* (
     resolved: AcpRegistrySupport.ResolvedAcpRegistryAgent,
-    method: Extract<AcpSchema.AuthMethod, { readonly type: "terminal" }>,
+    terminal: AcpRegistryTerminalAuthCommand,
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
     if (Option.isNone(pty))
@@ -235,12 +269,15 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
     const output = yield* Queue.sliding<string>(64);
     const process = yield* pty.value
       .spawn({
-        shell: resolved.spawn.command,
-        args: [...resolved.spawn.args, ...(method.args ?? [])],
+        shell: terminal.command,
+        args: [...terminal.args],
         cwd: options.cwd,
         cols: 80,
         rows: 24,
-        env: { ...options.environment, ...resolved.spawn.env, ...method.env },
+        env: terminalAuthEnvironment(
+          { ...options.environment, ...resolved.spawn.env, ...terminal.env },
+          context.callbackMode,
+        ),
       })
       .pipe(
         Effect.mapError((cause) =>
@@ -355,9 +392,16 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         const method = initialized.authMethods?.find((method) => method.id === methodId);
         if (!method)
           return yield* failure("start", "The agent no longer advertises this sign-in method.");
-        if (method.type === "terminal") {
+        const terminal = resolveAcpRegistryTerminalAuth(method, resolved.spawn);
+        if (Result.isFailure(terminal))
+          return yield* failure(
+            "start",
+            "The agent advertised an invalid terminal sign-in command.",
+            terminal.failure,
+          );
+        if (terminal.success !== undefined) {
           yield* Scope.close(runtimeScope, Exit.void);
-          yield* runTerminal(resolved, method, context).pipe(Effect.scoped);
+          yield* runTerminal(resolved, terminal.success, context).pipe(Effect.scoped);
           // Terminal login is a separate invocation. Reconnect after it exits so
           // the ACP process reads the credentials its login command persisted.
           const verifiedRuntime = yield* makeRuntime(resolved.spawn);

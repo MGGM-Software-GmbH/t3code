@@ -52,6 +52,7 @@ import {
   providerInstanceName,
   type ProviderInstanceSave,
   type ProviderInstanceRow as ProviderInstanceRowModel,
+  canRemoveProviderInstance,
   providerInstanceRemovalPrompt,
   readCodexSetupMode,
   removedInstanceManagedAgent,
@@ -1158,7 +1159,7 @@ function ProviderInstanceEntry({
       isUpdateDispatching={isUpdateDispatching}
       onUpdate={onUpdate}
       onRemove={
-        isDefault && explicitInstance === undefined
+        !canRemoveProviderInstance({ instanceId, driver, explicitInstance, isDefault })
           ? undefined
           : {
               kind: isDefault ? "reset" : "remove",

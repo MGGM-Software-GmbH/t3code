@@ -1,3 +1,5 @@
+import { ComposerContextRecord } from "@t3tools/contracts/composerContext";
+import { ReviewCommentContextRecord } from "@t3tools/contracts/composerContext";
 // oxlint-disable effecttsgo/node-builtin-import -- contained reads and writes open with O_NOFOLLOW and O_NONBLOCK, which Effect's FileSystem cannot pass
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -18,6 +20,7 @@ import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { isNetworkPath } from "@t3tools/shared/path";
+import { remapFileReviewComments } from "@t3tools/shared/fileReviewComments";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -155,6 +158,27 @@ export const WorkspaceFileSystemError = Schema.Union([
 ]);
 export type WorkspaceFileSystemError = typeof WorkspaceFileSystemError.Type;
 
+export class WorkspaceReviewCommentTruncatedError extends Schema.TaggedError<WorkspaceReviewCommentTruncatedError>()(
+  "WorkspaceReviewCommentTruncatedError",
+  { workspaceRoot: Schema.String, relativePath: Schema.String },
+) {
+  override get message(): string {
+    return `Workspace file '${this.relativePath}' exceeds the review comment read limit.`;
+  }
+}
+
+export class WorkspaceReviewCommentWorkspaceMissingError extends Schema.TaggedError<WorkspaceReviewCommentWorkspaceMissingError>()(
+  "WorkspaceReviewCommentWorkspaceMissingError",
+  {},
+) {
+  override get message(): string {
+    return "File review comments require a workspace for the provider turn.";
+  }
+}
+
+const isReviewCommentRecord = Schema.is(ReviewCommentContextRecord);
+
+/** Service tag for workspace file operations. */
 export class WorkspaceFileSystem extends Context.Service<
   WorkspaceFileSystem,
   {
@@ -167,6 +191,17 @@ export class WorkspaceFileSystem extends Context.Service<
     ) => Effect.Effect<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
+    >;
+    /** Refresh file review anchors against the workspace used by the next provider turn. */
+    readonly refreshReviewComments: (input: {
+      readonly cwd: string | null;
+      readonly records: ReadonlyArray<ComposerContextRecord>;
+    }) => Effect.Effect<
+      ComposerContextRecord[],
+      | WorkspaceFileSystemError
+      | WorkspacePaths.WorkspacePathOutsideRootError
+      | WorkspaceReviewCommentTruncatedError
+      | WorkspaceReviewCommentWorkspaceMissingError
     >;
     /** Writes inside a known workspace only. */
     readonly writeFile: (
@@ -665,6 +700,35 @@ export const make = Effect.gen(function* () {
     return yield* readTarget(input, target, PROJECT_READ_FILE_MAX_BYTES);
   });
 
+  const refreshReviewComments: WorkspaceFileSystem["Service"]["refreshReviewComments"] = Effect.fn(
+    "WorkspaceFileSystem.refreshReviewComments",
+  )(function* (input) {
+    const byFile = new Map<string, ReviewCommentContextRecord[]>();
+    for (const record of input.records) {
+      if (!isReviewCommentRecord(record) || record.sectionId !== `file:${record.filePath}`)
+        continue;
+      const comments = byFile.get(record.filePath) ?? [];
+      comments.push(record);
+      byFile.set(record.filePath, comments);
+    }
+    const refreshed = new Map<string, ReviewCommentContextRecord>();
+    for (const [relativePath, comments] of byFile) {
+      if (input.cwd === null) return yield* new WorkspaceReviewCommentWorkspaceMissingError();
+      const file = yield* readFile({ cwd: input.cwd, relativePath });
+      if (file.truncated) {
+        return yield* new WorkspaceReviewCommentTruncatedError({
+          workspaceRoot: input.cwd,
+          relativePath,
+        });
+      }
+      const snapshots = comments.map((comment) => ({ ...comment, id: comment.contextId }));
+      for (const { id, ...comment } of remapFileReviewComments(null, file.contents, snapshots)) {
+        refreshed.set(id, comment);
+      }
+    }
+    return input.records.map((record) => refreshed.get(record.contextId) ?? record);
+  });
+
   // Resolve existing ancestors and reject dangling links so creation cannot follow symlinks outside root.
   const resolveWriteTarget = Effect.fn("WorkspaceFileSystem.resolveWriteTarget")(function* (
     input: ProjectWriteFileInput,
@@ -859,7 +923,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile });
+  return WorkspaceFileSystem.of({ getMetadata, readFile, refreshReviewComments, writeFile });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);

@@ -50,6 +50,7 @@ import * as PeerNameLookup from "./PeerNameLookup.ts";
 const PeerHttpApi = HttpApi.make(EnvironmentHttpApi.identifier)
   .add(EnvironmentHttpApi.groups.metadata)
   .add(EnvironmentHttpApi.groups.mcpOAuth)
+  .add(EnvironmentHttpApi.groups.peerLink)
   .annotateMerge(EnvironmentHttpApi.annotations);
 
 /** The redirect registered for a link. Nothing ever listens there: the code comes back in the response. */
@@ -661,7 +662,53 @@ const make = Effect.gen(function* () {
           WHERE environment_id = ${link.environmentId}
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
+  const sanitizeClientUrls = (
+    rawUrls: ReadonlyArray<string>,
+    existingUrls: ReadonlyArray<string>,
+  ): ReadonlyArray<string> => {
+    const seen = new Set(
+      existingUrls
+        .map((url) => URL.parse(url.trim())?.origin)
+        .filter((origin): origin is string => origin !== undefined),
+    );
+    const urls: Array<string> = [];
+    for (const raw of rawUrls) {
+      const parsed = URL.parse(raw.trim());
+      if (
+        parsed === null ||
+        (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+        isLocalLoopbackHost(parsed.hostname) ||
+        seen.has(parsed.origin)
+      ) {
+        continue;
+      }
+      seen.add(parsed.origin);
+      urls.push(parsed.origin);
+    }
+    return urls;
+  };
+
+  const fetchPeerClientUrls = Effect.fn("PeerLinks.fetchPeerClientUrls")(function* (
+    origin: string,
+    secretName: string,
+    existingUrls: ReadonlyArray<string>,
+  ) {
+    const token = yield* secrets.get(secretName).pipe(Effect.orElseSucceed(Option.none));
+    if (Option.isNone(token)) return [];
+    const client = yield* clientFor(origin);
+    return yield* client.peerLink
+      .clientEndpoints({
+        headers: { authorization: `Bearer ${new TextDecoder().decode(token.value)}` },
+      })
+      .pipe(
+        Effect.timeout(LIST_PROBE_TIMEOUT),
+        Effect.map((response) => sanitizeClientUrls(response.urls, existingUrls)),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      );
+  });
+
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
+    row: PeerLinkRow,
     link: PeerLink,
     now: DateTime.Utc,
   ): Effect.fn.Return<PeerLinkSummary> {
@@ -672,24 +719,38 @@ const make = Effect.gen(function* () {
       link.urls.map((url) =>
         answersAs(url, link.environmentId, LIST_PROBE_RETRY_DELAY).pipe(
           Effect.flatMap(Effect.fromOption),
+          Effect.map((peer) => ({ url, peer })),
         ),
       ),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
     if (Option.isNone(answered)) return { ...link, status: "unreachable" };
-    return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
+    const { url, peer } = answered.value;
+    const updated = yield* withLabel(link, peer.label);
+    const clientUrls =
+      updated.access === "full-access" && peer.capabilities.linkClientEndpoints === true
+        ? yield* fetchPeerClientUrls(url, row.secret_name, updated.urls)
+        : [];
+    return {
+      ...updated,
+      status: "reachable",
+      ...(clientUrls.length > 0 ? { clientUrls } : {}),
+    };
   });
 
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
-    const links = yield* Effect.forEach(yield* readRows, toLink);
+    const rows = yield* readRows;
+    const items = yield* Effect.forEach(rows, (row) =>
+      toLink(row).pipe(Effect.map((link) => ({ row, link }))),
+    );
     const now = yield* DateTime.now;
     if (disabled !== undefined) {
-      return links.map((link) => ({
+      return items.map(({ link }) => ({
         ...link,
         status: DateTime.isLessThanOrEqualTo(link.expiresAt, now) ? "expired" : "unreachable",
         lastError: disabled,
       }));
     }
-    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
+    return yield* Effect.forEach(items, ({ row, link }) => statusOf(row, link, now), {
       concurrency: "unbounded",
     });
   });

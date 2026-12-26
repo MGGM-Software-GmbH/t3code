@@ -49,6 +49,8 @@ const EMPTY_ENVIRONMENT_CATALOG_STATE: EnvironmentCatalogState = Object.freeze({
   entries: new Map(),
 });
 
+const EMPTY_REMOVED_ENVIRONMENT_IDS: ReadonlySet<EnvironmentIdType> = new Set();
+
 export function createCheckHttpOriginCommand<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, E>,
 ) {
@@ -93,6 +95,23 @@ export function createEnvironmentCatalogAtoms<R, E>(
   const catalogValueAtom = Atom.make((get) =>
     AsyncResult.getOrElse(get(catalogAtom), () => EMPTY_ENVIRONMENT_CATALOG_STATE),
   ).pipe(Atom.withLabel("environment-catalog-value"));
+
+  const removedEnvironmentIdsAtom = runtime.atom(
+    Stream.unwrap(
+      EnvironmentRegistry.EnvironmentRegistry.pipe(
+        Effect.map((registry) =>
+          registry.removedEnvironmentIds === undefined
+            ? Stream.make(EMPTY_REMOVED_ENVIRONMENT_IDS)
+            : SubscriptionRef.changes(registry.removedEnvironmentIds),
+        ),
+      ),
+    ),
+    { initialValue: EMPTY_REMOVED_ENVIRONMENT_IDS },
+  );
+
+  const removedEnvironmentIdsValueAtom = Atom.make((get) =>
+    AsyncResult.getOrElse(get(removedEnvironmentIdsAtom), () => EMPTY_REMOVED_ENVIRONMENT_IDS),
+  ).pipe(Atom.withLabel("environment-removed-ids-value"));
 
   const pullRequestRoutingPermissionsAtom = runtime.atom(
     Stream.unwrap(
@@ -234,6 +253,7 @@ export function createEnvironmentCatalogAtoms<R, E>(
   return {
     catalogAtom,
     catalogValueAtom,
+    removedEnvironmentIdsValueAtom,
     pullRequestRoutingPermissionsValueAtom,
     setPullRequestRoutingPermission,
     networkStatusAtom,

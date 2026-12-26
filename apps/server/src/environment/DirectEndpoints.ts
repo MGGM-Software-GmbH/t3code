@@ -15,6 +15,7 @@ import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -23,8 +24,10 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   formatHostForUrl,
   isBenchmarkingAddressHost,
+  isLocalLoopbackHost,
   isTailnetHost,
   isWildcardHost,
+  listensOnLoopback,
 } from "@t3tools/shared/hostClassification";
 
 import * as ManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
@@ -43,6 +46,11 @@ type NetworkInterfacesMap = ReturnType<typeof NodeOS.networkInterfaces>;
 
 // Stay below the config discovery timeout so slow Tailscale drops only the tailnet name.
 const TAILSCALE_ENDPOINT_TIMEOUT = Duration.seconds(3);
+const WSL_PORTPROXY_TIMEOUT = Duration.seconds(3);
+const KERNEL_RELEASE_PATH = "/proc/sys/kernel/osrelease";
+const WINDOWS_NETSH_PATH = String.raw`C:\Windows\System32\netsh.exe`;
+const PORTPROXY_LINE_PATTERN =
+  /^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+(\d+)\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d+)\s*$/;
 
 export class DirectEndpoints extends Context.Service<
   DirectEndpoints,
@@ -55,7 +63,10 @@ export class DirectEndpoints extends Context.Service<
 // Credentials travel over HTTP; public IPs leak them and hostnames can resolve differently per client.
 // Wildcard binds stay IPv4: the private-network listener check accepts only IPv4 peers.
 const isAdvertisableAddress = (address: string): boolean =>
-  NodeNet.isIPv4(address) && !address.startsWith("127.") && isPrivateNetworkAddress(address);
+  NodeNet.isIPv4(address) &&
+  !address.startsWith("127.") &&
+  !isWildcardHost(address) &&
+  isPrivateNetworkAddress(address);
 
 // macOS utun names need Tailscale's IPv6 range to identify them; WARP shares its IPv4 range.
 const isTailscaleInterface = (
@@ -107,6 +118,99 @@ export function resolveBoundEndpoints(input: {
       kind: tailscaleAddresses.has(address) ? "tailnet" : "lan",
       httpBaseUrl: `http://${formatHostForUrl(address)}:${input.port}/`,
     }));
+}
+
+export function resolveAdvertisedEndpoints(
+  urls: ReadonlyArray<string> | undefined,
+): ReadonlyArray<ServerDirectEndpoint> {
+  if (urls === undefined || urls.length === 0) return [];
+  const seen = new Set<string>();
+  const endpoints: Array<ServerDirectEndpoint> = [];
+  for (const raw of urls) {
+    const parsed = URL.parse(raw.trim());
+    if (parsed === null || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) continue;
+    if (isLocalLoopbackHost(parsed.hostname) || isWildcardHost(parsed.hostname)) continue;
+    if (
+      parsed.protocol === "http:" &&
+      !isAdvertisableAddress(parsed.hostname) &&
+      !isTailnetHost(parsed.hostname)
+    ) {
+      continue;
+    }
+    const httpBaseUrl = `${parsed.origin}/`;
+    if (seen.has(httpBaseUrl)) continue;
+    seen.add(httpBaseUrl);
+    endpoints.push({
+      kind: isTailnetHost(parsed.hostname) ? "tailnet" : "lan",
+      httpBaseUrl,
+    });
+  }
+  return endpoints;
+}
+
+export function parseWindowsPortProxyEndpoints(input: {
+  readonly output: string;
+  readonly host: string | undefined;
+  readonly port: number;
+  readonly interfaces: NetworkInterfacesMap;
+}): ReadonlyArray<ServerDirectEndpoint> {
+  if (input.port <= 0) return [];
+  const acceptsLoopback = listensOnLoopback(input.host);
+  const boundAddresses = new Set<string>();
+  if (isWildcardHost(input.host)) {
+    for (const entries of Object.values(input.interfaces)) {
+      for (const entry of entries ?? []) {
+        if (entry.family === "IPv4") boundAddresses.add(entry.address);
+      }
+    }
+  } else if (input.host && NodeNet.isIPv4(input.host)) {
+    boundAddresses.add(input.host);
+  }
+
+  const seen = new Set<string>();
+  const endpoints: Array<ServerDirectEndpoint> = [];
+  for (const line of input.output.split(/\r?\n/)) {
+    const match = PORTPROXY_LINE_PATTERN.exec(line);
+    if (match === null) continue;
+    const listenAddress = match[1]!;
+    const listenPort = Number.parseInt(match[2]!, 10);
+    const connectAddress = match[3]!;
+    const connectPort = Number.parseInt(match[4]!, 10);
+    if (
+      connectPort !== input.port ||
+      !Number.isInteger(listenPort) ||
+      listenPort < 1 ||
+      listenPort > 65_535
+    ) {
+      continue;
+    }
+    if (!isAdvertisableAddress(listenAddress)) continue;
+    const reachesListener =
+      (acceptsLoopback && connectAddress === "127.0.0.1") || boundAddresses.has(connectAddress);
+    if (!reachesListener) continue;
+    const httpBaseUrl = `http://${formatHostForUrl(listenAddress)}:${listenPort}/`;
+    if (seen.has(httpBaseUrl)) continue;
+    seen.add(httpBaseUrl);
+    endpoints.push({
+      kind: isTailnetHost(listenAddress) ? "tailnet" : "lan",
+      httpBaseUrl,
+    });
+  }
+  return endpoints;
+}
+
+function deduplicateDirectEndpoints(
+  endpoints: ReadonlyArray<ServerDirectEndpoint>,
+): ReadonlyArray<ServerDirectEndpoint> {
+  const seen = new Set<string>();
+  const result: Array<ServerDirectEndpoint> = [];
+  for (const endpoint of endpoints) {
+    const origin = URL.parse(endpoint.httpBaseUrl)?.origin ?? endpoint.httpBaseUrl;
+    if (seen.has(origin)) continue;
+    seen.add(origin);
+    result.push(endpoint);
+  }
+  return result;
 }
 
 const SYSFS_NET = "/sys/class/net";
@@ -214,6 +318,51 @@ export const make = Effect.gen(function* () {
   if (config.privateNetworkOnly) yield* Effect.forkDetach(onCloudVm);
 
   const servedEndpoint = yield* Ref.make<Option.Option<string>>(Option.none());
+  const wslPortProxyEndpoints = yield* Ref.make<ReadonlyArray<ServerDirectEndpoint>>([]);
+  const configuredAdvertised = resolveAdvertisedEndpoints(config.advertisedUrls);
+  const isWsl =
+    platform === "linux" && config.port > 0
+      ? yield* Effect.cached(
+          fileSystem.readFileString(KERNEL_RELEASE_PATH).pipe(
+            Effect.map((release) => release.toLowerCase().includes("microsoft")),
+            Effect.orElseSucceed(() => false),
+          ),
+        )
+      : Effect.succeed(false);
+  const refreshWslPortProxy = Effect.gen(function* () {
+    if (!(yield* isWsl)) return;
+    const rawNetshPath = yield* spawner
+      .string(
+        ChildProcess.make("wslpath", ["-u", WINDOWS_NETSH_PATH], {
+          stdin: "ignore",
+          stderr: "ignore",
+        }),
+      )
+      .pipe(Effect.timeoutOption(WSL_PORTPROXY_TIMEOUT), Effect.orElseSucceed(Option.none));
+    const netshPath = Option.isSome(rawNetshPath) ? rawNetshPath.value.trim() : "";
+    if (!netshPath.startsWith("/") || !netshPath.toLowerCase().endsWith(".exe")) return;
+    const output = yield* spawner
+      .string(
+        ChildProcess.make(netshPath, ["interface", "portproxy", "show", "v4tov4"], {
+          stdin: "ignore",
+          stderr: "ignore",
+        }),
+      )
+      .pipe(Effect.timeoutOption(WSL_PORTPROXY_TIMEOUT), Effect.orElseSucceed(Option.none));
+    if (Option.isNone(output)) return;
+    yield* Ref.set(
+      wslPortProxyEndpoints,
+      parseWindowsPortProxyEndpoints({
+        output: output.value,
+        host: config.host,
+        port: config.port,
+        interfaces: networkInterfaces(),
+      }),
+    );
+  });
+  if (platform === "linux" && config.port > 0) {
+    yield* Effect.forkDetach(refreshWslPortProxy);
+  }
   let boundCaptureSeq = 0;
   let latestBoundCapture: {
     readonly seq: number;
@@ -271,12 +420,19 @@ export const make = Effect.gen(function* () {
       ? resolveConnectOnly
       : resolveBound(config.host);
     const servedUrl = yield* Ref.get(servedEndpoint);
-    return Option.isSome(servedUrl)
-      ? [...endpoints, { kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
-      : endpoints;
+    const portProxy = yield* Ref.get(wslPortProxyEndpoints);
+    return deduplicateDirectEndpoints([
+      ...configuredAdvertised,
+      ...portProxy,
+      ...endpoints,
+      ...(Option.isSome(servedUrl)
+        ? [{ kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
+        : []),
+    ]);
   });
 
   const resolve = Effect.gen(function* () {
+    yield* refreshWslPortProxy;
     // Serve setup can fail without stopping startup; advertise only after it answers as this server.
     if (config.tailscaleServeEnabled) {
       const servedUrl = yield* readTailscaleStatus.pipe(

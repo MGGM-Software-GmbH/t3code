@@ -26,9 +26,9 @@ Configure whether `Enter` sends or requires `mod+Enter` in **Settings → Chat �
 
 In the model picker, use `Left`/`Shift+Tab` to move to the provider list, `Right` to return to search or move into effort levels, and `Up`/`Down`/`Enter` to select.
 
-## Copy pull request and thread references
+## Copy panel and thread references
 
-- `mod+shift+c`: Copies the open PR's URL (or copies a thread chip link when no PR is open).
+- `mod+shift+c`: Copies a reference to the active panel, such as a PR or issue URL. For a FogBugz case, this copies the case link even without a linked T3 project. With the panel closed, it copies the thread's linked PR or a thread chip link.
 - `mod+shift+k`: Copies the open PR's `#number`.
 
 Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybindings**.

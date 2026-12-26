@@ -11,7 +11,7 @@ import {
   createVividThemeColors,
   formatThemeColorNumber,
   getDefaultThemeColors,
-  getStandardThemeColors,
+  getStandardThemeColors as getSharedStandardThemeColors,
   isThemeColor,
   mixThemeRgbColors,
   parseThemeColor,
@@ -78,7 +78,6 @@ export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 export {
   createVividThemeColors,
-  getStandardThemeColors,
   isThemeColor,
   themeColorToHex,
   toCanonicalThemeColor,
@@ -461,6 +460,23 @@ function themeIdFromPreference(theme: ThemePreference): string {
 
 function legacyThemeMode(theme: ThemePreference): ThemeAppearance | null {
   return theme === LEGACY_T3_CHAT_DARK_THEME_ID ? "dark" : null;
+}
+
+let standardLightThemeColors: ThemeColors | undefined;
+let standardDarkThemeColors: ThemeColors | undefined;
+
+export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors {
+  if (appearance === "dark") {
+    return (standardDarkThemeColors ??= {
+      ...getSharedStandardThemeColors(appearance),
+      canvas: "#000000",
+      sidebarRowActive: "#34363a",
+    });
+  }
+  return (standardLightThemeColors ??= {
+    ...getSharedStandardThemeColors(appearance),
+    sidebarRowActive: "#dedfe2",
+  });
 }
 
 // Roles where index.css visibly differs from the shared palette mobile uses: the message

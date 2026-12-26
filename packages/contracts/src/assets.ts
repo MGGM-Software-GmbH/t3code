@@ -18,6 +18,7 @@ const ASSET_PATH_MAX_LENGTH = 4096;
  * it first, and servers and clients of different releases must keep understanding each other.
  */
 export const SOURCE_CONTROL_MEDIA_ASSET = "github-media" as const;
+export const FOGBUGZ_ATTACHMENT_ASSET = "fogbugz-attachment" as const;
 
 export const NativeAppIconReference = Schema.Union([
   ToolActivityNativeAppReference,
@@ -77,6 +78,12 @@ export const AssetResource = Schema.Union([
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
     url: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
     repository: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(512))),
+  }),
+  Schema.TaggedStruct(FOGBUGZ_ATTACHMENT_ASSET, {
+    url: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
+    fileName: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(255))),
+    /** Defaults to download; server enforces inline only for verified raster image bytes. */
+    disposition: Schema.optionalKey(Schema.Literals(["inline", "attachment"])),
   }),
 ]);
 export type AssetResource = typeof AssetResource.Type;
@@ -341,6 +348,15 @@ export class AssetSourceControlMediaUrlValidationError extends Schema.TaggedErro
   }
 }
 
+export class AssetFogBugzAttachmentUrlValidationError extends Schema.TaggedError<AssetFogBugzAttachmentUrlValidationError>()(
+  "AssetFogBugzAttachmentUrlValidationError",
+  {},
+) {
+  override get message(): string {
+    return "Only attachment download URLs on the active FogBugz instance can be proxied.";
+  }
+}
+
 export const AssetAccessError = Schema.Union([
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
@@ -355,6 +371,7 @@ export const AssetAccessError = Schema.Union([
   AssetProjectFaviconInspectionError,
   AssetProjectFaviconNotFoundError,
   AssetSourceControlMediaUrlValidationError,
+  AssetFogBugzAttachmentUrlValidationError,
   AssetSigningKeyLoadError,
 ]);
 export type AssetAccessError = typeof AssetAccessError.Type;

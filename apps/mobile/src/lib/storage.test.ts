@@ -108,6 +108,40 @@ function preferenceIoCalls() {
 }
 
 describe("mobile connection storage", () => {
+  it.effect("initializes MGGM preferences once and preserves subsequent device choices", () =>
+    Effect.gen(function* () {
+      const initial = yield* loadPreferences;
+      expect(initial).toMatchObject({
+        themeId: "mggm-dark",
+        themeMode: "dark",
+        followUpBehavior: "steer",
+        workingShelfEnabled: true,
+        baseFontSize: 17,
+        markdownFontSize: 16,
+        codeFontSize: 15,
+      });
+      expect(JSON.parse(mocks.getPreferencesJson()!)).toEqual(initial);
+      yield* savePreferencesPatch({
+        themeMode: "system",
+        followUpBehavior: "queue",
+        workingShelfEnabled: false,
+      });
+      expect(yield* loadPreferences).toMatchObject({
+        themeMode: "system",
+        followUpBehavior: "queue",
+        workingShelfEnabled: false,
+      });
+    }).pipe(Effect.provide(PreferencesLayer)),
+  );
+
+  it.effect("preserves implicit upstream preferences on an existing device", () =>
+    Effect.gen(function* () {
+      mocks.setPreferencesJson("{}", 1);
+      expect(yield* loadPreferences).toEqual({});
+      expect(mocks.getPreferencesJson()).toBe("{}");
+    }).pipe(Effect.provide(PreferencesLayer)),
+  );
+
   beforeEach(() => {
     mocks.clear();
     vi.clearAllMocks();
@@ -139,21 +173,27 @@ describe("mobile connection storage", () => {
       }).pipe(Effect.provide(PreferencesLayer)),
   );
 
-  it.effect("reads a fresh install's empty preferences once and saves its first toggle once", () =>
-    Effect.gen(function* () {
-      const launch = yield* Effect.all(
-        Array.from({ length: 5 }, () => loadPreferences),
-        { concurrency: "unbounded" },
-      );
-      expect(launch).toEqual(Array.from({ length: 5 }, () => ({})));
-      yield* savePreferencesPatch({ threadListSettledShelfExpanded: true });
+  it.effect(
+    "reads a fresh install's preferences once and saves the defaults and first toggle once",
+    () =>
+      Effect.gen(function* () {
+        const launch = yield* Effect.all(
+          Array.from({ length: 5 }, () => loadPreferences),
+          { concurrency: "unbounded" },
+        );
+        expect(launch[0]).toMatchObject({ themeId: "mggm-dark", workingShelfEnabled: true });
+        expect(launch).toEqual(Array.from({ length: 5 }, () => launch[0]));
+        yield* savePreferencesPatch({ threadListSettledShelfExpanded: true });
 
-      expect(
-        preferenceIoCalls(),
-        "a fresh launch and its first toggle redo empty preference reads or fallback deletes",
-      ).toEqual({ selects: 1, upserts: 1, secureStore: 2 });
-      expect(yield* loadPreferences).toEqual({ threadListSettledShelfExpanded: true });
-    }).pipe(Effect.provide(PreferencesLayer)),
+        expect(
+          preferenceIoCalls(),
+          "a fresh launch and its first toggle redo preference reads or fallback deletes",
+        ).toEqual({ selects: 1, upserts: 2, secureStore: 2 });
+        expect(yield* loadPreferences).toEqual({
+          ...launch[0],
+          threadListSettledShelfExpanded: true,
+        });
+      }).pipe(Effect.provide(PreferencesLayer)),
   );
 
   it.effect(
@@ -176,11 +216,13 @@ describe("mobile connection storage", () => {
 
   it.effect("persists tab order locally and retains it when another preference changes", () =>
     Effect.gen(function* () {
+      const initial = yield* loadPreferences;
       const navigationTabOrder = ["usage", "threads", "pullRequests"];
       const hiddenNavigationTabs = ["issues", "home"];
       yield* savePreferencesPatch({ navigationTabOrder, hiddenNavigationTabs });
       yield* savePreferencesPatch({ baseFontSize: 19 });
       expect(yield* loadPreferences).toEqual({
+        ...initial,
         navigationTabOrder,
         hiddenNavigationTabs,
         baseFontSize: 19,

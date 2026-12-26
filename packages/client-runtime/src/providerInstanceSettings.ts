@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import {
+  DEFAULT_PROVIDER_INSTANCE_CONFIGS,
   DEFAULT_SERVER_SETTINGS,
   disallowedProviderMessage,
   requiredScopesForServerSettingsPatch,
@@ -29,6 +30,7 @@ import {
   type ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
 import type { ProviderSignInKey } from "@t3tools/provider-core/client";
+import * as Equal from "effect/Equal";
 import { mSource, msg, type M } from "gt-i18n";
 
 import {
@@ -329,7 +331,8 @@ export function deriveProviderInstanceRows(
       instanceId: id as ProviderInstanceId,
       explicitInstance: instance,
       driver: instance.driver,
-      isDefault: false,
+      isDefault:
+        DEFAULT_PROVIDER_INSTANCE_CONFIGS[id as ProviderInstanceId]?.driver === instance.driver,
     });
     byDriver.set(instance.driver, list);
   }
@@ -553,9 +556,21 @@ export function providerInstanceFailureText(
     : resolve(msg("The settings update failed."));
 }
 
+export function canRemoveProviderInstance({
+  instanceId,
+  explicitInstance,
+  isDefault,
+}: ProviderInstanceRow): boolean {
+  return (
+    !isDefault ||
+    (explicitInstance !== undefined &&
+      !Equal.equals(explicitInstance, DEFAULT_PROVIDER_INSTANCE_CONFIGS[instanceId]))
+  );
+}
+
 /** What confirming a delete, or a default instance's reset, asks. */
 export function providerInstanceRemovalPrompt(
-  { explicitInstance, driver, isDefault }: ProviderInstanceRow,
+  { instanceId, explicitInstance, driver, isDefault }: ProviderInstanceRow,
   resolve: M = mSource,
 ): { readonly question: string; readonly consequence: string } {
   const instance = explicitInstance ?? { driver };
@@ -568,7 +583,8 @@ export function providerInstanceRemovalPrompt(
     };
   }
   const turnsOff =
-    resolveProviderInstanceEnabled(instance) && !resolveProviderInstanceEnabled({ driver });
+    resolveProviderInstanceEnabled(instance) &&
+    !resolveProviderInstanceEnabled(DEFAULT_PROVIDER_INSTANCE_CONFIGS[instanceId] ?? { driver });
   return {
     question: resolve(msg`Reset the ${{ provider }} provider to its defaults?`),
     consequence: resolve(

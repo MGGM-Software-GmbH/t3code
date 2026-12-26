@@ -1,3 +1,5 @@
+import { type AssetResource } from "@t3tools/contracts/assets";
+import { rewriteMarkdownFileUriHref } from "../markdown-links";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -169,11 +171,12 @@ import {
   preloadIssueDetailPanel,
   preloadPullRequestDetailPanel,
 } from "./chat/rightPanelSurfacePreload";
+import { fogbugzEnvironment } from "../state/fogbugz";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
 import { useEnvironmentQuery } from "../state/query";
 import { readThreadCheckpointSummaries, readThreadShell, useProjects } from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
-import { shellEnvironment } from "../state/shell";
+import { useOpenEditorWithFeedback } from "../useOpenEditorWithFeedback";
 import { assetEnvironment } from "../state/assets";
 import {
   readEnvironmentScope,
@@ -197,7 +200,9 @@ import {
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { resolvePullRequestPreviewTarget } from "@t3tools/client-runtime/change-request-links";
 import {
+  mayContainFogBugzCaseLink,
   mayContainStandaloneIssueLink,
+  parseFogBugzCaseUrl,
   resolveIssueLinkTarget,
 } from "@t3tools/client-runtime/issue-links";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -222,6 +227,7 @@ import {
 import { resolveLinkTarget } from "../browser/browserLinkTarget";
 import { PullRequestLinkPreview } from "./pullRequest/PullRequestLinkPreview";
 import { IssueLinkPreview, IssueLinkPreviewFallback } from "./issue/IssueLinkPreview";
+import { FogBugzLinkPreview } from "./fogbugz/FogBugzLinkPreview";
 import { MarkdownCodeBlock, SuspenseShikiCodeBlock } from "./chat/MarkdownCodeBlock";
 import { MarkdownFindContext } from "./chat/markdownFindContext";
 import { createMarkdownRenderer, type MarkdownParseOptions } from "./chat/markdownRenderer";
@@ -258,7 +264,7 @@ import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";
 import { markdownFileChips, type MarkdownLinkBase } from "./chat/markdownFileChips";
 import { handleMarkdownFragmentClick } from "./chat/markdownFragments";
-import { markdownUrlTransform } from "./chat/markdownUrlTransform";
+import { markdownUrlTransform as transformChatUrl } from "./chat/markdownUrlTransform";
 import { hastHasText, hastPlainTextDeep, hastUrls, plainHastText } from "./chat/markdownHast.logic";
 import {
   extractCodeBlock,
@@ -469,6 +475,15 @@ type MarkdownComponents = {
 
 const parseChatThreadLinkHref = (href: string, environmentId: EnvironmentId | null) =>
   parseThreadLinkHref(href, threadLinkOrigins(environmentId));
+
+const FOGBUGZ_ATTACHMENT_IMAGE_HREF = /^attachment:[1-9]\d{0,9}$/i;
+
+function markdownUrlTransform(href: string, key?: string, node?: HastElement) {
+  if (key === "src" && node?.tagName === "img" && FOGBUGZ_ATTACHMENT_IMAGE_HREF.test(href)) {
+    return href;
+  }
+  return transformChatUrl(href);
+}
 
 const NO_MARKDOWN_EDITORS: ReadonlyArray<EditorId> = [];
 
@@ -958,12 +973,16 @@ function useChatMarkdownState(
         ? issueTrackerEnvironment.connections({ environmentId, input: {} })
         : null,
     ).data ?? undefined;
+  const fogbugzConnection =
+    useEnvironmentQuery(
+      environmentId !== null && mayContainFogBugzCaseLink(text)
+        ? fogbugzEnvironment.status({ environmentId, input: {} })
+        : null,
+    ).data?.connection ?? null;
   const [preferredEditor] = usePreferredEditor(availableEditors);
   const preferredEditorMenuLabel = openInEditorMenuLabel(preferredEditor, messages);
   const openInPreferredEditor = useOpenInPreferredEditor(environmentId, availableEditors, cwd);
-  const openInEditor = useAtomCommand(shellEnvironment.openInEditor, {
-    reportFailure: false,
-  });
+  const openInEditor = useOpenEditorWithFeedback("caller");
   const revealFileInFileManager = (filePath: string) => {
     if (environmentId === null) {
       return Promise.resolve(
@@ -1407,6 +1426,7 @@ function useChatMarkdownState(
     projects,
     issueProjects,
     issueTrackers,
+    fogbugzConnection,
     linkedThreadPullRequestFor,
     resolveThreadPullRequest,
     resolvedTheme,
@@ -1429,6 +1449,29 @@ function useChatMarkdownState(
 const ChatMarkdownRendererContext = React.createContext<
   ReturnType<typeof useChatMarkdownState>["componentState"]
 >(null!);
+
+export type MarkdownResolvedImage =
+  | {
+      readonly kind: "asset";
+      readonly environmentId: EnvironmentId;
+      readonly resource: Extract<AssetResource, { readonly _tag: "fogbugz-attachment" }>;
+      readonly fileName: string;
+    }
+  | {
+      readonly kind: "direct";
+      readonly src: string;
+      readonly fileName: string;
+    }
+  | {
+      readonly kind: "download";
+      readonly environmentId: EnvironmentId;
+      readonly resource: Extract<AssetResource, { readonly _tag: "fogbugz-attachment" }>;
+      readonly fileName: string;
+    };
+
+export const MarkdownImageResolverContext = React.createContext<
+  ((src: string) => MarkdownResolvedImage | null) | null
+>(null);
 
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
@@ -1643,6 +1686,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       projects,
       issueProjects,
       issueTrackers,
+      fogbugzConnection,
       linkedThreadPullRequestFor,
       resolveThreadPullRequest,
       pullRequestsEnabled,
@@ -1765,6 +1809,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
         issueTarget === null || environmentId === null
           ? null
           : { environmentId, input: issueTarget.ref };
+      const fogbugzCaseLink =
+        environmentId !== null && href && fogbugzConnection?.authenticated
+          ? parseFogBugzCaseUrl(href, fogbugzConnection.baseUrl)
+          : null;
+      const fogbugzPreviewTarget =
+        fogbugzCaseLink === null || environmentId === null || !fogbugzConnection
+          ? null
+          : { environmentId, caseId: fogbugzCaseLink.caseId, connection: fogbugzConnection };
       const isSameDocumentLink = href?.startsWith("#") ?? false;
       const onClick = props.onClick;
       const onPointerEnter = props.onPointerEnter;
@@ -1845,7 +1897,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
             if (
               !href ||
               openChangeRequestLink(event, href, undefined, environmentId ?? undefined) ||
-              openIssueLink(event, href, environmentId ?? undefined, issueTrackers)
+              openIssueLink(
+                event,
+                href,
+                environmentId ?? undefined,
+                issueTrackers,
+                fogbugzConnection,
+              )
             ) {
               return;
             }
@@ -2014,6 +2072,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
       if (issuePreviewTarget !== null) {
         return <IssueLinkPreview link={link} originalUrl={href} target={issuePreviewTarget} />;
       }
+      if (fogbugzPreviewTarget !== null) {
+        return <FogBugzLinkPreview link={link} originalUrl={href} target={fogbugzPreviewTarget} />;
+      }
       return <SharedTooltipTrigger render={link} label={href} />;
     }
 
@@ -2021,11 +2082,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const start = node?.position?.start.offset;
     const end = node?.position?.end.offset;
     const source = start !== undefined && end !== undefined ? text.slice(start, end) : "";
+    const copyHref = rewriteMarkdownFileUriHref(normalizedHref) ?? normalizedHref;
     const copyMarkdown =
       source.startsWith("[") && source.includes("](")
         ? source
         : // Drive paths keep backslash escapes literally, so character references stand in.
-          `[${(label || fileLinkMeta.basename).replace(/[\\[\]]/g, (char) => `&#${char.charCodeAt(0)};`)}](${markdownDestination(normalizedHref)})`;
+          `[${(label || fileLinkMeta.basename).replace(/[\\[\]]/g, (char) => `&#${char.charCodeAt(0)};`)}](${markdownDestination(copyHref)})`;
     // Path, blank, and image-only labels render as a chip; any other label is the link itself.
     const labelledWithFile = isMarkdownFileLinkLabel(label, normalizedHref);
     // Media previews resolve the parsed host path; they do not understand the sandbox: scheme.
@@ -2056,6 +2118,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
     } = use(ChatMarkdownRendererContext);
     const insideLink = use(MarkdownLinkContext);
     const imageExpand = insideLink ? undefined : expandMedia;
+    const resolveCustomImage = use(MarkdownImageResolverContext);
     const contextReference = typeof src === "string" ? parseComposerContextHref(src) : null;
     if (contextReference) {
       const label = alt || contextReference.contextId;
@@ -2074,6 +2137,59 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const copyMarkdown = markdownImageCopy(altText, srcString, authoredTitle);
     const { className, style: _style, width, height, ...imageProps } = props;
     const authoredSizeStyle = authoredImageSizeStyle(width, height);
+    const customImage = resolveCustomImage ? resolveCustomImage(srcString || classifiedSrc) : null;
+    if (customImage !== null) {
+      const displayAlt = altText || customImage.fileName;
+      if (customImage.kind === "asset") {
+        return (
+          <ChatMarkdownAssetImage
+            environmentId={customImage.environmentId}
+            resource={customImage.resource}
+            alt={displayAlt}
+            kind="image"
+            copyMarkdown={copyMarkdown}
+            standalone={standalone}
+            className={className}
+            style={authoredSizeStyle}
+            imageProps={imageProps}
+            framed={false}
+            onImageExpand={imageExpand}
+          />
+        );
+      }
+      if (customImage.kind === "direct") {
+        return (
+          <ChatMarkdownImage
+            key={customImage.src}
+            src={customImage.src}
+            alt={displayAlt}
+            copyMarkdown={copyMarkdown}
+            standalone={standalone}
+            className={className}
+            style={authoredSizeStyle}
+            imageProps={imageProps}
+            actionsSource={{ kind: "image", name: customImage.fileName, src: customImage.src }}
+            onImageExpand={imageExpand}
+          />
+        );
+      }
+      return (
+        <ChatMarkdownImageFallback
+          alt={displayAlt}
+          copyMarkdown={copyMarkdown}
+          kind="image"
+          actionsSource={{
+            kind: "image",
+            name: customImage.fileName,
+            src: null,
+            asset: {
+              environmentId: customImage.environmentId,
+              resource: customImage.resource,
+            },
+          }}
+        />
+      );
+    }
     const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
     const mediaKind = mediaKindFromPath(classifiedSrc);
     if (sourceControlContent && imageSource._tag === "WorkspaceFile") {

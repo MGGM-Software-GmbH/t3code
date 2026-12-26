@@ -1,3 +1,5 @@
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   ACP_REGISTRY_LEGACY_SESSION_CURSOR_MAX_LENGTH,
@@ -40,6 +42,11 @@ import {
 } from "@t3tools/provider-acp/server/sessionConfig";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import {
+  isMistralVibeSettings,
+  readMistralVibeAccountLimits,
+  type MistralVibeUsageLimitsRead,
+} from "./mistralVibeAcp.ts";
 
 const MAX_AUTH_METHODS = 32;
 const MAX_ID_LENGTH = 128;
@@ -136,20 +143,50 @@ export interface AcpRegistryAuthSpawnContext {
   readonly args: ReadonlyArray<string>;
 }
 
+export type AcpRegistryTerminalAuthCommand = AcpRegistryAuthSpawnContext & {
+  readonly env?: Readonly<Record<string, string>>;
+};
+
+const decodeLegacyTerminalAuth = Schema.decodeUnknownResult(
+  Schema.Struct({
+    command: TrimmedNonEmptyString.check(Schema.isMaxLength(MAX_COMMAND_LINE_LENGTH)),
+    args: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+    env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  }),
+);
+
+/** Legacy terminal metadata supplies a complete command, unlike typed terminal auth arguments. */
+export function resolveAcpRegistryTerminalAuth(
+  method: EffectAcpSchema.AuthMethod,
+  spawn?: AcpRegistryAuthSpawnContext,
+) {
+  if (method.type === "terminal") {
+    return Result.succeed(
+      spawn === undefined
+        ? undefined
+        : {
+            command: spawn.command,
+            args: [...spawn.args, ...(method.args ?? [])],
+            ...(method.env === undefined ? {} : { env: method.env }),
+          },
+    );
+  }
+  if (method.type === "env_var" || method._meta?.["terminal-auth"] === undefined)
+    return Result.succeed(undefined);
+  return decodeLegacyTerminalAuth(method._meta["terminal-auth"]);
+}
+
 const SHELL_SAFE_TOKEN = /^[A-Za-z0-9_@%+=:,./-]+$/u;
 
 function shellDisplayToken(token: string): string {
   return SHELL_SAFE_TOKEN.test(token) ? token : `'${token.replaceAll("'", `'\\''`)}'`;
 }
 
-function terminalAuthCommand(
-  method: Extract<EffectAcpSchema.AuthMethod, { readonly type: "terminal" }>,
-  spawn: AcpRegistryAuthSpawnContext,
-): string | undefined {
-  const environmentPrefix = Object.entries(method.env ?? {}).map(
+function terminalAuthCommand(spawn: AcpRegistryTerminalAuthCommand): string | undefined {
+  const environmentPrefix = Object.entries(spawn.env ?? {}).map(
     ([name, value]) => `${name}=${shellDisplayToken(value)}`,
   );
-  const command = [spawn.command, ...spawn.args, ...(method.args ?? [])].map(shellDisplayToken);
+  const command = [spawn.command, ...spawn.args].map(shellDisplayToken);
   const displayCommand = [...environmentPrefix, ...command].join(" ");
   return displayCommand.length <= MAX_COMMAND_LINE_LENGTH ? displayCommand : undefined;
 }
@@ -162,7 +199,9 @@ export function normalizeAcpRegistryAuthMethods(
   for (const method of methods ?? []) {
     const id = boundedOpaqueValue(method.id, MAX_ID_LENGTH);
     if (id === undefined) continue;
-    const type = method.type ?? "agent";
+    const terminal = resolveAcpRegistryTerminalAuth(method, spawn);
+    if (Result.isFailure(terminal)) continue;
+    const type = terminal.success === undefined ? (method.type ?? "agent") : "terminal";
     const envVarNames =
       type === "env_var" && "vars" in method
         ? method.vars
@@ -173,9 +212,7 @@ export function normalizeAcpRegistryAuthMethods(
             .slice(0, 16)
         : [];
     const command =
-      spawn !== undefined && "type" in method && method.type === "terminal"
-        ? terminalAuthCommand(method, spawn)
-        : undefined;
+      terminal.success === undefined ? undefined : terminalAuthCommand(terminal.success);
     const link =
       type === "env_var" && "link" in method && method.link
         ? normalizeAcpRegistryWebUrl(method.link)
@@ -402,6 +439,7 @@ export interface AcpRegistryConfigurationProbeInput {
   readonly cwd: string;
   readonly environment: NodeJS.ProcessEnv;
   readonly modelDiscovery?: AcpRegistryModelDiscovery;
+  readonly includeUsageLimits?: boolean;
 }
 
 type AcpRegistryManagementInput = AcpRegistryConfigurationProbeInput;
@@ -412,6 +450,7 @@ export interface AcpRegistryConfigurationProbeResult {
   readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
   readonly skills: ReadonlyArray<ServerProviderSkill>;
   readonly modelsFromModelSelect?: boolean;
+  readonly usageLimits?: MistralVibeUsageLimitsRead;
 }
 
 export type AcpRegistryConfigurationProbe<Requirements = never> = (
@@ -694,6 +733,11 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
     );
     return yield* Effect.gen(function* () {
       const session = yield* openSession;
+      // Read Mistral Vibe account budget before model discovery switches session models.
+      const usageLimits =
+        input.includeUsageLimits === true && isMistralVibeSettings(input.settings)
+          ? yield* readMistralVibeAccountLimits(session.runtime, session.started.sessionId)
+          : undefined;
       const result = {
         probe: acpRegistryProbeResult(
           input.instanceId,
@@ -708,6 +752,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         supportsAudioInput:
           session.started.initializeResult.agentCapabilities?.promptCapabilities?.audio === true,
         modelsFromModelSelect: session.liveConfiguration.modelsFromModelSelect === true,
+        ...(usageLimits !== undefined ? { usageLimits } : {}),
       };
       const readResult = Ref.get(session.commandsRef).pipe(
         Effect.map((commands) => ({ ...result, ...commands })),
@@ -1064,3 +1109,62 @@ export const logoutAcpRegistry = Effect.fn("AcpRegistryProbe.logout")(
       Effect.mapError((error) => managementFailure("logout", error)),
     ),
 );
+
+const MISTRAL_USAGE_PROBE_TIMEOUT = Duration.seconds(30);
+
+/** Opens a minimal short-lived Mistral Vibe ACP session to read `_account/read`, then deletes it. */
+export const probeMistralVibeUsageLimits = Effect.fn(
+  "AcpRegistryProbe.probeMistralVibeUsageLimits",
+)(function* (
+  input: AcpRegistryManagementInput,
+): Effect.fn.Return<
+  MistralVibeUsageLimitsRead | undefined,
+  never,
+  | AcpRegistrySupport.AcpRegistryCatalog
+  | ChildProcessSpawner.ChildProcessSpawner
+  | SecureRandom.SecureRandom
+> {
+  if (!isMistralVibeSettings(input.settings)) return undefined;
+  const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
+  const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const random = yield* SecureRandom.SecureRandom;
+  return yield* Effect.gen(function* () {
+    const resolved = yield* catalog.resolve(input.settings, input.cwd, input.environment);
+    const runtimeContext = yield* Layer.build(
+      AcpSessionRuntime.layer({
+        spawn: resolved.spawn,
+        cwd: input.cwd,
+        clientCapabilities: {
+          auth: { terminal: false },
+          fs: { readTextFile: false, writeTextFile: false },
+          terminal: false,
+        },
+        clientInfo: { name: "t3-code-usage-probe", version: "0.0.0" },
+        authenticateOnAuthRequired: false,
+        ...(input.settings.authMethodId ? { authMethodId: input.settings.authMethodId } : {}),
+      }).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
+            Layer.succeed(SecureRandom.SecureRandom, random),
+          ),
+        ),
+      ),
+    );
+    const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
+      Effect.provide(runtimeContext),
+    );
+    const started = yield* runtime.start();
+    yield* Effect.addFinalizer(() =>
+      runtime
+        .deleteSession(started.sessionId)
+        .pipe(Effect.timeoutOption(PROBE_SESSION_DELETE_TIMEOUT), Effect.ignore),
+    );
+    return yield* readMistralVibeAccountLimits(runtime, started.sessionId);
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOption(MISTRAL_USAGE_PROBE_TIMEOUT),
+    Effect.map(Option.getOrUndefined),
+    Effect.orElseSucceed(() => undefined),
+  );
+});
